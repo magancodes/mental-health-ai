@@ -1,0 +1,122 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import Mark from "./Mark";
+import Tag from "./Tag";
+import { clinician } from "@/lib/data";
+
+const tabs = [
+  { href: "", label: "Summary" },
+  { href: "/timeline", label: "Timeline" },
+  { href: "/evidence", label: "Evidence" },
+  { href: "/scales", label: "Scales" },
+  { href: "/transcript", label: "Transcript" },
+  { href: "/sign-off", label: "Sign off" },
+];
+
+export default function ConsoleShell({ patient, rail, dock, dockTitle = "Ask this record", children }) {
+  const pathname = usePathname();
+  const [railOpen, setRailOpen] = useState(false);
+  const [dockOpen, setDockOpen] = useState(false);
+  const base = `/doctor/patient/${patient.id}`;
+
+  return (
+    <div className="min-h-[100dvh] lg:h-[100dvh] flex flex-col bg-ink">
+      <header className="h-14 border-b border-line flex items-center justify-between px-4 lg:px-5 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            onClick={() => setRailOpen(true)}
+            aria-label="Open patient panel"
+            className="lg:hidden flex flex-col gap-[3px] p-2 -ml-2"
+          >
+            <span className="block w-4 h-[1.6px] bg-fg rounded" />
+            <span className="block w-4 h-[1.6px] bg-fg rounded" />
+          </button>
+          <Mark size={20} />
+          <span className="font-mono text-[11px] tracking-[0.14em] uppercase font-bold hidden sm:inline">Karma AI</span>
+          <Link href="/doctor/caseload" className="text-xs text-faint hover:text-fg truncate">
+            Caseload / {patient.name}
+          </Link>
+        </div>
+        <div className="flex items-center gap-2.5 shrink-0">
+          {patient.safety === "red" && <Tag tone="red">Safety gate</Tag>}
+          <span className="text-xs text-dim hidden md:inline">{clinician.name}</span>
+          <span className="w-7 h-7 rounded-full bg-greendeep text-green grid place-items-center font-mono text-[11px] font-bold">
+            {clinician.initials}
+          </span>
+        </div>
+      </header>
+
+      <div className="flex-1 flex min-h-0">
+        <aside className="hidden lg:block w-[250px] border-r border-line p-4 overflow-y-auto shrink-0">{rail}</aside>
+
+        {railOpen && (
+          <div className="lg:hidden fixed inset-0 z-50 flex">
+            <div className="w-[280px] max-w-[85vw] bg-ink border-r border-line p-4 overflow-y-auto">
+              <button
+                onClick={() => setRailOpen(false)}
+                className="mb-4 font-mono text-[10px] tracking-[0.14em] uppercase text-dim"
+              >
+                Close
+              </button>
+              <div onClick={() => setRailOpen(false)}>{rail}</div>
+            </div>
+            <div className="flex-1 bg-black/60" onClick={() => setRailOpen(false)} />
+          </div>
+        )}
+
+        <main className="flex-1 min-w-0 flex flex-col">
+          <nav className="flex gap-0.5 px-3 lg:px-6 border-b border-line overflow-x-auto shrink-0">
+            {tabs.map((t) => {
+              const href = base + t.href;
+              const active = pathname === href;
+              return (
+                <Link
+                  key={t.label}
+                  href={href}
+                  className={`px-3 lg:px-4 py-2.5 text-[13px] whitespace-nowrap border-b-2 ${
+                    active ? "text-fg border-lime font-medium" : "text-dim border-transparent hover:text-fg"
+                  }`}
+                >
+                  {t.label}
+                </Link>
+              );
+            })}
+          </nav>
+          <div className="flex-1 lg:overflow-y-auto p-4 lg:p-6 pb-24 xl:pb-6">{children}</div>
+        </main>
+
+        {dock && (
+          <aside className="hidden xl:flex w-[352px] border-l border-line flex-col bg-[#101012] shrink-0">{dock}</aside>
+        )}
+      </div>
+
+      {dock && (
+        <>
+          <button
+            onClick={() => setDockOpen(true)}
+            className="xl:hidden fixed bottom-5 right-5 z-40 pill pill-lime h-12 px-5 shadow-lg"
+          >
+            {dockTitle}
+          </button>
+          {dockOpen && (
+            <div className="xl:hidden fixed inset-0 z-50 flex flex-col justify-end">
+              <div className="flex-1 bg-black/60" onClick={() => setDockOpen(false)} />
+              <div className="bg-[#101012] border-t border-line rounded-t-3xl max-h-[85dvh] flex flex-col">
+                <div className="flex items-center justify-between px-5 py-4 border-b border-line">
+                  <span className="eyebrow">{dockTitle}</span>
+                  <button onClick={() => setDockOpen(false)} className="font-mono text-[10px] uppercase text-dim">
+                    Close
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto flex flex-col">{dock}</div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

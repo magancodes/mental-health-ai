@@ -1,0 +1,80 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Heading serif from Magan portfolio: Tobias (local) + Cormorant Garamond fallback */
+@font-face {
+  font-family: "Tobias";
+  src: url("/fonts/Tobias/TobiasVF-TRIAL.woff2") format("woff2-variations"),
+       url("/fonts/Tobias/TobiasVF-TRIAL.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Tobias";
+  src: url("/fonts/Tobias/Tobias-TRIAL-RegularItalic.woff2") format("woff2");
+  font-weight: 200 600;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --font-serif: "Tobias", var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
+}
+
+html, body {
+  background: #0a0a0b;
+  color: #f4f2ed;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, .font-serif {
+  font-family: var(--font-serif);
+}
+
+* { -webkit-tap-highlight-color: transparent; }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+
+@layer components {
+  .eyebrow { @apply font-mono text-[10px] tracking-[0.18em] uppercase text-dim; }
+  .pill { @apply inline-flex items-center justify-center gap-2 h-14 px-7 rounded-pill font-mono text-[12px] tracking-[0.1em] uppercase font-bold cursor-pointer transition-colors; }
+  .pill-lime { @apply bg-lime text-ink hover:bg-[#e7ff6d]; }
+  .pill-ghost { @apply bg-transparent border border-line2 text-fg hover:bg-white/5; }
+  .pill-dark { @apply bg-panel2 text-fg hover:bg-panel3; }
+  .pill-purple { @apply bg-purple text-white hover:bg-[#7a50f7]; }
+  .pill-danger { @apply bg-alarm text-white hover:bg-[#ff6d5a]; }
+  .pill-sm { @apply h-9 px-4 text-[10px]; }
+  .panelc { @apply bg-panel border border-line rounded-panel p-4; }
+  .qref { @apply inline-block font-mono text-[9.5px] px-1.5 py-0.5 rounded-[5px] bg-panel3 text-dim border border-line; }
+  .tag { @apply inline-flex items-center gap-1 px-2 py-[3px] rounded-md font-mono text-[9.5px] tracking-[0.08em] uppercase font-bold; }
+}
+
+button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
+  outline: 3px solid #a78bfa;
+  outline-offset: 3px;
+}
+
+@keyframes wf {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+.wf span {
+  transform-origin: center;
+  animation: wf 1.15s ease-in-out infinite;
+}
+
+@keyframes dot {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+.typing span { animation: dot 1.2s ease-in-out infinite; }
