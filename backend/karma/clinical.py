@@ -1,0 +1,444 @@
+"""Clinical reasoning layer.
+
+Turns a raw interview Session into the structured record the clinician console
+renders: ranked differential, criterion-by-criterion evidence, QIDS / YMRS
+scaffolding, episode timeline and an explicit list of what could not be
+resolved. Nothing here is a diagnosis — every block is framed as provisional
+and carries the question IDs it was derived from so a clinician can audit it.
+
+Deterministic scaffolding (coverage, transcript, gaps) is computed in Python.
+The judgement calls (which differential leads, what the evidence supports,
+episode reconstruction) come from one structured model call, which is then
+validated and defaulted so a bad response can never break the console.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from karma.azure_client import AzureClient
+from karma.session import Session
+
+try:  # the expanded PDF-derived bank, when present
+    from karma.inventory import INVENTORY
+
+    _HAS_INVENTORY = True
+except Exception:  # noqa: BLE001
+    INVENTORY = []
+    _HAS_INVENTORY = False
+
+from karma.questions import BY_ID as CORE_BY_ID
+
+
+def _item_text(qid: str) -> str:
+    if _HAS_INVENTORY:
+        for it in INVENTORY:
+            if it.id == qid:
+                return it.text
+    q = CORE_BY_ID.get(qid)
+    return q.text if q else qid
+
+
+def _answer_lines(session: Session) -> str:
+    rows = []
+    for qid, a in session.answers.items():
+        val = a.get("value")
+        if val in (None, "", "unknown"):
+            continue
+        rows.append(f"- {qid} ({_item_text(qid)}): {val}")
+    return "\n".join(rows) or "(no structured answers extracted yet)"
+
+
+def _transcript_lines(session: Session) -> str:
+    return "\n".join(f"{t.role}: {t.text}" for t in session.turns) or "(empty)"
+
+
+RECORD_SCHEMA_PROMPT = """You are Karma's clinical reasoning engine for a mood pre-consultation.
+
+You are given a screening interview: the free conversation transcript plus the
+structured answers extracted from it. Produce a clinician-facing provisional
+formulation. You are NOT diagnosing — you are ranking what the record supports
+and, just as importantly, naming what it does not.
+
+Hard rules:
+- Ground every claim in what the patient actually said. Quote their own words in
+  the "what" / "text" fields where you can.
+- Cite question IDs in every refs array. Only cite IDs that appear in the answers
+  given to you. Never invent an ID.
+- If a criterion was never asked, its status is "grey" / not established — that is
+  a gap, NOT a negative. Say so.
+- Depression cannot be finalised as unipolar unless lifetime activation was
+  screened. If it was not screened, the bipolar pathway stays open.
+- Prefer fewer, well-supported differentials over a long speculative list.
+
+Return JSON only, exactly this shape:
+{
+  "direction": "one sentence, max 30 words, the leading clinical direction and what is unresolved",
+  "safety": {
+    "level": "red" | "amber" | "clear",
+    "headline": "one line — the risk in plain clinical language, or 'No safety gate opened' if clear",
+    "body": "2-4 sentences: what was reported, protective factors, whether they can stay safe, what is unknown",
+    "refs": ["SR01 yes", "D18 yes"]
+  },
+  "differential": [
+    {
+      "rank": 1,
+      "name": "full diagnostic name with current episode specifier",
+      "note": "why this ranks here and what would move it",
+      "anchors": 0-5,
+      "for":     {"text": "...", "refs": ["D01"]},
+      "against": {"text": "...", "refs": ["B20 no"]},
+      "missing": {"text": "...", "refs": ["B04 unsure"]}
+    }
+  ],
+  "ruledOut": [{"tone": "green"|"amber", "label": "Cleared"|"Open", "text": "what was excluded and on what basis"}],
+  "evidence": [
+    {"c": "criterion name", "s": "green"|"amber"|"red"|"grey",
+     "sl": "Established"|"Partial"|"Not established"|"Established, risk"|"Specifier met",
+     "w": "what the patient said, their words where possible",
+     "r": ["D01"], "strong": false}
+  ],
+  "qids": {
+    "total": 0-27 or null,
+    "band": "Minimal"|"Mild"|"Moderate"|"Severe"|"Very severe"|"Not scorable",
+    "domains": [{"name": "Sleep", "score": 0-3 or null, "note": "Unclear", "alarm": false}]
+  },
+  "ymrsHeld": [{"d": "domain", "r": "the answer that touches it"}],
+  "timeline": {
+    "episodes": [{"age": 34, "kind": "low"|"high", "months": 1.5, "days": 5,
+                  "severity": 0.0-1.0, "current": false, "uncertain": false,
+                  "label": "now", "risk": "attempt"}],
+    "onsetOrder": [{"when": "week 1", "pct": 22, "what": "Broken sleep", "alarm": false}]
+  }
+}
+
+Notes on the fields:
+- qids.total: only score domains the patient actually answered. If fewer than 5
+  domains are answerable, set total null and band "Not scorable".
+- qids.domains: use the QIDS domains — Sleep, Sad mood, Interest, Appetite/weight,
+  Concentration, Self view, Suicidal thoughts, Energy, Psychomotor. score null +
+  note "Unclear" when not established. alarm true only for suicidal thoughts > 0.
+- ymrsHeld: items the record touches but which need clinician rating. Empty list
+  if no activation was reported at all.
+- timeline.episodes: reconstruct from what they said about duration and past
+  periods. "age" is their age at that episode. Use months for depressive stretches
+  and days for activation. Mark the present episode current true, label "now".
+  If only the current episode is known, return just that one.
+- timeline.onsetOrder: the order symptoms appeared within the current episode, pct
+  is position along the episode 0-100. Empty list if they gave no sequence.
+"""
+
+
+def _fallback_record(session: Session, reason: str = "") -> dict[str, Any]:
+    """Never let the console render nothing."""
+    gaps = session.core_gaps()
+    return {
+        "direction": "Screening started but not yet enough answered to form a direction.",
+        "safety": {
+            "level": "red" if session.safety_flags else "clear",
+            "headline": (
+                "Safety signal raised during intake — review before routine closure"
+                if session.safety_flags
+                else "No safety gate opened"
+            ),
+            "body": (
+                "Flags: " + ", ".join(session.safety_flags)
+                if session.safety_flags
+                else "The patient did not report thoughts of self-harm in what was asked so far."
+            ),
+            "refs": [
+                f"{k} {a.get('value')}"
+                for k, a in session.answers.items()
+                if k == "D18" or k.startswith("SR")
+            ],
+        },
+        "differential": [],
+        "ruledOut": [],
+        "evidence": [],
+        "qids": {"total": None, "band": "Not scorable", "domains": []},
+        "ymrsHeld": [],
+        "timeline": {"episodes": [], "onsetOrder": []},
+        "unresolved": [{"code": g, "text": _item_text(g)} for g in gaps],
+        "degraded": True,
+        "degraded_reason": reason,
+    }
+
+
+def _clean_differential(raw: Any) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for i, d in enumerate(raw if isinstance(raw, list) else []):
+        if not isinstance(d, dict) or not d.get("name"):
+            continue
+        for key in ("for", "against", "missing"):
+            col = d.get(key) if isinstance(d.get(key), dict) else {}
+            col.setdefault("text", "")
+            if not isinstance(col.get("refs"), list):
+                col["refs"] = []
+            d[key] = col
+        try:
+            d["anchors"] = max(0, min(5, int(d.get("anchors") or 0)))
+        except Exception:  # noqa: BLE001
+            d["anchors"] = 0
+        d["rank"] = i + 1
+        d["note"] = str(d.get("note") or "")
+        out.append(d)
+    return out[:4]
+
+
+def _clean_evidence(raw: Any) -> list[dict[str, Any]]:
+    ok_s = {"green", "amber", "red", "grey"}
+    out = []
+    for e in raw if isinstance(raw, list) else []:
+        if not isinstance(e, dict) or not e.get("c"):
+            continue
+        out.append(
+            {
+                "c": str(e.get("c")),
+                "s": e.get("s") if e.get("s") in ok_s else "grey",
+                "sl": str(e.get("sl") or "Not established"),
+                "w": str(e.get("w") or ""),
+                "r": e.get("r") if isinstance(e.get("r"), list) else [],
+                "strong": bool(e.get("strong")),
+            }
+        )
+    return out
+
+
+def _clean_qids(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {"total": None, "band": "Not scorable", "domains": []}
+    domains = []
+    for d in raw.get("domains") if isinstance(raw.get("domains"), list) else []:
+        if not isinstance(d, dict) or not d.get("name"):
+            continue
+        score = d.get("score")
+        if score is not None:
+            try:
+                score = max(0, min(3, int(score)))
+            except Exception:  # noqa: BLE001
+                score = None
+        domains.append(
+            {
+                "name": str(d["name"]),
+                "score": score,
+                "note": str(d.get("note") or "") or None,
+                "alarm": bool(d.get("alarm")),
+            }
+        )
+    total = raw.get("total")
+    if total is not None:
+        try:
+            total = max(0, min(27, int(total)))
+        except Exception:  # noqa: BLE001
+            total = None
+    return {
+        "total": total,
+        "band": str(raw.get("band") or ("Not scorable" if total is None else "")),
+        "domains": domains,
+    }
+
+
+def _clean_timeline(raw: Any) -> dict[str, Any]:
+    tl = raw if isinstance(raw, dict) else {}
+    eps = []
+    for e in tl.get("episodes") if isinstance(tl.get("episodes"), list) else []:
+        if not isinstance(e, dict) or e.get("kind") not in ("low", "high"):
+            continue
+        try:
+            sev = float(e.get("severity") or 0.5)
+        except Exception:  # noqa: BLE001
+            sev = 0.5
+        ep: dict[str, Any] = {"kind": e["kind"], "severity": max(0.05, min(1.0, sev))}
+        for k in ("age", "months", "days"):
+            if e.get(k) is not None:
+                try:
+                    ep[k] = float(e[k])
+                except Exception:  # noqa: BLE001
+                    pass
+        for k in ("current", "uncertain"):
+            if e.get(k):
+                ep[k] = True
+        for k in ("label", "risk"):
+            if e.get(k):
+                ep[k] = str(e[k])
+        eps.append(ep)
+    order = []
+    for o in tl.get("onsetOrder") if isinstance(tl.get("onsetOrder"), list) else []:
+        if not isinstance(o, dict) or not o.get("what"):
+            continue
+        try:
+            pct = max(0, min(100, int(o.get("pct") or 0)))
+        except Exception:  # noqa: BLE001
+            pct = 0
+        order.append(
+            {
+                "when": str(o.get("when") or ""),
+                "pct": pct,
+                "what": str(o["what"]),
+                "alarm": bool(o.get("alarm")),
+            }
+        )
+    return {"episodes": eps, "onsetOrder": order}
+
+
+def build_transcript_rows(session: Session) -> list[dict[str, Any]]:
+    """Question-by-question transcript for the console's Transcript tab."""
+    rows = []
+    for qid, a in session.answers.items():
+        val = a.get("value")
+        if val in (None, ""):
+            continue
+        conf = a.get("confidence")
+        note = None
+        if isinstance(conf, (int, float)) and conf < 0.7:
+            note = {"t": "amber", "l": "Low confidence"}
+        if qid == "D18" or qid.startswith("SR"):
+            note = {"t": "red", "l": "Risk"}
+        rows.append(
+            {
+                "id": qid,
+                "q": _item_text(qid),
+                "a": str(val),
+                "m": (a.get("source") or "extract").capitalize(),
+                "note": note,
+                "row": "red" if note and note["t"] == "red" else None,
+            }
+        )
+    return rows
+
+
+LANG_LABEL = {
+    "hi-IN": "Hindi", "bn-IN": "Bengali", "ta-IN": "Tamil", "te-IN": "Telugu",
+    "mr-IN": "Marathi", "gu-IN": "Gujarati", "kn-IN": "Kannada", "ml-IN": "Malayalam",
+    "pa-IN": "Punjabi", "od-IN": "Odia", "en-IN": "English", "as-IN": "Assamese",
+    "ur-IN": "Urdu", "ne-IN": "Nepali", "unknown": "Auto-detected",
+}
+
+
+def patient_header(session: Session, record: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The identity + status block the console rail and caseload row need."""
+    coverage = session.coverage_pct()
+    urgent = bool(set(session.safety_flags) & {"suicidality", "violence", "psychosis"})
+    turns = sum(1 for t in session.turns if t.role == "user")
+
+    if session.complete:
+        intake = {"label": "Complete", "tone": "green"}
+    elif coverage >= 50:
+        intake = {"label": f"{int(coverage)} percent", "tone": "amber"}
+    else:
+        intake = {"label": "In progress", "tone": "amber"}
+
+    sources = {t.source for t in session.turns if t.role == "user"}
+    how = " and ".join(sorted(s for s in sources if s in ("voice", "text"))) or "chat"
+    note = (
+        f"Intake {'finished' if session.complete else 'in progress'} — "
+        f"{len(session.answers)} answers across {turns} exchanges, {how}."
+    )
+
+    safety_label = "Clear"
+    if urgent:
+        flag = next(iter(set(session.safety_flags) & {"suicidality", "violence", "psychosis"}))
+        safety_label = {"suicidality": "Suicide gate", "violence": "Violence gate", "psychosis": "Psychosis gate"}[flag]
+    elif session.safety_flags:
+        safety_label = "Flagged"
+
+    scales: list[dict[str, str]] = []
+    if record:
+        q = record.get("qids") or {}
+        if q.get("total") is not None:
+            scales.append({"label": f"QIDS {q['total']}", "tone": "lime"})
+        else:
+            scales.append({"label": "Not scored", "tone": "grey"})
+        if record.get("ymrsHeld"):
+            scales.append({"label": "YMRS to verify", "tone": "amber"})
+
+    return {
+        "id": session.id,
+        "name": session.patient_name or f"Intake {session.id[:6]}",
+        "age": session.patient_age,
+        "sex": session.patient_sex,
+        "mrn": session.id[:4].upper(),
+        "language": LANG_LABEL.get(session.language_code, session.language_code),
+        "appointment": session.appointment or "unscheduled",
+        "safety": "red" if urgent else "clear",
+        "safetyLabel": safety_label,
+        "direction": (record or {}).get("direction") or "Awaiting enough answers to form a direction.",
+        "scales": scales,
+        "intake": intake,
+        "intakeNote": note,
+        "coverage_pct": coverage,
+        "complete": session.complete,
+        "history": [],
+        "created_at": session.created_at,
+    }
+
+
+async def build_clinical_record(client: AzureClient, session: Session) -> dict[str, Any]:
+    """The full provisional formulation for one session."""
+    user_turns = sum(1 for t in session.turns if t.role == "user")
+    if user_turns == 0:
+        rec = _fallback_record(session, "no patient turns yet")
+        rec["transcript"] = []
+        return rec
+
+    prompt = (
+        f"Transcript:\n{_transcript_lines(session)}\n\n"
+        f"Structured answers extracted:\n{_answer_lines(session)}\n\n"
+        f"Safety flags raised: {session.safety_flags or 'none'}\n"
+        f"Interview complete: {session.complete}\n"
+        f"Core items still unanswered: {session.core_gaps() or 'none'}\n\n"
+        "Produce the clinical record JSON now."
+    )
+
+    try:
+        data = await client.chat_json(
+            [
+                {"role": "system", "content": RECORD_SCHEMA_PROMPT},
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.15,
+            max_tokens=3200,
+        )
+    except Exception as exc:  # noqa: BLE001
+        rec = _fallback_record(session, str(exc)[:200])
+        rec["transcript"] = build_transcript_rows(session)
+        return rec
+
+    safety = data.get("safety") if isinstance(data.get("safety"), dict) else {}
+    level = safety.get("level")
+    if level not in ("red", "amber", "clear"):
+        level = "red" if session.safety_flags else "clear"
+    # A raised flag always wins over a model that softened it.
+    if session.safety_flags and level == "clear":
+        level = "red"
+
+    return {
+        "direction": str(data.get("direction") or "").strip(),
+        "safety": {
+            "level": level,
+            "headline": str(safety.get("headline") or "No safety gate opened"),
+            "body": str(safety.get("body") or ""),
+            "refs": safety.get("refs") if isinstance(safety.get("refs"), list) else [],
+        },
+        "differential": _clean_differential(data.get("differential")),
+        "ruledOut": [
+            {
+                "tone": r.get("tone") if r.get("tone") in ("green", "amber") else "amber",
+                "label": str(r.get("label") or "Open"),
+                "text": str(r.get("text") or ""),
+            }
+            for r in (data.get("ruledOut") if isinstance(data.get("ruledOut"), list) else [])
+            if isinstance(r, dict) and r.get("text")
+        ],
+        "evidence": _clean_evidence(data.get("evidence")),
+        "qids": _clean_qids(data.get("qids")),
+        "ymrsHeld": [
+            {"d": str(y.get("d") or ""), "r": str(y.get("r") or "")}
+            for y in (data.get("ymrsHeld") if isinstance(data.get("ymrsHeld"), list) else [])
+            if isinstance(y, dict) and y.get("d")
+        ],
+        "timeline": _clean_timeline(data.get("timeline")),
+        "unresolved": [{"code": g, "text": _item_text(g)} for g in session.core_gaps()],
+        "transcript": build_transcript_rows(session),
+        "degraded": False,
+    }

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Karmaa · Docs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/docs.css?v=3" />
+</head>
+<body>
+  <section class="login" id="login">
+    <div class="login-card">
+      <p class="mark">Karmaa <span>docs</span></p>
+      <h1>staff login</h1>
+      <p class="hint">pick a demo user — role changes what you see</p>
+      <label>
+        user
+        <select id="loginUser"></select>
+      </label>
+      <label>
+        password
+        <input id="loginPass" type="password" autocomplete="current-password" />
+      </label>
+      <button type="button" class="primary" id="btnLogin">enter</button>
+      <p class="creds" id="credHint"></p>
+    </div>
+  </section>
+
+  <div class="shell" id="shell" hidden>
+    <aside class="rail">
+      <a class="mark" href="/docs">Karmaa <span>docs</span></a>
+      <div class="who" id="whoBox">
+        <strong id="whoName">—</strong>
+        <span id="whoRole">—</span>
+      </div>
+      <p class="rail-note" id="roleBlurb"></p>
+      <button type="button" class="ghost" id="btnRefresh">refresh</button>
+      <ul class="session-list" id="sessionList"></ul>
+      <button type="button" class="ghost" id="btnLogout">log out</button>
+      <a class="rail-foot" href="/">← patient call</a>
+    </aside>
+
+    <main class="pane">
+      <section class="admin-board" id="adminBoard" hidden>
+        <h2>clinic pulse</h2>
+        <div class="stat-row" id="statRow"></div>
+        <div class="user-row" id="userRow"></div>
+      </section>
+
+      <header class="pane-top" id="paneTop" hidden>
+        <div>
+          <p class="eyebrow" id="sessionMeta">session</p>
+          <h1 id="docTitle">Packet</h1>
+        </div>
+        <div class="actions">
+          <select id="assignSelect" hidden></select>
+          <button type="button" class="ghost" id="btnAssign" hidden>assign</button>
+          <button type="button" class="ghost" id="btnCopy">copy</button>
+          <a class="ghost" id="btnMd" href="#">.md</a>
+          <a class="ghost" id="btnJson" href="#">json</a>
+        </div>
+      </header>
+
+      <section class="empty" id="empty">
+        <h2>no packet open</h2>
+        <p>run a patient call, then refresh — your role filters the packet.</p>
+      </section>
+
+      <section class="flags" id="flags" hidden></section>
+      <article class="doc" id="doc" hidden></article>
+    </main>
+
+    <aside class="ask" id="askPanel" hidden>
+      <div class="ask-head">
+        <h2>Ask the record</h2>
+        <p>Grounded in this packet only — GPT reasons over the structured answers and transcript.</p>
+      </div>
+      <div class="ask-log" id="askLog"></div>
+      <form class="ask-form" id="askForm">
+        <input id="askInput" type="text" placeholder="e.g. did the patient screen positive for bipolar?" autocomplete="off" />
+        <button type="submit" class="ghost" id="btnAsk">ask</button>
+      </form>
+    </aside>
+  </div>
+  <div class="toast" id="toast" hidden></div>
+  <script src="/static/docs.js?v=3"></script>
+</body>
+</html>
