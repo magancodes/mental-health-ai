@@ -370,7 +370,11 @@ async def clinician_record(
         record = RECORD_CACHE[session_id][1]
     else:
         record = await build_clinical_record(app.state.azure, session)
-        RECORD_CACHE[session_id] = (len(session.turns), record)
+        # Only cache a formulation that actually built. Caching a degraded one
+        # pins the failure until the patient speaks again, so a single dropped
+        # call would leave the console empty for the rest of the session.
+        if not record.get("degraded"):
+            RECORD_CACHE[session_id] = (len(session.turns), record)
     session.doctor_packet = build_doctor_packet(session)
     return {
         "record": record,

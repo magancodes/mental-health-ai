@@ -13,6 +13,10 @@ def main() -> None:
         port=settings.karma_port,
         reload=False,
         log_level="info",
+        # A turn waits on Azure for 10-20s. At the 5s default the proxy's pooled
+        # connection is closed under it between turns and the next request dies
+        # as an ECONNRESET before it is ever read.
+        timeout_keep_alive=75,
     )
 
 

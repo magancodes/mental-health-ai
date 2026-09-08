@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -20,6 +21,28 @@ class AzureClient:
             "Content-Type": "application/json",
         }
 
+    async def _post_chat(self, payload: dict[str, Any]) -> httpx.Response:
+        """POST a completion, retrying connections the server had already closed.
+
+        Turns are minutes apart, so a pooled connection is usually stale by the
+        time the next one goes out. The request never reaches Azure in that
+        case, which is what makes replaying it safe.
+        """
+        last: Exception | None = None
+        for attempt in range(3):
+            try:
+                return await self.client.post(
+                    self.settings.chat_url,
+                    headers=self.headers,
+                    json=payload,
+                    timeout=120.0,
+                )
+            except httpx.TransportError as exc:
+                last = exc
+                if attempt < 2:
+                    await asyncio.sleep(0.4 * (attempt + 1))
+        raise RuntimeError(f"Azure unreachable after 3 attempts: {last}")
+
     async def chat(
         self,
         messages: list[dict[str, str]],
@@ -36,12 +59,7 @@ class AzureClient:
         }
         if response_format:
             payload["response_format"] = response_format
-        resp = await self.client.post(
-            self.settings.chat_url,
-            headers=self.headers,
-            json=payload,
-            timeout=120.0,
-        )
+        resp = await self._post_chat(payload)
         if resp.status_code >= 400:
             raise RuntimeError(self._err(resp))
         data = resp.json()
