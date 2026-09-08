@@ -18,10 +18,10 @@ export default function Transcript() {
 
       <div className="flex flex-wrap items-end justify-between gap-3 mb-3.5">
         <div>
-          <h2 className="font-serif text-[26px] lg:text-[30px] leading-none">
+          <h2 className="font-serif text-[24px] lg:text-[27.5px] leading-none">
             {rows.length ? `${plural(rows.length, "answer", "answers")} on the record` : "No answers yet"}
           </h2>
-          <p className="text-[13px] text-dim mt-1.5 max-w-[74ch]">
+          <p className="text-[12px] text-dim mt-1.5 max-w-[74ch]">
             {rows.length
               ? `Every extracted answer, with the question it came from and how it was given.${
                   patient?.language ? ` Answered in ${patient.language}, shown translated.` : ""
@@ -43,13 +43,13 @@ export default function Transcript() {
       ) : (
         <>
           <div className="hidden lg:block">
-            <table className="w-full border-collapse text-[12.5px]">
+            <table className="w-full border-collapse text-[11.5px]">
               <thead>
                 <tr>
                   {["ID", "Question asked", "Answer", "Mode", "Note"].map((h) => (
                     <th
                       key={h}
-                      className="text-left font-mono text-[9.5px] tracking-[0.12em] uppercase text-faint font-medium px-2.5 pb-2.5"
+                      className="text-left font-mono text-[9px] tracking-[0.12em] uppercase text-faint font-medium px-2.5 pb-2.5"
                     >
                       {h}
                     </th>
@@ -60,7 +60,7 @@ export default function Transcript() {
                 {rows.map((t, i) => (
                   <tr key={`${t.id}-${i}`} className={`border-t border-line align-top ${rowBg[t.row] || ""}`}>
                     <td
-                      className={`px-2.5 py-3 w-[70px] font-mono text-[11px] ${
+                      className={`px-2.5 py-3 w-[70px] font-mono text-[10px] ${
                         t.row === "red" ? "text-[#FF8875]" : "text-faint"
                       }`}
                     >
@@ -68,7 +68,7 @@ export default function Transcript() {
                     </td>
                     <td className="px-2.5 py-3 w-[300px]">{t.q}</td>
                     <td className="px-2.5 py-3 leading-relaxed text-dim">{t.a}</td>
-                    <td className="px-2.5 py-3 w-[120px] font-mono text-[11px] text-faint">{t.m}</td>
+                    <td className="px-2.5 py-3 w-[120px] font-mono text-[10px] text-faint">{t.m}</td>
                     <td className="px-2.5 py-3 w-[120px]">{t.note && <Tag tone={t.note.t}>{t.note.l}</Tag>}</td>
                   </tr>
                 ))}
@@ -80,16 +80,16 @@ export default function Transcript() {
             {rows.map((t, i) => (
               <div key={`${t.id}-${i}`} className={`panelc ${t.row === "red" ? "border-alarm/35" : ""}`}>
                 <div className="flex items-center justify-between gap-3 mb-2">
-                  <span className={`font-mono text-[11px] ${t.row === "red" ? "text-[#FF8875]" : "text-faint"}`}>
+                  <span className={`font-mono text-[10px] ${t.row === "red" ? "text-[#FF8875]" : "text-faint"}`}>
                     {t.id}
                   </span>
                   <div className="flex items-center gap-2">
                     {t.note && <Tag tone={t.note.t}>{t.note.l}</Tag>}
-                    <span className="font-mono text-[10px] text-faint">{t.m}</span>
+                    <span className="font-mono text-[9px] text-faint">{t.m}</span>
                   </div>
                 </div>
-                <p className="text-[13px] mb-1.5">{t.q}</p>
-                <p className="text-[12.5px] leading-relaxed text-dim">{t.a}</p>
+                <p className="text-[12px] mb-1.5">{t.q}</p>
+                <p className="text-[11.5px] leading-relaxed text-dim">{t.a}</p>
               </div>
             ))}
           </div>

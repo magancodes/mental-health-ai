@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
 import Tag from "@/components/Tag";
@@ -13,14 +13,14 @@ export default function JournalPage() {
     <PatientShell>
       <PatientBar left="Journal" leftHref="/patient/journal" muted={false} />
       <div className="px-5">
-        <h1 className="font-serif text-[40px] leading-none mt-1 mb-5">Journal</h1>
+        <h1 className="font-serif text-[37px] leading-none mt-1 mb-5">Journal</h1>
       </div>
 
       <div className="flex-1 overflow-y-auto px-5 pb-6">
         {entries.map((e) => (
           <div key={e.d} className="flex gap-3.5 mb-3.5">
             <div className="shrink-0 w-11 text-center relative">
-              <p className="font-mono text-[10px] text-faint tracking-[0.1em]">{e.m}</p>
+              <p className="font-mono text-[9px] text-faint tracking-[0.1em]">{e.m}</p>
               <p className="font-serif text-2xl leading-tight">{e.d}</p>
               <span className="absolute left-1/2 top-14 bottom-[-14px] w-px bg-line -translate-x-1/2" />
             </div>
@@ -40,7 +40,7 @@ export default function JournalPage() {
 
         <div className="flex gap-3.5">
           <div className="shrink-0 w-11 text-center">
-            <p className="font-mono text-[10px] text-faint tracking-[0.1em]">AUG</p>
+            <p className="font-mono text-[9px] text-faint tracking-[0.1em]">AUG</p>
             <p className="font-serif text-2xl leading-tight">28</p>
           </div>
           <div className="flex-1 rounded-card bg-purple text-white p-4 relative overflow-hidden">
@@ -48,8 +48,8 @@ export default function JournalPage() {
               <circle cx="45" cy="45" r="30" fill="#DCF35A" />
               <path d="M45 15a30 30 0 0 1 0 60z" fill="#F2A3D6" />
             </svg>
-            <p className="font-mono text-[9.5px] tracking-[0.14em] uppercase opacity-70 mb-2">Next appointment</p>
-            <p className="font-serif text-[26px] leading-tight max-w-[12ch]">Thursday, 4:30 pm with Dr. Ghosh</p>
+            <p className="font-mono text-[9px] tracking-[0.14em] uppercase opacity-70 mb-2">Next appointment</p>
+            <p className="font-serif text-[24px] leading-tight max-w-[12ch]">Thursday, 4:30 pm with Dr. Ghosh</p>
           </div>
         </div>
       </div>

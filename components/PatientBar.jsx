@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import Mark from "./Mark";
 
 export default function PatientBar({ left = "Journal", leftHref = "/patient/journal", muted = true, right = true }) {
@@ -6,7 +6,7 @@ export default function PatientBar({ left = "Journal", leftHref = "/patient/jour
     <header className="flex items-center justify-between px-5 pt-3 pb-3 shrink-0">
       <Link
         href={leftHref}
-        className={`font-mono text-[10.5px] tracking-[0.1em] uppercase ${muted ? "text-dim" : "text-fg"}`}
+        className={`font-mono text-[9.5px] tracking-[0.1em] uppercase ${muted ? "text-dim" : "text-fg"}`}
       >
         {left}
       </Link>

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -49,7 +49,7 @@ export default function ConsoleShell({
             <span className="block w-4 h-[1.6px] bg-fg rounded" />
           </button>
           <Mark size={20} />
-          <span className="font-mono text-[11px] tracking-[0.14em] uppercase font-bold hidden sm:inline">Karma AI</span>
+          <span className="font-mono text-[10px] tracking-[0.14em] uppercase font-bold hidden sm:inline">Karma AI</span>
           <Link href="/doctor/caseload" className="text-xs text-faint hover:text-fg truncate">
             Caseload / {patient?.name || "Loading"}
           </Link>
@@ -57,7 +57,7 @@ export default function ConsoleShell({
         <div className="flex items-center gap-2.5 shrink-0">
           {patient?.safety === "red" && <Tag tone="red">Safety gate</Tag>}
           <span className="text-xs text-dim hidden md:inline">{user?.name || "Clinician"}</span>
-          <span className="w-7 h-7 rounded-full bg-greendeep text-green grid place-items-center font-mono text-[11px] font-bold">
+          <span className="w-7 h-7 rounded-full bg-greendeep text-green grid place-items-center font-mono text-[10px] font-bold">
             {initialsFrom(user?.name)}
           </span>
         </div>
@@ -71,7 +71,7 @@ export default function ConsoleShell({
             <div className="w-[280px] max-w-[85vw] bg-ink border-r border-line p-4 overflow-y-auto">
               <button
                 onClick={() => setRailOpen(false)}
-                className="mb-4 font-mono text-[10px] tracking-[0.14em] uppercase text-dim"
+                className="mb-4 font-mono text-[9px] tracking-[0.14em] uppercase text-dim"
               >
                 Close
               </button>
@@ -90,7 +90,7 @@ export default function ConsoleShell({
                 <Link
                   key={t.label}
                   href={href}
-                  className={`px-3 lg:px-4 py-2.5 text-[13px] whitespace-nowrap border-b-2 ${
+                  className={`px-3 lg:px-4 py-2.5 text-[12px] whitespace-nowrap border-b-2 ${
                     active ? "text-fg border-lime font-medium" : "text-dim border-transparent hover:text-fg"
                   }`}
                 >
@@ -121,7 +121,7 @@ export default function ConsoleShell({
               <div className="bg-[#101012] border-t border-line rounded-t-3xl max-h-[85dvh] flex flex-col">
                 <div className="flex items-center justify-between px-5 py-4 border-b border-line">
                   <span className="eyebrow">{dockTitle}</span>
-                  <button onClick={() => setDockOpen(false)} className="font-mono text-[10px] uppercase text-dim">
+                  <button onClick={() => setDockOpen(false)} className="font-mono text-[9px] uppercase text-dim">
                     Close
                   </button>
                 </div>

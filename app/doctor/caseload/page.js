@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -74,11 +74,11 @@ function Caseload() {
       <header className="h-14 border-b border-line flex items-center justify-between px-4 lg:px-5 shrink-0">
         <div className="flex items-center gap-3">
           <Mark size={20} />
-          <span className="font-mono text-[11px] tracking-[0.14em] uppercase font-bold">Karma AI</span>
+          <span className="font-mono text-[10px] tracking-[0.14em] uppercase font-bold">Karma AI</span>
         </div>
         <div className="flex items-center gap-2.5">
           <span className="text-xs text-dim hidden sm:inline">{user?.name || "Clinician"}</span>
-          <span className="w-7 h-7 rounded-full bg-greendeep text-green grid place-items-center font-mono text-[11px] font-bold">
+          <span className="w-7 h-7 rounded-full bg-greendeep text-green grid place-items-center font-mono text-[10px] font-bold">
             {initialsFrom(user?.name)}
           </span>
         </div>
@@ -86,26 +86,26 @@ function Caseload() {
 
       <div className="flex-1 flex min-h-0">
         <aside className="hidden lg:block w-[250px] border-r border-line p-4 shrink-0">
-          <p className="eyebrow px-2 mb-2 text-[9.5px] tracking-[0.16em] text-faint">Views</p>
+          <p className="eyebrow px-2 mb-2 text-[9px] tracking-[0.16em] text-faint">Views</p>
           {VIEWS.map((v) => {
             const active = view === v.key;
             return (
               <button
                 key={v.key}
                 onClick={() => setView(v.key)}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] text-left ${
+                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12.5px] text-left ${
                   active ? "bg-panel2 font-medium" : "text-dim hover:text-fg"
                 }`}
               >
                 <span className={`w-1.5 h-1.5 rounded-full ${active ? v.dot : "bg-faint"}`} />
                 {v.label}
-                <span className="ml-auto font-mono text-[11px] text-faint">
+                <span className="ml-auto font-mono text-[10px] text-faint">
                   {status === "ready" ? counts[v.key] : "--"}
                 </span>
               </button>
             );
           })}
-          <p className="px-2.5 mt-5 text-[11px] text-faint leading-relaxed">
+          <p className="px-2.5 mt-5 text-[10px] text-faint leading-relaxed">
             Counts come from the live caseload. Rule-out and pathway filters need the formulation of
             every record, so they are not offered here.
           </p>
@@ -114,8 +114,8 @@ function Caseload() {
         <main className="flex-1 min-w-0 p-4 lg:p-6 overflow-y-auto">
           <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
             <div>
-              <h1 className="font-serif text-[32px] lg:text-[38px] leading-none">{today || "Caseload"}</h1>
-              <p className="text-[13px] text-dim mt-1.5">
+              <h1 className="font-serif text-[29.5px] lg:text-[35px] leading-none">{today || "Caseload"}</h1>
+              <p className="text-[12px] text-dim mt-1.5">
                 {status === "ready"
                   ? `${plural(sorted.length, "intake", "intakes")} on the console.${
                       urgent.length
@@ -149,10 +149,10 @@ function Caseload() {
                 <p className="text-sm font-semibold">
                   {plural(urgent.length, "record", "records")} opened a safety gate during intake
                 </p>
-                <p className="text-[12px] text-dim mt-0.5 leading-relaxed">
+                <p className="text-[11px] text-dim mt-0.5 leading-relaxed">
                   {urgent
                     .slice(0, 3)
-                    .map((r) => `${r.name} — ${r.safetyLabel || "flagged"}`)
+                    .map((r) => `${r.name} â€” ${r.safetyLabel || "flagged"}`)
                     .join(". ")}
                   {urgent.length > 3 ? ` And ${urgent.length - 3} more.` : ""}
                 </p>
@@ -193,13 +193,13 @@ function Caseload() {
           {shown.length > 0 && (
             <>
               <div className="hidden lg:block">
-                <table className="w-full border-collapse text-[12.5px]">
+                <table className="w-full border-collapse text-[11.5px]">
                   <thead>
                     <tr>
                       {["Patient", "Safety", "Karma's leading direction", "Scales", "Intake", ""].map((h, i) => (
                         <th
                           key={h + i}
-                          className="text-left font-mono text-[9.5px] tracking-[0.12em] uppercase text-faint font-medium px-2.5 pb-2.5"
+                          className="text-left font-mono text-[9px] tracking-[0.12em] uppercase text-faint font-medium px-2.5 pb-2.5"
                         >
                           {h}
                         </th>
@@ -213,9 +213,9 @@ function Caseload() {
                         className={`border-t border-line align-top ${p.safety === "red" ? "bg-alarm/[0.05]" : ""}`}
                       >
                         <td className="px-2.5 py-3 w-[190px]">
-                          <b className="text-[13.5px] font-semibold">{p.name}</b>
+                          <b className="text-[12.5px] font-semibold">{p.name}</b>
                           <br />
-                          <span className="font-mono text-[10px] text-faint">
+                          <span className="font-mono text-[9px] text-faint">
                             {ageSexLabel(p)} / {p.appointment}
                           </span>
                         </td>
@@ -233,14 +233,14 @@ function Caseload() {
                               ))}
                             </div>
                           ) : (
-                            <span className="text-[11px] text-faint">Open to score</span>
+                            <span className="text-[10px] text-faint">Open to score</span>
                           )}
                         </td>
                         <td className="px-2.5 py-3 w-[110px]">
                           {p.intake ? <Tag tone={p.intake.tone}>{p.intake.label}</Tag> : null}
                         </td>
                         <td className="px-2.5 py-3 w-[90px]">
-                          <Link href={`/doctor/patient/${p.id}`} className="text-lime text-[12.5px] hover:underline">
+                          <Link href={`/doctor/patient/${p.id}`} className="text-lime text-[11.5px] hover:underline">
                             Review
                           </Link>
                         </td>
@@ -256,14 +256,14 @@ function Caseload() {
                     <div className={`panelc ${p.safety === "red" ? "border-alarm/40 bg-alarm/[0.05]" : ""}`}>
                       <div className="flex items-start justify-between gap-3 mb-2">
                         <div>
-                          <p className="text-[15px] font-semibold">{p.name}</p>
-                          <p className="font-mono text-[10px] text-faint mt-0.5">
+                          <p className="text-[14px] font-semibold">{p.name}</p>
+                          <p className="font-mono text-[9px] text-faint mt-0.5">
                             {ageSexLabel(p)} / {p.appointment}
                           </p>
                         </div>
                         <Tag tone={p.safety === "red" ? "red" : "grey"}>{p.safetyLabel || "Clear"}</Tag>
                       </div>
-                      <p className="text-[12.5px] text-dim leading-relaxed mb-3">{p.direction}</p>
+                      <p className="text-[11.5px] text-dim leading-relaxed mb-3">{p.direction}</p>
                       <div className="flex flex-wrap gap-1.5">
                         {(p.scales || []).map((s) => (
                           <Tag key={s.label} tone={s.tone}>

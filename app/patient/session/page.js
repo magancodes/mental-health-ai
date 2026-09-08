@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -34,7 +34,7 @@ function Toggle({ mode, setMode }) {
           <button
             key={m}
             onClick={() => setMode(m)}
-            className={`flex-1 h-11 rounded-[26px] font-mono text-[11px] tracking-[0.12em] uppercase font-bold transition-colors ${
+            className={`flex-1 h-11 rounded-[26px] font-mono text-[10px] tracking-[0.12em] uppercase font-bold transition-colors ${
               on ? (m === "call" ? "bg-lime text-ink" : "bg-cream text-ink") : "text-faint"
             }`}
           >
@@ -104,7 +104,7 @@ export default function SessionPage() {
     if (error) return error;
     switch (phase) {
       case "speaking":
-        return "Talk any time — I'll stop and listen.";
+        return "Talk any time â€” I'll stop and listen.";
       case "capturing":
         return "Take your time. I'll wait for you to finish.";
       case "listening":
@@ -155,7 +155,7 @@ export default function SessionPage() {
         <div className="flex-1 flex flex-col justify-between px-5 pb-8">
           <div className="pt-4">
             <p className="eyebrow">Pre-consultation intake</p>
-            <h1 className="font-serif text-[42px] leading-[1.05] mt-3">
+            <h1 className="font-serif text-[38.5px] leading-[1.05] mt-3">
               Talk it through,
               <br />
               at your pace.
@@ -176,11 +176,11 @@ export default function SessionPage() {
           <div>
             {error && (
               <div className="rounded-card border border-alarm/40 bg-alarm/[0.07] px-4 py-3 mb-4">
-                <p className="text-[13px] text-fg/85 leading-relaxed">{error}</p>
+                <p className="text-[12px] text-fg/85 leading-relaxed">{error}</p>
               </div>
             )}
-            <p className="text-[13px] text-dim text-center leading-relaxed mb-4">
-              Karma speaks, you answer out loud. No buttons to hold — and you can
+            <p className="text-[12px] text-dim text-center leading-relaxed mb-4">
+              Karma speaks, you answer out loud. No buttons to hold â€” and you can
               cut in whenever you like.
             </p>
             <button
@@ -190,7 +190,7 @@ export default function SessionPage() {
             >
               {phase === "connecting" ? "Connecting" : "Start the call"}
             </button>
-            <p className="font-mono text-[10px] text-faint text-center mt-3.5 tracking-[0.08em]">
+            <p className="font-mono text-[9px] text-faint text-center mt-3.5 tracking-[0.08em]">
               Or switch to chat and type instead
             </p>
           </div>
@@ -202,8 +202,8 @@ export default function SessionPage() {
         <div className="flex-1 flex flex-col justify-between px-5 pb-8">
           <div className="text-center pt-3">
             <p className="eyebrow">{STATUS[phase] || "In session"}</p>
-            <h1 className="font-serif text-[30px] leading-[1.14] mt-4 min-h-[3.4em]">
-              {reply || "…"}
+            <h1 className="font-serif text-[27.5px] leading-[1.14] mt-4 min-h-[3.4em]">
+              {reply || "â€¦"}
             </h1>
           </div>
 
@@ -212,15 +212,15 @@ export default function SessionPage() {
           <div>
             <div className="rounded-card bg-panel2 px-4 py-4 mb-4">
               <p className="eyebrow mb-2">You said</p>
-              <p className="text-[15px] text-dim leading-relaxed">
-                {heard || "Nothing yet — start whenever you want."}
+              <p className="text-[14px] text-dim leading-relaxed">
+                {heard || "Nothing yet â€” start whenever you want."}
               </p>
             </div>
 
             <div className="flex items-center justify-between gap-3 mb-4">
-              <p className="text-[12px] text-faint leading-snug flex-1">{hint}</p>
+              <p className="text-[11px] text-faint leading-snug flex-1">{hint}</p>
               {coverage > 0 && (
-                <span className="font-mono text-[10px] text-faint shrink-0 tabular-nums">
+                <span className="font-mono text-[9px] text-faint shrink-0 tabular-nums">
                   {Math.round(coverage)}% covered
                 </span>
               )}
@@ -258,7 +258,7 @@ export default function SessionPage() {
             <div className="flex flex-col gap-2.5 pb-4">
               {messages.length === 0 && !pending && (
                 <div className="pt-6 text-center">
-                  <p className="text-[13.5px] text-dim leading-relaxed">
+                  <p className="text-[12.5px] text-dim leading-relaxed">
                     Type whatever is on your mind to begin. There is no right answer
                     to anything Karma asks.
                   </p>
@@ -271,7 +271,7 @@ export default function SessionPage() {
                   className={m.from === "me" ? "self-end max-w-[82%]" : "self-start max-w-[86%]"}
                 >
                   <div
-                    className={`px-4 py-3 text-[14.5px] leading-snug rounded-[20px] ${
+                    className={`px-4 py-3 text-[13.5px] leading-snug rounded-[20px] ${
                       m.from === "me"
                         ? "bg-lime text-ink rounded-br-[7px] font-medium"
                         : "bg-panel2 text-fg rounded-bl-[7px]"
@@ -302,7 +302,7 @@ export default function SessionPage() {
                     <button
                       key={c}
                       onClick={() => submit(c)}
-                      className="px-4 py-2.5 border border-line2 rounded-[20px] text-[13.5px] text-fg hover:bg-white/5"
+                      className="px-4 py-2.5 border border-line2 rounded-[20px] text-[12.5px] text-fg hover:bg-white/5"
                     >
                       {c}
                     </button>
@@ -312,7 +312,7 @@ export default function SessionPage() {
 
               {error && (
                 <div className="rounded-card border border-alarm/40 bg-alarm/[0.07] px-4 py-3 mt-1">
-                  <p className="text-[13px] text-fg/85 leading-relaxed">{error}</p>
+                  <p className="text-[12px] text-fg/85 leading-relaxed">{error}</p>
                 </div>
               )}
 
@@ -324,9 +324,9 @@ export default function SessionPage() {
             {answered > 0 && (
               <div className="rounded-card border border-line px-3.5 py-3 mb-3 flex items-center gap-2.5">
                 <span className="w-2 h-2 rounded-full bg-green shrink-0" />
-                <p className="text-[12px] text-dim">
+                <p className="text-[11px] text-dim">
                   {answered} {answered === 1 ? "answer" : "answers"} recorded
-                  {coverage > 0 && ` · ${Math.round(coverage)}% of the core covered`}
+                  {coverage > 0 && ` Â· ${Math.round(coverage)}% of the core covered`}
                 </p>
               </div>
             )}
@@ -356,7 +356,7 @@ export default function SessionPage() {
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="Write it your own way"
                 disabled={pending}
-                className="flex-1 bg-transparent outline-none text-[14.5px] placeholder:text-faint min-w-0 disabled:opacity-60"
+                className="flex-1 bg-transparent outline-none text-[13.5px] placeholder:text-faint min-w-0 disabled:opacity-60"
               />
               <button
                 type="submit"

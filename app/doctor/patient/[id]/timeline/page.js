@@ -61,8 +61,8 @@ export default function Timeline() {
 
       <div className="flex flex-wrap items-end justify-between gap-3 mb-3.5">
         <div>
-          <h2 className="font-serif text-[26px] lg:text-[30px] leading-none">{heading}</h2>
-          <p className="text-[13px] text-dim mt-1.5 max-w-[60ch]">
+          <h2 className="font-serif text-[24px] lg:text-[27.5px] leading-none">{heading}</h2>
+          <p className="text-[12px] text-dim mt-1.5 max-w-[60ch]">
             {episodes.length
               ? "Above the line is raised energy, below is low mood. Bar depth is the reported severity, width is duration."
               : "Karma reconstructs this from what the patient said about past periods. Nothing was said about them in this intake."}
@@ -201,7 +201,7 @@ export default function Timeline() {
             {undated.map((e, i) => (
               <div key={i} className="flex gap-2.5 items-start">
                 <Tag tone={e.kind === "high" ? "lime" : "purple"}>{e.kind === "high" ? "Activation" : "Depressive"}</Tag>
-                <span className="text-[12px] text-dim leading-relaxed">
+                <span className="text-[11px] text-dim leading-relaxed">
                   {e.label ||
                     (e.days
                       ? `about ${e.days} days`
@@ -220,7 +220,7 @@ export default function Timeline() {
         <div className="panelc">
           <p className="eyebrow mb-2.5">What the shape shows</p>
           {episodes.length ? (
-            <p className="text-[12px] text-dim leading-relaxed">
+            <p className="text-[11px] text-dim leading-relaxed">
               {`${lows} depressive ${lows === 1 ? "episode" : "episodes"} and ${highs} ${
                 highs === 1 ? "activation" : "activations"
               } on the record.`}{" "}
@@ -230,7 +230,7 @@ export default function Timeline() {
               {record.direction}
             </p>
           ) : (
-            <p className="text-[12px] text-faint leading-relaxed">
+            <p className="text-[11px] text-faint leading-relaxed">
               With no episodes established, the course cannot be called episodic or chronic. That
               distinction has to come from you.
             </p>
@@ -243,19 +243,19 @@ export default function Timeline() {
             <div className="flex flex-col gap-2.5">
               {onsetOrder.map((o, i) => (
                 <div key={`${o.when}-${i}`} className="flex items-center gap-2.5">
-                  <span className="font-mono text-[11px] text-faint w-[50px] shrink-0">{o.when}</span>
+                  <span className="font-mono text-[10px] text-faint w-[50px] shrink-0">{o.when}</span>
                   <span className="flex-1 h-1.5 rounded bg-panel3 overflow-hidden">
                     <span
                       className={`block h-full rounded ${o.alarm ? "bg-alarm" : "bg-pink"}`}
                       style={{ width: `${o.pct}%` }}
                     />
                   </span>
-                  <span className="text-[11px] text-dim w-[76px] shrink-0">{o.what}</span>
+                  <span className="text-[10px] text-dim w-[76px] shrink-0">{o.what}</span>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-[12px] text-faint leading-relaxed">
+            <p className="text-[11px] text-faint leading-relaxed">
               The patient gave no sequence, so the order the symptoms appeared in is unknown. Which
               symptom came first often separates a primary mood episode from a reactive one.
             </p>
@@ -266,40 +266,40 @@ export default function Timeline() {
           <p className="eyebrow mb-2.5">Between episodes</p>
           {sorted.length > 1 ? (
             <>
-              <p className="text-[12px] text-dim leading-relaxed mb-3">
+              <p className="text-[11px] text-dim leading-relaxed mb-3">
                 Measured from the dated episodes above. Long well intervals argue against persistent
                 depressive disorder and against cyclothymia.
               </p>
               <div className="flex items-center gap-2.5 mb-2">
-                <span className="font-mono text-[11px] text-faint w-[86px] shrink-0">longest well</span>
+                <span className="font-mono text-[10px] text-faint w-[86px] shrink-0">longest well</span>
                 <span className="flex-1 h-1.5 rounded bg-panel3 overflow-hidden">
                   <span
                     className="block h-full rounded bg-green"
                     style={{ width: `${Math.min(100, (longestWell / 5) * 100)}%` }}
                   />
                 </span>
-                <span className="text-[11px] text-dim">
+                <span className="text-[10px] text-dim">
                   {longestWell >= 1 ? `${longestWell.toFixed(1)} yrs` : `${Math.round(longestWell * 12)} mo`}
                 </span>
               </div>
               <div className="flex items-center gap-2.5">
-                <span className="font-mono text-[11px] text-faint w-[86px] shrink-0">episodes 12 mo</span>
+                <span className="font-mono text-[10px] text-faint w-[86px] shrink-0">episodes 12 mo</span>
                 <span className="flex-1 h-1.5 rounded bg-panel3 overflow-hidden">
                   <span
                     className="block h-full rounded bg-lime"
                     style={{ width: `${Math.min(100, (lastYear / 4) * 100)}%` }}
                   />
                 </span>
-                <span className="text-[11px] text-dim">{lastYear}</span>
+                <span className="text-[10px] text-dim">{lastYear}</span>
               </div>
-              <p className="text-[11px] text-faint mt-2.5">
+              <p className="text-[10px] text-faint mt-2.5">
                 {lastYear >= 4
                   ? "Four or more in twelve months meets the rapid cycling threshold."
                   : "Fewer than four in twelve months does not reach rapid cycling."}
               </p>
             </>
           ) : (
-            <p className="text-[12px] text-faint leading-relaxed">
+            <p className="text-[11px] text-faint leading-relaxed">
               Fewer than two dated episodes, so well intervals cannot be measured. Nothing here
               rules cyclothymia or a persistent course in or out.
             </p>

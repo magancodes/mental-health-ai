@@ -25,6 +25,11 @@
   --font-serif: "Tobias", var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
 }
 
+/* Keeps the rem-based Tailwind sizes in step with the explicit px ones. */
+html {
+  font-size: 15px;
+}
+
 html, body {
   background: #0a0a0b;
   color: #f4f2ed;

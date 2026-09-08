@@ -13,7 +13,7 @@ function Missing() {
     <div className="min-h-[100dvh] grid place-items-center px-6">
       <div className="panelc max-w-[420px]">
         <p className="eyebrow mb-2">Session not found</p>
-        <p className="text-[13px] text-dim leading-relaxed mb-4">
+        <p className="text-[12px] text-dim leading-relaxed mb-4">
           That session no longer exists. Intakes live in memory on the backend, so a restart clears
           them.
         </p>

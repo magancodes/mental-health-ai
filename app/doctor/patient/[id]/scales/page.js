@@ -9,7 +9,7 @@ function DomainRow({ d }) {
   const scored = d.score !== null && d.score !== undefined;
   return (
     <div className="flex items-center gap-2.5">
-      <span className={`text-[12px] w-[110px] shrink-0 ${d.alarm ? "text-[#FF8875]" : "text-dim"}`}>{d.name}</span>
+      <span className={`text-[11px] w-[110px] shrink-0 ${d.alarm ? "text-[#FF8875]" : "text-dim"}`}>{d.name}</span>
       <span className="flex gap-[3px] flex-1">
         {[0, 1, 2].map((i) => (
           <span
@@ -21,7 +21,7 @@ function DomainRow({ d }) {
         ))}
       </span>
       {scored ? (
-        <span className="font-mono text-[11px] w-3.5 shrink-0">{d.score}</span>
+        <span className="font-mono text-[10px] w-3.5 shrink-0">{d.score}</span>
       ) : (
         <Tag tone="amber">{d.note || "Not asked"}</Tag>
       )}
@@ -47,19 +47,19 @@ export default function Scales() {
             <div>
               <p className="eyebrow mb-1.5">QIDS, self report, last seven days</p>
               <div className="flex items-baseline gap-2.5">
-                <span className="font-serif text-[52px] leading-none">{scorable ? q.total : "--"}</span>
+                <span className="font-serif text-[48px] leading-none">{scorable ? q.total : "--"}</span>
                 <Tag tone={scorable ? "amber" : "grey"}>{q.band || "Not scorable"}</Tag>
               </div>
             </div>
             <div className="text-right max-w-[190px]">
-              <p className="text-[11px] text-faint mb-1">Previous intakes</p>
-              <p className="text-[11px] text-faint leading-relaxed">
+              <p className="text-[10px] text-faint mb-1">Previous intakes</p>
+              <p className="text-[10px] text-faint leading-relaxed">
                 No earlier intake is stored yet, so there is no trend to read.
               </p>
             </div>
           </div>
 
-          <p className="text-[11px] text-faint leading-relaxed mb-2.5">
+          <p className="text-[10px] text-faint leading-relaxed mb-2.5">
             {scorable
               ? `Read the shape before the total. This ${q.total} is built from ${scoredDomains.length} scored ${
                   scoredDomains.length === 1 ? "domain" : "domains"
@@ -74,7 +74,7 @@ export default function Scales() {
               ))}
             </div>
           ) : (
-            <p className="text-[12px] text-faint leading-relaxed">
+            <p className="text-[11px] text-faint leading-relaxed">
               No QIDS domain has been established yet. The nine domains fill in as the intake covers
               sleep, mood, interest, appetite, concentration, self view, suicidal thoughts, energy
               and psychomotor change.
@@ -104,8 +104,8 @@ export default function Scales() {
         <div className="flex flex-col gap-3.5">
           <div className="panelc">
             <p className="eyebrow mb-2.5">YMRS</p>
-            <p className="font-serif text-[26px] leading-tight mb-2">Not generated for this intake</p>
-            <p className="text-[12px] text-dim leading-relaxed mb-3">
+            <p className="font-serif text-[24px] leading-tight mb-2">Not generated for this intake</p>
+            <p className="text-[11px] text-dim leading-relaxed mb-3">
               {held.length
                 ? "Activation is reported in the history but none is current, and YMRS rates the previous 48 hours. Producing a score now would be a number about nothing."
                 : "No activation was reported, so no YMRS items are held and nothing is proposed. That is an unscreened pathway rather than a negative one."}
@@ -120,7 +120,7 @@ export default function Scales() {
 
           <div className="panelc">
             <p className="eyebrow mb-1">Evidence held for the next activation</p>
-            <p className="text-[11px] text-faint leading-relaxed mb-3">
+            <p className="text-[10px] text-faint leading-relaxed mb-3">
               {held.length
                 ? "Patient reported detail across the YMRS domains, stored against the historical episode. If they present activated, these seed the proposed rating and you verify each domain."
                 : "Nothing is held. Until activation is reported there is no domain detail to carry forward."}
@@ -129,8 +129,8 @@ export default function Scales() {
               <div className="flex flex-col gap-2">
                 {held.map((y, i) => (
                   <div key={`${y.d}-${i}`} className="flex justify-between items-center gap-3">
-                    <span className="text-[12px] text-dim">{y.d}</span>
-                    {y.r ? <QRef>{y.r}</QRef> : <span className="text-[11px] text-faint">no citation</span>}
+                    <span className="text-[11px] text-dim">{y.d}</span>
+                    {y.r ? <QRef>{y.r}</QRef> : <span className="text-[10px] text-faint">no citation</span>}
                   </div>
                 ))}
               </div>
@@ -144,7 +144,7 @@ export default function Scales() {
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <div>
               <p className="eyebrow mb-1">Verification step, shown for reference</p>
-              <p className="text-[11px] text-faint">
+              <p className="text-[10px] text-faint">
                 This is how each held domain appears when activation is current. Karma proposes no
                 number from self report — you rate it, and both ratings are kept.
               </p>
@@ -155,10 +155,10 @@ export default function Scales() {
             {held.slice(0, 2).map((y, i) => (
               <div key={`${y.d}-card-${i}`} className="border border-line rounded-xl p-3">
                 <div className="flex justify-between items-baseline mb-1.5 gap-2">
-                  <span className="text-[12px]">{y.d}</span>
-                  <span className="font-mono text-[12px] text-caution">no proposal</span>
+                  <span className="text-[11px]">{y.d}</span>
+                  <span className="font-mono text-[11px] text-caution">no proposal</span>
                 </div>
-                <p className="text-[11px] text-faint mb-2.5">{y.r || "held from the history"}</p>
+                <p className="text-[10px] text-faint mb-2.5">{y.r || "held from the history"}</p>
                 <button
                   onClick={() => setNotice("Domain ratings have nowhere to be stored yet.")}
                   className="pill pill-purple pill-sm h-8"
@@ -169,10 +169,10 @@ export default function Scales() {
             ))}
             <div className="border border-caution/40 bg-caution/5 rounded-xl p-3">
               <div className="flex justify-between items-baseline mb-1.5 gap-2">
-                <span className="text-[12px]">Appearance</span>
-                <span className="font-mono text-[12px] text-caution">no proposal</span>
+                <span className="text-[11px]">Appearance</span>
+                <span className="font-mono text-[11px] text-caution">no proposal</span>
               </div>
-              <p className="text-[11px] text-faint mb-2.5">
+              <p className="text-[10px] text-faint mb-2.5">
                 Observation only, Karma will not guess this from self report
               </p>
               <button

@@ -22,7 +22,7 @@ function Column({ label, colour, column, fallback }) {
   return (
     <div>
       <p className={`eyebrow mb-1.5 ${colour}`}>{label}</p>
-      <p className={`text-[12px] leading-relaxed ${text ? "text-dim" : "text-faint"}`}>
+      <p className={`text-[11px] leading-relaxed ${text ? "text-dim" : "text-faint"}`}>
         {text || fallback}
       </p>
       {refs.length > 0 && (
@@ -66,8 +66,8 @@ export default function Summary() {
               </svg>
             </span>
             <div className="flex-1 min-w-[240px]">
-              <p className="text-[14.5px] font-semibold mb-1.5">{safety.headline}</p>
-              <p className="text-[12px] text-dim leading-relaxed mb-2.5">
+              <p className="text-[13.5px] font-semibold mb-1.5">{safety.headline}</p>
+              <p className="text-[11px] text-dim leading-relaxed mb-2.5">
                 {safety.body || "No detail was recorded beyond the gate itself."}
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -88,13 +88,13 @@ export default function Summary() {
       {record.direction && (
         <div className="panelc mb-2.5">
           <p className="eyebrow mb-1.5">Karma&apos;s leading direction</p>
-          <p className="text-[13px] leading-relaxed">{record.direction}</p>
+          <p className="text-[12px] leading-relaxed">{record.direction}</p>
         </div>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
         <p className="eyebrow">Ranked differential, provisional</p>
-        <span className="text-[11px] text-faint">Nothing below is a diagnosis until you sign off</span>
+        <span className="text-[10px] text-faint">Nothing below is a diagnosis until you sign off</span>
       </div>
 
       {!lead ? (
@@ -105,10 +105,10 @@ export default function Summary() {
       ) : (
         <div className="panelc border-line2 mb-2.5">
           <div className="flex flex-wrap items-baseline gap-3 mb-3">
-            <span className="font-mono text-[18px] font-bold text-lime leading-none">{lead.rank}</span>
+            <span className="font-mono text-[16.5px] font-bold text-lime leading-none">{lead.rank}</span>
             <div className="flex-1 min-w-[200px]">
               <p className="text-base font-semibold">{lead.name}</p>
-              {lead.note ? <p className="text-[11px] text-faint mt-1">{lead.note}</p> : null}
+              {lead.note ? <p className="text-[10px] text-faint mt-1">{lead.note}</p> : null}
             </div>
             <Anchors n={lead.anchors} />
           </div>
@@ -138,10 +138,10 @@ export default function Summary() {
       {d.slice(1).map((x) => (
         <div key={x.rank} className="panelc mb-2.5">
           <div className="flex flex-wrap items-baseline gap-3">
-            <span className="font-mono text-[18px] font-bold text-dim leading-none">{x.rank}</span>
+            <span className="font-mono text-[16.5px] font-bold text-dim leading-none">{x.rank}</span>
             <div className="flex-1 min-w-[200px]">
-              <p className="text-[15px] font-semibold">{x.name}</p>
-              {x.note ? <p className="text-[12px] text-dim leading-relaxed mt-1">{x.note}</p> : null}
+              <p className="text-[14px] font-semibold">{x.name}</p>
+              {x.note ? <p className="text-[11px] text-dim leading-relaxed mt-1">{x.note}</p> : null}
             </div>
             <Anchors n={x.anchors} />
           </div>
@@ -156,12 +156,12 @@ export default function Summary() {
               {record.ruledOut.map((r) => (
                 <div key={r.text} className="flex gap-2.5 items-start">
                   <Tag tone={r.tone}>{r.label}</Tag>
-                  <span className="text-[12px] text-dim leading-relaxed">{r.text}</span>
+                  <span className="text-[11px] text-dim leading-relaxed">{r.text}</span>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-[12px] text-faint leading-relaxed">
+            <p className="text-[11px] text-faint leading-relaxed">
               Nothing was excluded during this intake. Every alternative on the list above is still
               open — an empty list here is a gap, not a clearance.
             </p>
@@ -174,12 +174,12 @@ export default function Summary() {
               {record.unresolved.map((r) => (
                 <div key={r.code} className="flex gap-2.5 items-start">
                   <Tag tone="amber">{r.code}</Tag>
-                  <span className="text-[12px] text-dim leading-relaxed">{r.text}</span>
+                  <span className="text-[11px] text-dim leading-relaxed">{r.text}</span>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-[12px] text-faint leading-relaxed">
+            <p className="text-[11px] text-faint leading-relaxed">
               No core item is outstanding. Everything on the required spine was answered, and any
               pathway the answers opened was followed to the end.
             </p>

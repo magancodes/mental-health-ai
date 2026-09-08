@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -49,7 +49,7 @@ export default function ConsentPage() {
       <PatientBar left="Back" leftHref="/patient/language" />
       <div className="flex-1 flex flex-col justify-between px-5 pb-8">
         <div>
-          <h1 className="font-serif text-[40px] leading-[1.05] mt-1 mb-6">
+          <h1 className="font-serif text-[37px] leading-[1.05] mt-1 mb-6">
             Before we start,
             <br />
             three things.
@@ -59,8 +59,8 @@ export default function ConsentPage() {
             <div key={p.title} className="flex gap-3.5 mb-5">
               <div className={`shrink-0 w-11 h-11 rounded-2xl ${p.bg} grid place-items-center`}>{p.icon}</div>
               <div>
-                <p className="font-semibold text-[15px] mb-1">{p.title}</p>
-                <p className="text-[13px] text-dim leading-relaxed">{p.body}</p>
+                <p className="font-semibold text-[14px] mb-1">{p.title}</p>
+                <p className="text-[12px] text-dim leading-relaxed">{p.body}</p>
               </div>
             </div>
           ))}
@@ -84,7 +84,7 @@ export default function ConsentPage() {
                 </svg>
               )}
             </span>
-            <p className="text-[13px] text-dim leading-relaxed">
+            <p className="text-[12px] text-dim leading-relaxed">
               I understand Karma AI helps my clinician prepare and does not give me a diagnosis.
             </p>
           </button>

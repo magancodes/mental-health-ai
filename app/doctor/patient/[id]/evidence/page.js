@@ -18,10 +18,10 @@ export default function Evidence() {
 
       <div className="flex flex-wrap items-end justify-between gap-3 mb-3.5">
         <div>
-          <h2 className="font-serif text-[26px] lg:text-[30px] leading-none">
+          <h2 className="font-serif text-[24px] lg:text-[27.5px] leading-none">
             {rows.length ? "Criterion by criterion" : "No criteria assessed yet"}
           </h2>
-          <p className="text-[13px] text-dim mt-1.5 max-w-[70ch]">
+          <p className="text-[12px] text-dim mt-1.5 max-w-[70ch]">
             {rows.length
               ? `${established} of ${plural(rows.length, "criterion", "criteria")} established, ${partial} partial, ${notEstablished} not established. Every row shows what the patient actually said.`
               : "Karma writes a row per criterion once the answers support one. Nothing has been assessed on this intake so far."}
@@ -44,13 +44,13 @@ export default function Evidence() {
       ) : (
         <>
           <div className="hidden lg:block">
-            <table className="w-full border-collapse text-[12.5px]">
+            <table className="w-full border-collapse text-[11.5px]">
               <thead>
                 <tr>
                   {["Criterion", "Status", "In their words", "Source"].map((h) => (
                     <th
                       key={h}
-                      className="text-left font-mono text-[9.5px] tracking-[0.12em] uppercase text-faint font-medium px-2.5 pb-2.5"
+                      className="text-left font-mono text-[9px] tracking-[0.12em] uppercase text-faint font-medium px-2.5 pb-2.5"
                     >
                       {h}
                     </th>
@@ -78,7 +78,7 @@ export default function Evidence() {
                           ))}
                         </div>
                       ) : (
-                        <span className="text-[11px] text-faint">No item cited</span>
+                        <span className="text-[10px] text-faint">No item cited</span>
                       )}
                     </td>
                   </tr>
@@ -91,10 +91,10 @@ export default function Evidence() {
             {rows.map((r, i) => (
               <div key={`${r.c}-${i}`} className="panelc">
                 <div className="flex items-start justify-between gap-3 mb-2">
-                  <p className="text-[14px] font-semibold">{r.c}</p>
+                  <p className="text-[13px] font-semibold">{r.c}</p>
                   <Tag tone={r.s}>{r.sl}</Tag>
                 </div>
-                <p className={`text-[12.5px] leading-relaxed mb-2.5 ${r.w ? "text-dim" : "text-faint"}`}>
+                <p className={`text-[11.5px] leading-relaxed mb-2.5 ${r.w ? "text-dim" : "text-faint"}`}>
                   {r.w || "Nothing was quoted for this row."}
                 </p>
                 {r.r?.length ? (
@@ -104,7 +104,7 @@ export default function Evidence() {
                     ))}
                   </div>
                 ) : (
-                  <p className="text-[11px] text-faint">No item cited</p>
+                  <p className="text-[10px] text-faint">No item cited</p>
                 )}
               </div>
             ))}

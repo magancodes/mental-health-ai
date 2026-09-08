@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import Mark from "@/components/Mark";
 import PatientShell from "@/components/PatientShell";
 
@@ -9,12 +9,12 @@ export default function RoleSelect() {
         <div>
           <Mark size={34} />
           <p className="eyebrow mt-5">Karma AI</p>
-          <h1 className="font-serif text-[46px] leading-[1.02] mt-2.5">
+          <h1 className="font-serif text-[42.5px] leading-[1.02] mt-2.5">
             Who is
             <br />
             signing in?
           </h1>
-          <p className="text-[13px] text-dim leading-relaxed mt-3.5 max-w-[26ch]">
+          <p className="text-[12px] text-dim leading-relaxed mt-3.5 max-w-[26ch]">
             Good Karma Mental Health, Kolkata. Your answers stay with your doctor.
           </p>
         </div>
@@ -27,8 +27,8 @@ export default function RoleSelect() {
                 <path d="M18 60a42 42 0 0 1 42-42v42z" fill="#6B3DF5" />
                 <circle cx="82" cy="38" r="15" fill="#F2A3D6" />
               </svg>
-              <p className="font-mono text-[10px] tracking-[0.16em] uppercase opacity-60">Patient</p>
-              <p className="font-serif text-[30px] leading-[1.05] mt-2 max-w-[9ch]">I am here for myself</p>
+              <p className="font-mono text-[9px] tracking-[0.16em] uppercase opacity-60">Patient</p>
+              <p className="font-serif text-[27.5px] leading-[1.05] mt-2 max-w-[9ch]">I am here for myself</p>
             </div>
           </Link>
 
@@ -38,12 +38,12 @@ export default function RoleSelect() {
                 <rect x="20" y="20" width="70" height="70" rx="10" fill="#6B3DF5" opacity=".9" />
                 <rect x="42" y="42" width="26" height="26" rx="4" fill="#2ED7A2" />
               </svg>
-              <p className="font-mono text-[10px] tracking-[0.16em] uppercase text-faint">Clinician</p>
-              <p className="font-serif text-[30px] leading-[1.05] mt-2 max-w-[9ch] text-fg">I am a doctor</p>
+              <p className="font-mono text-[9px] tracking-[0.16em] uppercase text-faint">Clinician</p>
+              <p className="font-serif text-[27.5px] leading-[1.05] mt-2 max-w-[9ch] text-fg">I am a doctor</p>
             </div>
           </Link>
 
-          <p className="text-[12px] text-dim text-center leading-relaxed mt-5">
+          <p className="text-[11px] text-dim text-center leading-relaxed mt-5">
             Karma AI prepares evidence for your doctor.
             <br />
             It does not diagnose or prescribe.

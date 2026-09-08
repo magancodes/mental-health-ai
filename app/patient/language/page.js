@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -32,12 +32,12 @@ export default function LanguagePage() {
       <PatientBar left="Back" leftHref="/" />
       <div className="flex-1 flex flex-col justify-between px-5 pb-8">
         <div>
-          <h1 className="font-serif text-[42px] leading-[1.05] mt-2">
+          <h1 className="font-serif text-[38.5px] leading-[1.05] mt-2">
             Which language
             <br />
             feels easiest?
           </h1>
-          <p className="text-[13px] text-dim mt-2 mb-6">You can change this at any time.</p>
+          <p className="text-[12px] text-dim mt-2 mb-6">You can change this at any time.</p>
 
           <div className="grid grid-cols-2 gap-3">
             {LANGUAGES.map((l) => {
@@ -53,7 +53,7 @@ export default function LanguagePage() {
                 >
                   <span className="text-2xl font-serif">{l.native}</span>
                   <span
-                    className={`font-mono text-[10px] mt-1 ${on ? "text-ink/55" : "text-faint"}`}
+                    className={`font-mono text-[9px] mt-1 ${on ? "text-ink/55" : "text-faint"}`}
                   >
                     {l.code}
                   </span>
@@ -62,8 +62,8 @@ export default function LanguagePage() {
             })}
           </div>
 
-          <p className="text-[12px] text-faint leading-relaxed mt-5">
-            Karma listens and speaks in all six. You can also mix in English mid-sentence — it is
+          <p className="text-[11px] text-faint leading-relaxed mt-5">
+            Karma listens and speaks in all six. You can also mix in English mid-sentence â€” it is
             transcribed the way you actually said it.
           </p>
         </div>

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -65,8 +65,8 @@ export default function LoginPage() {
       <div className="flex-1 grid place-items-center px-6 py-12">
         <form onSubmit={submit} className="w-full max-w-[380px]">
           <Mark size={30} />
-          <h1 className="font-serif text-[44px] leading-none mt-6 mb-2">Clinician sign in</h1>
-          <p className="text-[13px] text-dim mb-7">{clinician.clinic}</p>
+          <h1 className="font-serif text-[40.5px] leading-none mt-6 mb-2">Clinician sign in</h1>
+          <p className="text-[12px] text-dim mb-7">{clinician.clinic}</p>
 
           <label htmlFor="karma-user" className="eyebrow block mb-2">
             Clinician account
@@ -90,7 +90,7 @@ export default function LoginPage() {
               {!users.length && <option value="">Loading accounts</option>}
               {users.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.name} — {u.role}
+                  {u.name} â€” {u.role}
                 </option>
               ))}
             </select>
@@ -104,7 +104,7 @@ export default function LoginPage() {
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••••"
+            placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"
             autoComplete="current-password"
             className="w-full rounded-xl border border-line bg-transparent px-4 py-3.5 mb-3.5 text-sm tracking-[0.2em] outline-none focus:border-line2 placeholder:text-faint"
           />
@@ -132,12 +132,12 @@ export default function LoginPage() {
                 </svg>
               )}
             </span>
-            <span className="text-[13px] text-dim">Trust this device for 12 hours</span>
+            <span className="text-[12px] text-dim">Trust this device for 12 hours</span>
           </button>
 
           {error && (
             <div className="rounded-xl border border-alarm/40 bg-alarm/[0.06] px-4 py-3 mb-3.5">
-              <p className="text-[12.5px] text-[#FF8875] leading-relaxed">{error}</p>
+              <p className="text-[11.5px] text-[#FF8875] leading-relaxed">{error}</p>
             </div>
           )}
 
@@ -165,12 +165,12 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <p className="text-[11px] text-faint leading-relaxed mt-5">
+          <p className="text-[10px] text-faint leading-relaxed mt-5">
             Every record you open is logged with your registration number. Karma AI never finalises a diagnosis, and no
             output leaves this console without your sign off.
           </p>
 
-          <Link href="/" className="inline-block mt-6 text-[12px] text-dim hover:text-fg">
+          <Link href="/" className="inline-block mt-6 text-[11px] text-dim hover:text-fg">
             Not a clinician? Go back
           </Link>
         </form>

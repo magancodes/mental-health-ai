@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -32,10 +32,10 @@ export default function DonePage() {
     <PatientShell className="bg-mint">
       <div className="flex-1 flex flex-col justify-between px-5 pt-6 pb-8 bg-mint text-[#0A2019]">
         <div className="text-center">
-          <p className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#0A2019]/55">
+          <p className="font-mono text-[9px] tracking-[0.18em] uppercase text-[#0A2019]/55">
             Intake complete
           </p>
-          <h1 className="font-serif text-[40px] leading-[1.05] mt-4">
+          <h1 className="font-serif text-[37px] leading-[1.05] mt-4">
             Your clinician has what they need before you meet.
           </h1>
         </div>
@@ -53,24 +53,24 @@ export default function DonePage() {
         <div>
           <div className="grid grid-cols-2 gap-2.5 mb-4">
             <div className="bg-[#0A2019]/[0.07] rounded-[18px] p-3.5">
-              <p className="font-mono text-[9.5px] tracking-[0.14em] uppercase text-[#0A2019]/55 mb-1.5">
+              <p className="font-mono text-[9px] tracking-[0.14em] uppercase text-[#0A2019]/55 mb-1.5">
                 Answered
               </p>
-              <p className="font-serif text-[34px] leading-none tabular-nums">
-                {stats.answers ?? "—"}
+              <p className="font-serif text-[31.5px] leading-none tabular-nums">
+                {stats.answers ?? "â€”"}
               </p>
             </div>
             <div className="bg-[#0A2019]/[0.07] rounded-[18px] p-3.5">
-              <p className="font-mono text-[9.5px] tracking-[0.14em] uppercase text-[#0A2019]/55 mb-1.5">
+              <p className="font-mono text-[9px] tracking-[0.14em] uppercase text-[#0A2019]/55 mb-1.5">
                 Time
               </p>
-              <p className="font-serif text-[34px] leading-none tabular-nums">
-                {stats.secs != null ? clock(stats.secs) : "—"}
+              <p className="font-serif text-[31.5px] leading-none tabular-nums">
+                {stats.secs != null ? clock(stats.secs) : "â€”"}
               </p>
             </div>
           </div>
 
-          <p className="text-[12px] text-[#0A2019]/60 leading-relaxed mb-4">
+          <p className="text-[11px] text-[#0A2019]/60 leading-relaxed mb-4">
             Karma does not diagnose. Everything you said goes to your clinician as
             notes for them to review, along with anything it could not resolve.
           </p>

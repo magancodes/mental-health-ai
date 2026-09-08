@@ -60,8 +60,8 @@ export default function SignOff() {
 
         <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
           <div>
-            <h2 className="font-serif text-[28px] lg:text-[32px] leading-none">Your decision, on the record</h2>
-            <p className="text-[13px] text-dim mt-1.5 max-w-[64ch]">
+            <h2 className="font-serif text-[26px] lg:text-[29.5px] leading-none">Your decision, on the record</h2>
+            <p className="text-[12px] text-dim mt-1.5 max-w-[64ch]">
               Karma&apos;s output stays frozen underneath whatever you decide. Both versions are kept for
               validation.
             </p>
@@ -73,7 +73,7 @@ export default function SignOff() {
           <p className="eyebrow mb-2.5">Karma proposed</p>
           {lead ? (
             <>
-              <p className="font-serif text-[24px] lg:text-[27px] leading-tight mb-2.5">{lead.name}</p>
+              <p className="font-serif text-[22px] lg:text-[25px] leading-tight mb-2.5">{lead.name}</p>
               <div className="flex flex-wrap gap-1.5">
                 {tags.map((t, i) => (
                   <Tag key={`${t.label}-${i}`} tone={t.tone}>
@@ -84,10 +84,10 @@ export default function SignOff() {
             </>
           ) : (
             <>
-              <p className="font-serif text-[24px] lg:text-[27px] leading-tight mb-2.5">
+              <p className="font-serif text-[22px] lg:text-[25px] leading-tight mb-2.5">
                 Nothing is being proposed
               </p>
-              <p className="text-[12px] text-dim leading-relaxed">
+              <p className="text-[11px] text-dim leading-relaxed">
                 Karma produced no ranked differential for this intake, so there is no proposal to
                 confirm or reject. Anything you record below is entirely your own conclusion.
               </p>
@@ -104,12 +104,12 @@ export default function SignOff() {
                 return (
                   <button key={text} onClick={() => toggle(text)} className="flex gap-2.5 items-start text-left">
                     <Tag tone={done ? "green" : "amber"}>{done ? "Read" : "Pending"}</Tag>
-                    <span className="text-[12px] text-dim leading-relaxed">{text}</span>
+                    <span className="text-[11px] text-dim leading-relaxed">{text}</span>
                   </button>
                 );
               })}
             </div>
-            <p className="text-[11px] text-faint leading-relaxed mt-3">
+            <p className="text-[10px] text-faint leading-relaxed mt-3">
               Tick each section you have actually read. This list is yours — Karma does not know what
               you looked at.
             </p>
@@ -123,17 +123,17 @@ export default function SignOff() {
                   {record.unresolved.map((u) => (
                     <div key={u.code} className="flex gap-2.5 items-start">
                       <Tag tone="amber">{u.code}</Tag>
-                      <span className="text-[12px] text-dim leading-relaxed">{u.text}</span>
+                      <span className="text-[11px] text-dim leading-relaxed">{u.text}</span>
                     </div>
                   ))}
                 </div>
-                <p className="text-[11px] text-faint leading-relaxed mt-3">
+                <p className="text-[10px] text-faint leading-relaxed mt-3">
                   These are written into the record alongside your decision so the next clinician sees
                   what was open at the time.
                 </p>
               </>
             ) : (
-              <p className="text-[12px] text-faint leading-relaxed">
+              <p className="text-[11px] text-faint leading-relaxed">
                 No core item is outstanding. Nothing on the required spine was left unanswered.
               </p>
             )}
@@ -150,7 +150,7 @@ export default function SignOff() {
                   setDecision(d.key);
                   setSubmitted(false);
                 }}
-                className={`pill h-11 text-[11px] ${decision === d.key ? d.cls : "pill-ghost opacity-60"}`}
+                className={`pill h-11 text-[10px] ${decision === d.key ? d.cls : "pill-ghost opacity-60"}`}
               >
                 {d.label}
               </button>
@@ -170,11 +170,11 @@ export default function SignOff() {
                 ? "Say what you disagreed with and what you concluded instead."
                 : "Optional — anything worth recording alongside the confirmation."
             }
-            className="w-full rounded-xl border border-line bg-panel2 px-4 py-3.5 text-[12.5px] leading-relaxed text-dim outline-none focus:border-line2 resize-y placeholder:text-faint"
+            className="w-full rounded-xl border border-line bg-panel2 px-4 py-3.5 text-[11.5px] leading-relaxed text-dim outline-none focus:border-line2 resize-y placeholder:text-faint"
           />
 
           {needsReason && !reason.trim() && (
-            <p className="text-[11px] text-caution mt-2">
+            <p className="text-[10px] text-caution mt-2">
               A reason is required whenever you do not agree with the proposal.
             </p>
           )}
@@ -202,12 +202,12 @@ export default function SignOff() {
         ].map(([t, b]) => (
           <div key={t} className="border border-line rounded-xl p-3.5">
             <p className="eyebrow mb-1.5">{t}</p>
-            <p className="text-[12px] text-dim leading-relaxed">{b}</p>
+            <p className="text-[11px] text-dim leading-relaxed">{b}</p>
           </div>
         ))}
         <div className="border border-line rounded-xl p-3.5">
           <p className="eyebrow mb-1.5">Audit entry</p>
-          <p className="text-[12px] text-dim leading-relaxed">
+          <p className="text-[11px] text-dim leading-relaxed">
             {user?.name || "Signed-in clinician"} ({viewRole || user?.role || "role unknown"}), session{" "}
             <span className="font-mono">{sessionId}</span>. Audit entries are not stored yet, so this
             line is what would be written.

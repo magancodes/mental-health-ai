@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
 import { doctorApi } from "@/lib/api";
@@ -16,7 +16,7 @@ const SUGGESTIONS = [
 function Answer({ item }) {
   if (item.error) {
     return (
-      <div className="rounded-2xl rounded-bl-[5px] px-4 py-3.5 text-[13px] leading-relaxed bg-panel border border-alarm/40">
+      <div className="rounded-2xl rounded-bl-[5px] px-4 py-3.5 text-[12px] leading-relaxed bg-panel border border-alarm/40">
         <div className="mb-2">
           <Tag tone="red">Could not answer</Tag>
         </div>
@@ -25,7 +25,7 @@ function Answer({ item }) {
     );
   }
   return (
-    <div className="rounded-2xl rounded-bl-[5px] px-4 py-3.5 text-[13px] leading-relaxed bg-panel border border-line">
+    <div className="rounded-2xl rounded-bl-[5px] px-4 py-3.5 text-[12px] leading-relaxed bg-panel border border-line">
       <p className="whitespace-pre-line">{item.text}</p>
       <RefRow refs={item.refs} />
     </div>
@@ -88,7 +88,7 @@ export default function AskDock() {
 
       <div className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-3">
         {!thread.length && (
-          <p className="text-[12px] text-dim leading-relaxed">
+          <p className="text-[11px] text-dim leading-relaxed">
             Ask anything about this intake. Karma answers only from what the patient was actually
             asked, and names a gap when the record does not cover it.
           </p>
@@ -96,12 +96,12 @@ export default function AskDock() {
 
         {thread.map((item, i) => (
           <div key={i} className="flex flex-col gap-3">
-            <div className="self-end max-w-[90%] bg-panel3 rounded-2xl rounded-br-[5px] px-3.5 py-2.5 text-[13px]">
+            <div className="self-end max-w-[90%] bg-panel3 rounded-2xl rounded-br-[5px] px-3.5 py-2.5 text-[12px]">
               {item.q}
             </div>
             {item.pending ? (
               <div className="rounded-2xl rounded-bl-[5px] px-4 py-3.5 bg-panel border border-line">
-                <span className="typing font-mono text-[13px] text-dim tracking-[0.3em]">
+                <span className="typing font-mono text-[12px] text-dim tracking-[0.3em]">
                   <span>.</span>
                   <span>.</span>
                   <span>.</span>
@@ -122,7 +122,7 @@ export default function AskDock() {
                 key={s}
                 onClick={() => ask(s)}
                 disabled={busy || status !== "ready"}
-                className="text-left text-[11.5px] leading-snug px-2.5 py-1.5 rounded-lg border border-line text-dim hover:text-fg hover:border-line2 disabled:opacity-40"
+                className="text-left text-[10.5px] leading-snug px-2.5 py-1.5 rounded-lg border border-line text-dim hover:text-fg hover:border-line2 disabled:opacity-40"
               >
                 {s}
               </button>
@@ -145,7 +145,7 @@ export default function AskDock() {
             onChange={(e) => setDraft(e.target.value)}
             disabled={busy || status !== "ready"}
             placeholder={busy ? "Karma is reading the record" : "Ask about this patient"}
-            className="flex-1 bg-transparent outline-none text-[13px] placeholder:text-faint min-w-0 disabled:opacity-60"
+            className="flex-1 bg-transparent outline-none text-[12px] placeholder:text-faint min-w-0 disabled:opacity-60"
           />
           <button
             type="submit"
@@ -158,7 +158,7 @@ export default function AskDock() {
             </svg>
           </button>
         </form>
-        <p className="text-[10.5px] text-faint leading-snug mt-2.5">
+        <p className="text-[9.5px] text-faint leading-snug mt-2.5">
           Answers come only from what she was asked. Karma will not fill a gap with general knowledge.
         </p>
       </div>
