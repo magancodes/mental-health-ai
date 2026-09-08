@@ -1,4 +1,7 @@
-import Link from "next/link";
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
 
@@ -6,7 +9,7 @@ const promises = [
   {
     bg: "bg-purple",
     title: "Only your doctor reads this",
-    body: "Dr. Ranjan Ghosh sees your answers before your appointment. Nobody else does.",
+    body: "Your clinician sees your answers before your appointment. Nobody else does.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
         <rect x="4" y="8" width="12" height="9" rx="2" fill="#fff" />
@@ -38,6 +41,9 @@ const promises = [
 ];
 
 export default function ConsentPage() {
+  const router = useRouter();
+  const [agreed, setAgreed] = useState(false);
+
   return (
     <PatientShell>
       <PatientBar left="Back" leftHref="/patient/language" />
@@ -59,21 +65,38 @@ export default function ConsentPage() {
             </div>
           ))}
 
-          <div className="rounded-card border border-line p-3.5 flex gap-3 items-start">
-            <span className="w-5 h-5 rounded-md bg-lime grid place-items-center shrink-0 mt-px">
-              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-                <path d="M2.5 6.3l2.3 2.3L9.5 4" stroke="#0A0A0B" strokeWidth="2" fill="none" strokeLinecap="round" />
-              </svg>
+          <button
+            type="button"
+            onClick={() => setAgreed((v) => !v)}
+            aria-pressed={agreed}
+            className={`w-full text-left rounded-card border p-3.5 flex gap-3 items-start transition-colors ${
+              agreed ? "border-lime/50 bg-lime/[0.06]" : "border-line hover:bg-white/5"
+            }`}
+          >
+            <span
+              className={`w-5 h-5 rounded-md grid place-items-center shrink-0 mt-px ${
+                agreed ? "bg-lime" : "border border-line2"
+              }`}
+            >
+              {agreed && (
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                  <path d="M2.5 6.3l2.3 2.3L9.5 4" stroke="#0A0A0B" strokeWidth="2" fill="none" strokeLinecap="round" />
+                </svg>
+              )}
             </span>
             <p className="text-[13px] text-dim leading-relaxed">
-              I understand Karma AI helps my doctor prepare and does not give me a diagnosis.
+              I understand Karma AI helps my clinician prepare and does not give me a diagnosis.
             </p>
-          </div>
+          </button>
         </div>
 
-        <Link href="/patient/session" className="block mt-8">
-          <button className="pill pill-lime w-full">Start my session</button>
-        </Link>
+        <button
+          onClick={() => router.push("/patient/session")}
+          disabled={!agreed}
+          className="pill pill-lime w-full mt-8 disabled:opacity-40"
+        >
+          Start my session
+        </button>
       </div>
     </PatientShell>
   );

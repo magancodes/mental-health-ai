@@ -1,13 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
-import { chatSeed, followUps } from "@/lib/data";
+import Waveform from "@/components/Waveform";
+import useVoiceCall from "@/lib/useVoiceCall";
+import { activeSession, lang } from "@/lib/api";
+import { DEFAULT_LANGUAGE } from "@/lib/languages";
 
-const bars = [24, 48, 84, 36, 116, 60, 140, 80, 108, 44, 72, 32, 56, 20, 32, 12];
+const STATUS = {
+  idle: "Ready when you are",
+  connecting: "Connecting",
+  listening: "Listening",
+  capturing: "I'm listening",
+  thinking: "One moment",
+  speaking: "Karma is speaking",
+  ended: "Session complete",
+};
+
+function clock(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
 
 function Toggle({ mode, setMode }) {
   return (
@@ -33,59 +49,112 @@ function Toggle({ mode, setMode }) {
 export default function SessionPage() {
   const router = useRouter();
   const [mode, setMode] = useState("call");
-  const [live, setLive] = useState(false);
-  const [messages, setMessages] = useState(chatSeed);
-  const [step, setStep] = useState(0);
+  const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
+  const [messages, setMessages] = useState([]);
+  const [chips, setChips] = useState([]);
   const [draft, setDraft] = useState("");
-  const [done, setDone] = useState(false);
+  const [pending, setPending] = useState(false);
   const endRef = useRef(null);
+  // The safety flag stays raised for the rest of the session, so without this
+  // guard every later turn would bounce the patient back to the safety screen.
+  const gated = useRef(false);
+
+  useEffect(() => {
+    setLanguage(lang.get());
+  }, []);
+
+  const call = useVoiceCall({
+    language,
+    onOpening: (text, id) => {
+      activeSession.set(id);
+      setMessages([{ from: "them", text }]);
+    },
+    onTurn: ({ patient, assistant, chips: next }) => {
+      setMessages((prev) => [...prev, { from: "me", text: patient }, { from: "them", text: assistant }]);
+      setChips(next || []);
+    },
+    onSafetyGate: () => {
+      if (gated.current) return;
+      gated.current = true;
+      call.end();
+      router.push("/patient/safety");
+    },
+    onComplete: (result) => {
+      const count = result?.session?.answered_count ?? answeredRef.current;
+      router.push(`/patient/done?answers=${count}&secs=${elapsedRef.current}`);
+    },
+  });
+
+  const { phase, live, reply, heard, error, analyserRef, coverage, answered, elapsed } = call;
+
+  // onComplete reads these without needing to be re-created each turn.
+  const answeredRef = useRef(0);
+  const elapsedRef = useRef(0);
+  answeredRef.current = answered;
+  elapsedRef.current = elapsed;
 
   useEffect(() => {
     if (mode === "chat") endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, mode]);
+  }, [messages, mode, pending]);
 
-  const lastQuestion = [...messages].reverse().find((m) => m.from === "them")?.text || "";
-  const lastAnswer = [...messages].reverse().find((m) => m.from === "me")?.text || "";
-  const answered = messages.filter((m) => m.from === "me").length + 18;
+  // The bars should move while the patient talks, not while Karma does.
+  const barsActive = phase === "listening" || phase === "capturing";
 
-  function advance(answer, isGate) {
-    if (isGate && answer === "Yes, sometimes") {
-      router.push("/patient/safety");
-      return;
+  const hint = useMemo(() => {
+    if (error) return error;
+    switch (phase) {
+      case "speaking":
+        return "Talk any time — I'll stop and listen.";
+      case "capturing":
+        return "Take your time. I'll wait for you to finish.";
+      case "listening":
+        return "Just start talking whenever you're ready.";
+      case "thinking":
+        return "Thinking about what you said.";
+      case "connecting":
+        return "Setting up your microphone.";
+      default:
+        return "";
     }
-    const next = followUps[step];
-    setMessages((prev) => {
-      const stripped = prev.map((m, i) => (i === prev.length - 1 ? { ...m, chips: undefined } : m));
-      const out = [...stripped, { from: "me", text: answer }];
-      if (next) out.push({ from: "them", ...next });
-      else out.push({ from: "them", text: "That is everything I need for today. Dr. Ghosh will see all of this before Thursday." });
-      return out;
-    });
-    if (next) setStep(step + 1);
-    else setDone(true);
-  }
+  }, [error, phase]);
 
-  const activeChips = messages[messages.length - 1]?.chips;
-  const gate = messages[messages.length - 1]?.gate;
+  async function submit(text) {
+    const said = (text || "").trim();
+    if (!said || pending) return;
+    setDraft("");
+    setChips([]);
+    setPending(true);
+    // Show it immediately in chat; the hook echoes it back via onTurn, so the
+    // optimistic copy is replaced rather than duplicated.
+    try {
+      await call.sendText(said);
+    } finally {
+      setPending(false);
+    }
+  }
 
   return (
     <PatientShell>
-      <PatientBar left={live ? "Live 04:12" : "Journal"} muted={!live} />
+      <PatientBar
+        left={live ? `Live ${clock(elapsed)}` : "Journal"}
+        muted={!live}
+      />
 
       <div className="px-5 pb-3 shrink-0">
         <Toggle
           mode={mode}
           setMode={(m) => {
             setMode(m);
-            if (m === "chat") setLive(false);
+            if (m === "chat" && live) call.end();
           }}
         />
       </div>
 
+      {/* ---------- call, before it starts ---------- */}
       {mode === "call" && !live && (
         <div className="flex-1 flex flex-col justify-between px-5 pb-8">
           <div className="pt-4">
-            <p className="eyebrow">Session 2 of your intake</p>
+            <p className="eyebrow">Pre-consultation intake</p>
             <h1 className="font-serif text-[42px] leading-[1.05] mt-3">
               Talk it through,
               <br />
@@ -105,56 +174,67 @@ export default function SessionPage() {
           </div>
 
           <div>
+            {error && (
+              <div className="rounded-card border border-alarm/40 bg-alarm/[0.07] px-4 py-3 mb-4">
+                <p className="text-[13px] text-fg/85 leading-relaxed">{error}</p>
+              </div>
+            )}
             <p className="text-[13px] text-dim text-center leading-relaxed mb-4">
-              Karma will speak, you answer out loud.
-              <br />
-              Switch to typing whenever you want.
+              Karma speaks, you answer out loud. No buttons to hold — and you can
+              cut in whenever you like.
             </p>
-            <button onClick={() => setLive(true)} className="pill pill-lime w-full">
-              Start the call
+            <button
+              onClick={() => call.start()}
+              disabled={phase === "connecting"}
+              className="pill pill-lime w-full disabled:opacity-50"
+            >
+              {phase === "connecting" ? "Connecting" : "Start the call"}
             </button>
             <p className="font-mono text-[10px] text-faint text-center mt-3.5 tracking-[0.08em]">
-              Last session ended 3 days ago at question 22
+              Or switch to chat and type instead
             </p>
           </div>
         </div>
       )}
 
+      {/* ---------- call, live ---------- */}
       {mode === "call" && live && (
         <div className="flex-1 flex flex-col justify-between px-5 pb-8">
           <div className="text-center pt-3">
-            <p className="eyebrow">Karma is speaking</p>
-            <h1 className="font-serif text-[32px] leading-[1.12] mt-4">{lastQuestion}</h1>
+            <p className="eyebrow">{STATUS[phase] || "In session"}</p>
+            <h1 className="font-serif text-[30px] leading-[1.14] mt-4 min-h-[3.4em]">
+              {reply || "…"}
+            </h1>
           </div>
 
-          <div className="wf flex items-center justify-center gap-[7px] h-[170px]" aria-hidden="true">
-            {bars.map((h, i) => (
-              <span
-                key={i}
-                style={{ height: `${h}px`, animationDelay: `${i * 0.07}s` }}
-                className={`w-[7px] rounded-full ${i < 6 ? "bg-lime" : i < 10 ? "bg-purple" : "bg-pink"}`}
-              />
-            ))}
-          </div>
+          <Waveform analyserRef={analyserRef} active={barsActive} />
 
           <div>
-            <div className="rounded-card bg-panel2 px-4 py-4 mb-5">
+            <div className="rounded-card bg-panel2 px-4 py-4 mb-4">
               <p className="eyebrow mb-2">You said</p>
-              <p className="text-[15px] text-dim leading-relaxed">{lastAnswer || "Listening."}</p>
+              <p className="text-[15px] text-dim leading-relaxed">
+                {heard || "Nothing yet — start whenever you want."}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <p className="text-[12px] text-faint leading-snug flex-1">{hint}</p>
+              {coverage > 0 && (
+                <span className="font-mono text-[10px] text-faint shrink-0 tabular-nums">
+                  {Math.round(coverage)}% covered
+                </span>
+              )}
             </div>
 
             <div className="flex gap-3 items-center">
-              <button aria-label="Mute" className="pill pill-dark w-16 h-16 rounded-full px-0 shrink-0">
-                <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-                  <rect x="7" y="3" width="6" height="10" rx="3" fill="#F4F2ED" />
-                  <path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" stroke="#F4F2ED" strokeWidth="1.6" fill="none" strokeLinecap="round" />
-                </svg>
-              </button>
-              <button onClick={() => setMode("chat")} className="pill pill-ghost flex-1 px-3">
+              <button
+                onClick={() => setMode("chat")}
+                className="pill pill-ghost flex-1 px-3"
+              >
                 Switch to typing
               </button>
               <button
-                onClick={() => setLive(false)}
+                onClick={() => call.end()}
                 aria-label="End call"
                 className="pill pill-danger w-16 h-16 rounded-full px-0 shrink-0"
               >
@@ -171,13 +251,25 @@ export default function SessionPage() {
         </div>
       )}
 
+      {/* ---------- chat ---------- */}
       {mode === "chat" && (
         <>
           <div className="flex-1 overflow-y-auto px-5">
             <div className="flex flex-col gap-2.5 pb-4">
-              <p className="font-mono text-[10px] text-faint text-center tracking-[0.12em] py-2">Today 9:32</p>
+              {messages.length === 0 && !pending && (
+                <div className="pt-6 text-center">
+                  <p className="text-[13.5px] text-dim leading-relaxed">
+                    Type whatever is on your mind to begin. There is no right answer
+                    to anything Karma asks.
+                  </p>
+                </div>
+              )}
+
               {messages.map((m, i) => (
-                <div key={i} className={m.from === "me" ? "self-end max-w-[82%]" : "self-start max-w-[86%]"}>
+                <div
+                  key={i}
+                  className={m.from === "me" ? "self-end max-w-[82%]" : "self-start max-w-[86%]"}
+                >
                   <div
                     className={`px-4 py-3 text-[14.5px] leading-snug rounded-[20px] ${
                       m.from === "me"
@@ -190,12 +282,26 @@ export default function SessionPage() {
                 </div>
               ))}
 
-              {activeChips && (
+              {pending && (
+                <div className="self-start max-w-[86%]">
+                  <div className="px-4 py-3 rounded-[20px] rounded-bl-[7px] bg-panel2 flex gap-1.5 items-center">
+                    {[0, 1, 2].map((i) => (
+                      <span
+                        key={i}
+                        className="w-1.5 h-1.5 rounded-full bg-faint animate-pulse"
+                        style={{ animationDelay: `${i * 0.18}s` }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {!pending && chips.length > 0 && (
                 <div className="flex flex-wrap gap-2 mt-1">
-                  {activeChips.map((c) => (
+                  {chips.map((c) => (
                     <button
                       key={c}
-                      onClick={() => advance(c, gate)}
+                      onClick={() => submit(c)}
                       className="px-4 py-2.5 border border-line2 rounded-[20px] text-[13.5px] text-fg hover:bg-white/5"
                     >
                       {c}
@@ -204,33 +310,38 @@ export default function SessionPage() {
                 </div>
               )}
 
-              {done && (
-                <Link href="/patient/done" className="mt-3">
-                  <button className="pill pill-lime w-full">Finish session</button>
-                </Link>
+              {error && (
+                <div className="rounded-card border border-alarm/40 bg-alarm/[0.07] px-4 py-3 mt-1">
+                  <p className="text-[13px] text-fg/85 leading-relaxed">{error}</p>
+                </div>
               )}
+
               <div ref={endRef} />
             </div>
           </div>
 
           <div className="px-5 pb-6 pt-2 shrink-0">
-            <div className="rounded-card border border-line px-3.5 py-3 mb-3 flex items-center gap-2.5">
-              <span className="w-2 h-2 rounded-full bg-green shrink-0" />
-              <p className="text-[12px] text-dim">
-                You have answered {answered} questions. Around 6 minutes left.
-              </p>
-            </div>
+            {answered > 0 && (
+              <div className="rounded-card border border-line px-3.5 py-3 mb-3 flex items-center gap-2.5">
+                <span className="w-2 h-2 rounded-full bg-green shrink-0" />
+                <p className="text-[12px] text-dim">
+                  {answered} {answered === 1 ? "answer" : "answers"} recorded
+                  {coverage > 0 && ` · ${Math.round(coverage)}% of the core covered`}
+                </p>
+              </div>
+            )}
 
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!draft.trim()) return;
-                advance(draft.trim(), gate);
-                setDraft("");
+                submit(draft);
               }}
               className="flex items-center gap-2.5 px-3 py-2.5 bg-panel2 rounded-[32px]"
             >
-              <span className="w-9 h-9 rounded-full bg-pink grid place-items-center shrink-0" aria-hidden="true">
+              <span
+                className="w-9 h-9 rounded-full bg-pink grid place-items-center shrink-0"
+                aria-hidden="true"
+              >
                 <svg width="16" height="16" viewBox="0 0 16 16">
                   <g fill="#0A0A0B">
                     <circle cx="5" cy="5" r="1.8" />
@@ -243,12 +354,24 @@ export default function SessionPage() {
               <input
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Or write it your own way"
-                className="flex-1 bg-transparent outline-none text-[14.5px] placeholder:text-faint min-w-0"
+                placeholder="Write it your own way"
+                disabled={pending}
+                className="flex-1 bg-transparent outline-none text-[14.5px] placeholder:text-faint min-w-0 disabled:opacity-60"
               />
-              <button type="submit" aria-label="Send" className="w-9 h-9 rounded-full bg-panel3 grid place-items-center shrink-0">
+              <button
+                type="submit"
+                aria-label="Send"
+                disabled={pending || !draft.trim()}
+                className="w-9 h-9 rounded-full bg-panel3 grid place-items-center shrink-0 disabled:opacity-40"
+              >
                 <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                  <path d="M7 11V3M3.5 6.5L7 3l3.5 3.5" stroke="#F4F2ED" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+                  <path
+                    d="M7 11V3M3.5 6.5L7 3l3.5 3.5"
+                    stroke="#F4F2ED"
+                    strokeWidth="1.8"
+                    fill="none"
+                    strokeLinecap="round"
+                  />
                 </svg>
               </button>
             </form>

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Mark from "./Mark";
 import Tag from "./Tag";
-import { clinician } from "@/lib/data";
+import { storedUser } from "@/lib/api";
+import { initialsFrom } from "@/lib/doctorFormat";
 
 const tabs = [
   { href: "", label: "Summary" },
@@ -16,11 +17,24 @@ const tabs = [
   { href: "/sign-off", label: "Sign off" },
 ];
 
-export default function ConsoleShell({ patient, rail, dock, dockTitle = "Ask this record", children }) {
+export default function ConsoleShell({
+  patient,
+  sessionId,
+  rail,
+  dock,
+  dockTitle = "Ask this record",
+  children,
+}) {
   const pathname = usePathname();
   const [railOpen, setRailOpen] = useState(false);
   const [dockOpen, setDockOpen] = useState(false);
-  const base = `/doctor/patient/${patient.id}`;
+  const [user, setUser] = useState(null);
+  const base = `/doctor/patient/${patient?.id || sessionId || ""}`;
+
+  // localStorage is only readable after mount, so the header name fills in then.
+  useEffect(() => {
+    setUser(storedUser.get());
+  }, []);
 
   return (
     <div className="min-h-[100dvh] lg:h-[100dvh] flex flex-col bg-ink">
@@ -37,14 +51,14 @@ export default function ConsoleShell({ patient, rail, dock, dockTitle = "Ask thi
           <Mark size={20} />
           <span className="font-mono text-[11px] tracking-[0.14em] uppercase font-bold hidden sm:inline">Karma AI</span>
           <Link href="/doctor/caseload" className="text-xs text-faint hover:text-fg truncate">
-            Caseload / {patient.name}
+            Caseload / {patient?.name || "Loading"}
           </Link>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
-          {patient.safety === "red" && <Tag tone="red">Safety gate</Tag>}
-          <span className="text-xs text-dim hidden md:inline">{clinician.name}</span>
+          {patient?.safety === "red" && <Tag tone="red">Safety gate</Tag>}
+          <span className="text-xs text-dim hidden md:inline">{user?.name || "Clinician"}</span>
           <span className="w-7 h-7 rounded-full bg-greendeep text-green grid place-items-center font-mono text-[11px] font-bold">
-            {clinician.initials}
+            {initialsFrom(user?.name)}
           </span>
         </div>
       </header>

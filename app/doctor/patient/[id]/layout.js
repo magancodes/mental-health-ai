@@ -1,17 +1,66 @@
+"use client";
+
+import Link from "next/link";
 import ConsoleShell from "@/components/ConsoleShell";
 import PatientRail from "@/components/PatientRail";
 import AskDock from "@/components/AskDock";
-import { getPatient, patients } from "@/lib/data";
+import DoctorGate from "@/components/DoctorGate";
+import { ErrorPanel, PanelSkeleton } from "@/components/DoctorStates";
+import { RecordProvider, useRecord } from "@/components/RecordContext";
 
-export function generateStaticParams() {
-  return patients.map((p) => ({ id: p.id }));
+function Missing() {
+  return (
+    <div className="min-h-[100dvh] grid place-items-center px-6">
+      <div className="panelc max-w-[420px]">
+        <p className="eyebrow mb-2">Session not found</p>
+        <p className="text-[13px] text-dim leading-relaxed mb-4">
+          That session no longer exists. Intakes live in memory on the backend, so a restart clears
+          them.
+        </p>
+        <Link href="/doctor/caseload" className="pill pill-ghost pill-sm">
+          Back to caseload
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function Console({ sessionId, children }) {
+  const { status, patient, error, reload } = useRecord();
+
+  if (status === "missing") return <Missing />;
+
+  return (
+    <ConsoleShell
+      sessionId={sessionId}
+      patient={patient}
+      rail={<PatientRail patient={patient} />}
+      dock={<AskDock />}
+      dockTitle="Ask the record"
+    >
+      {status === "loading" && (
+        <div className="max-w-[1100px] flex flex-col gap-3.5">
+          <PanelSkeleton lines={4} />
+          <PanelSkeleton lines={3} />
+          <PanelSkeleton lines={2} />
+        </div>
+      )}
+      {status === "error" && (
+        <div className="max-w-[1100px]">
+          <ErrorPanel message={error} onRetry={reload} />
+        </div>
+      )}
+      {status === "ready" && children}
+    </ConsoleShell>
+  );
 }
 
 export default function PatientLayout({ children, params }) {
-  const patient = getPatient(params.id);
   return (
-    <ConsoleShell patient={patient} rail={<PatientRail patient={patient} />} dock={<AskDock />} dockTitle="Ask the record">
-      {children}
-    </ConsoleShell>
+    <DoctorGate>
+      <RecordProvider sessionId={params.id}>
+        <Console sessionId={params.id}>{children}</Console>
+      </RecordProvider>
+    </DoctorGate>
   );
 }

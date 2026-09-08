@@ -16,8 +16,9 @@ export default function SafetyPage() {
             questions here.
           </h1>
           <p className="text-[15px] leading-relaxed text-fg/80">
-            What you just told me matters more than finishing this session. Dr. Ghosh has been notified and someone from
-            the clinic will call you.
+            What you just told me matters more than finishing this session. It is
+            flagged at the top of your clinician&rsquo;s list, and someone from the
+            clinic will call you.
           </p>
         </div>
 

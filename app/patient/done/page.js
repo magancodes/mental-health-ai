@@ -1,14 +1,42 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import PatientShell from "@/components/PatientShell";
+import { activeSession } from "@/lib/api";
+
+function clock(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
 
 export default function DonePage() {
+  const [stats, setStats] = useState({ answers: null, secs: null });
+
+  // Read from the URL in an effect rather than useSearchParams, so the page
+  // still prerenders without a Suspense boundary.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const answers = Number(params.get("answers"));
+    const secs = Number(params.get("secs"));
+    setStats({
+      answers: Number.isFinite(answers) && answers > 0 ? answers : null,
+      secs: Number.isFinite(secs) && secs > 0 ? secs : null,
+    });
+    // The intake is handed over; a new call should start a new session.
+    activeSession.clear();
+  }, []);
+
   return (
     <PatientShell className="bg-mint">
       <div className="flex-1 flex flex-col justify-between px-5 pt-6 pb-8 bg-mint text-[#0A2019]">
         <div className="text-center">
-          <p className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#0A2019]/55">Session 2 complete</p>
+          <p className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#0A2019]/55">
+            Intake complete
+          </p>
           <h1 className="font-serif text-[40px] leading-[1.05] mt-4">
-            Dr. Ghosh has everything he needs for Thursday.
+            Your clinician has what they need before you meet.
           </h1>
         </div>
 
@@ -25,16 +53,32 @@ export default function DonePage() {
         <div>
           <div className="grid grid-cols-2 gap-2.5 mb-4">
             <div className="bg-[#0A2019]/[0.07] rounded-[18px] p-3.5">
-              <p className="font-mono text-[9.5px] tracking-[0.14em] uppercase text-[#0A2019]/55 mb-1.5">Answered</p>
-              <p className="font-serif text-[34px] leading-none">47</p>
+              <p className="font-mono text-[9.5px] tracking-[0.14em] uppercase text-[#0A2019]/55 mb-1.5">
+                Answered
+              </p>
+              <p className="font-serif text-[34px] leading-none tabular-nums">
+                {stats.answers ?? "—"}
+              </p>
             </div>
             <div className="bg-[#0A2019]/[0.07] rounded-[18px] p-3.5">
-              <p className="font-mono text-[9.5px] tracking-[0.14em] uppercase text-[#0A2019]/55 mb-1.5">Time</p>
-              <p className="font-serif text-[34px] leading-none">18:04</p>
+              <p className="font-mono text-[9.5px] tracking-[0.14em] uppercase text-[#0A2019]/55 mb-1.5">
+                Time
+              </p>
+              <p className="font-serif text-[34px] leading-none tabular-nums">
+                {stats.secs != null ? clock(stats.secs) : "—"}
+              </p>
             </div>
           </div>
+
+          <p className="text-[12px] text-[#0A2019]/60 leading-relaxed mb-4">
+            Karma does not diagnose. Everything you said goes to your clinician as
+            notes for them to review, along with anything it could not resolve.
+          </p>
+
           <Link href="/patient/journal" className="block">
-            <button className="pill w-full bg-[#0A2019] text-mint hover:bg-[#0d2a22]">See my journal</button>
+            <button className="pill w-full bg-[#0A2019] text-mint hover:bg-[#0d2a22]">
+              See my journal
+            </button>
           </Link>
         </div>
       </div>

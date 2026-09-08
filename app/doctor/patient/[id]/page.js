@@ -1,41 +1,94 @@
+"use client";
+
+import Link from "next/link";
 import Tag, { QRef } from "@/components/Tag";
-import { record, getPatient } from "@/lib/data";
+import { DegradedNotice, EmptyNote } from "@/components/DoctorStates";
+import { useRecord } from "@/components/RecordContext";
 
 function Anchors({ n }) {
+  const filled = Math.max(0, Math.min(5, Number(n) || 0));
   return (
-    <div className="flex gap-[3px] items-center shrink-0">
+    <div className="flex gap-[3px] items-center shrink-0" title={`${filled} of 5 anchors`}>
       {[0, 1, 2, 3, 4].map((i) => (
-        <span key={i} className={`w-6 h-[5px] rounded-[3px] ${i < n ? "bg-lime" : "bg-panel3"}`} />
+        <span key={i} className={`w-6 h-[5px] rounded-[3px] ${i < filled ? "bg-lime" : "bg-panel3"}`} />
       ))}
     </div>
   );
 }
 
-export default function Summary({ params }) {
-  const patient = getPatient(params.id);
+function Column({ label, colour, column, fallback }) {
+  const text = column?.text?.trim();
+  const refs = Array.isArray(column?.refs) ? column.refs : [];
+  return (
+    <div>
+      <p className={`eyebrow mb-1.5 ${colour}`}>{label}</p>
+      <p className={`text-[12px] leading-relaxed ${text ? "text-dim" : "text-faint"}`}>
+        {text || fallback}
+      </p>
+      {refs.length > 0 && (
+        <div className="flex flex-wrap gap-1 mt-2">
+          {refs.map((r) => (
+            <QRef key={r}>{r}</QRef>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function Summary() {
+  const { record, sessionId } = useRecord();
   const d = record.differential;
+  const lead = d[0];
+  const safety = record.safety;
+  const showSafety = safety && safety.level !== "clear";
 
   return (
     <div className="max-w-[1100px]">
-      {patient.safety === "red" && (
-        <div className="panelc border-alarm/45 bg-gradient-to-b from-alarm/10 to-alarm/[0.02] mb-4">
+      {record.degraded && <DegradedNotice reason={record.degraded_reason} className="mb-4" />}
+
+      {showSafety && (
+        <div
+          className={`panelc mb-4 ${
+            safety.level === "red"
+              ? "border-alarm/45 bg-gradient-to-b from-alarm/10 to-alarm/[0.02]"
+              : "border-caution/40 bg-caution/[0.05]"
+          }`}
+        >
           <div className="flex flex-wrap items-start gap-3.5">
-            <span className="w-[30px] h-[30px] rounded-full bg-alarm grid place-items-center shrink-0 mt-0.5">
+            <span
+              className={`w-[30px] h-[30px] rounded-full grid place-items-center shrink-0 mt-0.5 ${
+                safety.level === "red" ? "bg-alarm" : "bg-caution"
+              }`}
+            >
               <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true">
                 <path d="M10 4v8M10 15.4v.6" stroke="#1A0F0D" strokeWidth="2.6" strokeLinecap="round" />
               </svg>
             </span>
             <div className="flex-1 min-w-[240px]">
-              <p className="text-[14.5px] font-semibold mb-1.5">{record.safety.headline}</p>
-              <p className="text-[12px] text-dim leading-relaxed mb-2.5">{record.safety.body}</p>
+              <p className="text-[14.5px] font-semibold mb-1.5">{safety.headline}</p>
+              <p className="text-[12px] text-dim leading-relaxed mb-2.5">
+                {safety.body || "No detail was recorded beyond the gate itself."}
+              </p>
               <div className="flex flex-wrap gap-1.5">
-                {record.safety.refs.map((r) => (
+                {(safety.refs || []).map((r) => (
                   <QRef key={r}>{r}</QRef>
                 ))}
               </div>
             </div>
-            <button className="pill pill-danger pill-sm">Open risk view</button>
+            <Link href={`/doctor/patient/${sessionId}/transcript`}>
+              <button className={`pill pill-sm ${safety.level === "red" ? "pill-danger" : "pill-ghost"}`}>
+                Open risk answers
+              </button>
+            </Link>
           </div>
+        </div>
+      )}
+
+      {record.direction && (
+        <div className="panelc mb-2.5">
+          <p className="eyebrow mb-1.5">Karma&apos;s leading direction</p>
+          <p className="text-[13px] leading-relaxed">{record.direction}</p>
         </div>
       )}
 
@@ -44,33 +97,43 @@ export default function Summary({ params }) {
         <span className="text-[11px] text-faint">Nothing below is a diagnosis until you sign off</span>
       </div>
 
-      <div className="panelc border-line2 mb-2.5">
-        <div className="flex flex-wrap items-baseline gap-3 mb-3">
-          <span className="font-mono text-[18px] font-bold text-lime leading-none">{d[0].rank}</span>
-          <div className="flex-1 min-w-[200px]">
-            <p className="text-base font-semibold">{d[0].name}</p>
-            <p className="text-[11px] text-faint mt-1">{d[0].note}</p>
-          </div>
-          <Anchors n={d[0].anchors} />
-        </div>
-        <div className="grid gap-3.5 md:grid-cols-3">
-          {[
-            { k: "Evidence for", c: "text-green", v: d[0].for },
-            { k: "Evidence against", c: "text-[#FF8875]", v: d[0].against },
-            { k: "Missing evidence", c: "text-caution", v: d[0].missing },
-          ].map((col) => (
-            <div key={col.k}>
-              <p className={`eyebrow mb-1.5 ${col.c}`}>{col.k}</p>
-              <p className="text-[12px] text-dim leading-relaxed">{col.v.text}</p>
-              <div className="flex flex-wrap gap-1 mt-2">
-                {col.v.refs.map((r) => (
-                  <QRef key={r}>{r}</QRef>
-                ))}
-              </div>
+      {!lead ? (
+        <EmptyNote label="No differential yet" className="mb-2.5">
+          Karma has not ranked anything for this intake. Too little was answered to support even a
+          provisional direction, so nothing is being proposed rather than something being hidden.
+        </EmptyNote>
+      ) : (
+        <div className="panelc border-line2 mb-2.5">
+          <div className="flex flex-wrap items-baseline gap-3 mb-3">
+            <span className="font-mono text-[18px] font-bold text-lime leading-none">{lead.rank}</span>
+            <div className="flex-1 min-w-[200px]">
+              <p className="text-base font-semibold">{lead.name}</p>
+              {lead.note ? <p className="text-[11px] text-faint mt-1">{lead.note}</p> : null}
             </div>
-          ))}
+            <Anchors n={lead.anchors} />
+          </div>
+          <div className="grid gap-3.5 md:grid-cols-3">
+            <Column
+              label="Evidence for"
+              colour="text-green"
+              column={lead.for}
+              fallback="No supporting evidence was written up for this."
+            />
+            <Column
+              label="Evidence against"
+              colour="text-[#FF8875]"
+              column={lead.against}
+              fallback="Nothing in the record argues against this yet."
+            />
+            <Column
+              label="Missing evidence"
+              colour="text-caution"
+              column={lead.missing}
+              fallback="No specific gap was named for this line."
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {d.slice(1).map((x) => (
         <div key={x.rank} className="panelc mb-2.5">
@@ -78,7 +141,7 @@ export default function Summary({ params }) {
             <span className="font-mono text-[18px] font-bold text-dim leading-none">{x.rank}</span>
             <div className="flex-1 min-w-[200px]">
               <p className="text-[15px] font-semibold">{x.name}</p>
-              <p className="text-[12px] text-dim leading-relaxed mt-1">{x.note}</p>
+              {x.note ? <p className="text-[12px] text-dim leading-relaxed mt-1">{x.note}</p> : null}
             </div>
             <Anchors n={x.anchors} />
           </div>
@@ -88,25 +151,39 @@ export default function Summary({ params }) {
       <div className="grid gap-3.5 md:grid-cols-2 mt-4">
         <div className="panelc">
           <p className="eyebrow mb-2.5">Ruled out during intake</p>
-          <div className="flex flex-col gap-2">
-            {record.ruledOut.map((r) => (
-              <div key={r.text} className="flex gap-2.5 items-start">
-                <Tag tone={r.tone}>{r.label}</Tag>
-                <span className="text-[12px] text-dim leading-relaxed">{r.text}</span>
-              </div>
-            ))}
-          </div>
+          {record.ruledOut.length ? (
+            <div className="flex flex-col gap-2">
+              {record.ruledOut.map((r) => (
+                <div key={r.text} className="flex gap-2.5 items-start">
+                  <Tag tone={r.tone}>{r.label}</Tag>
+                  <span className="text-[12px] text-dim leading-relaxed">{r.text}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[12px] text-faint leading-relaxed">
+              Nothing was excluded during this intake. Every alternative on the list above is still
+              open — an empty list here is a gap, not a clearance.
+            </p>
+          )}
         </div>
         <div className="panelc">
           <p className="eyebrow mb-2.5">What Karma could not resolve</p>
-          <div className="flex flex-col gap-2">
-            {record.unresolved.map((r) => (
-              <div key={r.code} className="flex gap-2.5 items-start">
-                <Tag tone="amber">{r.code}</Tag>
-                <span className="text-[12px] text-dim leading-relaxed">{r.text}</span>
-              </div>
-            ))}
-          </div>
+          {record.unresolved.length ? (
+            <div className="flex flex-col gap-2">
+              {record.unresolved.map((r) => (
+                <div key={r.code} className="flex gap-2.5 items-start">
+                  <Tag tone="amber">{r.code}</Tag>
+                  <span className="text-[12px] text-dim leading-relaxed">{r.text}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[12px] text-faint leading-relaxed">
+              No core item is outstanding. Everything on the required spine was answered, and any
+              pathway the answers opened was followed to the end.
+            </p>
+          )}
         </div>
       </div>
     </div>
