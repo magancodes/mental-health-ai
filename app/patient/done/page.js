@@ -57,7 +57,7 @@ export default function DonePage() {
                 Answered
               </p>
               <p className="font-serif text-[31.5px] leading-none tabular-nums">
-                {stats.answers ?? "â€”"}
+                {stats.answers ?? "—"}
               </p>
             </div>
             <div className="bg-[#0A2019]/[0.07] rounded-[18px] p-3.5">
@@ -65,7 +65,7 @@ export default function DonePage() {
                 Time
               </p>
               <p className="font-serif text-[31.5px] leading-none tabular-nums">
-                {stats.secs != null ? clock(stats.secs) : "â€”"}
+                {stats.secs != null ? clock(stats.secs) : "—"}
               </p>
             </div>
           </div>

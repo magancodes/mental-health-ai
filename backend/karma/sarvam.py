@@ -53,7 +53,7 @@ TTS_LANGUAGES = {
 
 # Closest TTS voice when STT language has no Bulbul support
 TTS_FALLBACK: dict[str, str] = {
-    "unknown": "hi-IN",
+    "unknown": "en-IN",
     "as-IN": "bn-IN",
     "ur-IN": "hi-IN",
     "ne-IN": "hi-IN",
@@ -69,30 +69,37 @@ TTS_FALLBACK: dict[str, str] = {
 }
 
 OPENINGS: dict[str, str] = {
-    "hi-IN": "Hey, main Karmaa. Doctor se milne se pehle bas thodi si baat — diagnosis ya lecture kuch nahi. Jab ready ho, chill se bata do kya chal raha hai lately.",
-    "bn-IN": "নমস্কার, আমি কর্ম। পরামর্শের আগে একটু কথা বলব — রোগ নির্ণয় নয়। প্রস্তুত হলে নিজের ভাষায় বলুন কী চলছে।",
-    "ta-IN": "வணக்கம், நான் கர்மா. ஆலோசனைக்கு முன் சிறிய உரையாடல் — நோய் கண்டறிதல் அல்ல. தயாரானதும் உங்கள் மொழியில் என்ன நடக்கிறது என்று சொல்லுங்கள்.",
-    "te-IN": "నమస్కారం, నేను కర్మ. సంప్రదింపుకు ముందు చిన్న మాట — రోగ నిర్ధారణ కాదు. సిద్ధమైనప్పుడు మీ భాషలో ఏమి జరుగుతోందో చెప్పండి.",
-    "mr-IN": "नमस्कार, मी कर्म आहे. सल्लामसलतीपूर्वी छोटी गप्प — निदान नाही. तयार असाल तेव्हा तुमच्या भाषेत काय चाललंय ते सांगा.",
-    "gu-IN": "નમસ્તે, હું કર્મ છું. સલાહ પહેલાં ટૂંકી વાત — નિદાન નહીં. તૈયાર હો ત્યારે તમારી ભાષામાં શું ચાલે છે તે કહો.",
-    "kn-IN": "ನಮಸ್ಕಾರ, ನಾನು ಕರ್ಮ. ಸಲಹೆಗೂ ಮೊದಲು ಸಣ್ಣ ಮಾತು — ರೋಗನಿರ್ಣಯವಲ್ಲ. ಸಿದ್ಧರಾದಾಗ ನಿಮ್ಮ ಭಾಷೆಯಲ್ಲಿ ಏನಾಗುತ್ತಿದೆ ಎಂದು ಹೇಳಿ.",
-    "ml-IN": "നമസ്കാരം, ഞാൻ കർമ്മ. കൂടിയാലോചനയ്ക്ക് മുൻപ് ചെറിയ സംഭാഷണം — രോഗനിർണയമല്ല. തയ്യാറായാൽ നിങ്ങളുടെ ഭാഷയിൽ എന്താണ് നടക്കുന്നതെന്ന് പറയൂ.",
-    "pa-IN": "ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ ਕਰਮ ਹਾਂ। ਸਲਾਹ ਤੋਂ ਪਹਿਲਾਂ ਛੋਟੀ ਗੱਲ — ਬਿਮਾਰੀ ਦਾ ਫੈਸਲਾ ਨਹੀਂ। ਤਿਆਰ ਹੋਵੋ ਤਾਂ ਆਪਣੀ ਭਾਸ਼ਾ ਵਿੱਚ ਦੱਸੋ ਕੀ ਚੱਲ ਰਿਹਾ ਹੈ।",
-    "od-IN": "ନମସ୍କାର, ମୁଁ କର୍ମ। ପରାମର୍ଶ ପୂର୍ବରୁ ଛୋଟ କଥା — ରୋଗ ନିର୍ଣ୍ଣୟ ନୁହେଁ। ପ୍ରସ୍ତୁତ ହେଲେ ନିଜ ଭାଷାରେ କ’ଣ ଚାଲିଛି କୁହନ୍ତୁ।",
-    "en-IN": "Hi, I'm Karma. Thanks for calling in before your consultation. I'm here to listen — not to diagnose. Whenever you're ready, tell me in your own words what's been going on.",
-    "as-IN": "নমস্কাৰ, মই কর্ম। পৰামৰ্শৰ আগতে অলপ কথা — ৰোগ নিৰ্ণয় নহয়। সাজু হ’লে নিজৰ ভাষাত কি চলি আছে কওক।",
-    "ur-IN": "السلام علیکم، میں کرما ہوں۔ مشورے سے پہلے مختصر بات — تشخیص نہیں۔ تیار ہوں تو اپنی زبان میں بتائیں کیا ہو رہا ہے۔",
-    "ne-IN": "नमस्ते, म कर्म हुँ। परामर्श अघि छोटो कुरा — निदान होइन। तयार हुँदा आफ्नो भाषामा के भइरहेको छ भन्नुहोस्।",
-    "mai-IN": "प्रणाम, हम कर्म छी। सलाह स पहिने छोट बात — निदान नहि। तैयार रहू त अपन भाषा मे कहू की चल रहल अछि।",
-    "doi-IN": "नमस्ते, मैं कर्म आं। सलाह थमां पैह्लें छोटी गल्ल — निदान नेईं। त्यार होओ त अपणी भाषा च दस्सो की होआ करदा ऐ।",
+    "en-IN": "Hi, I'm Karmaa. Tell me — what's been bothering you?",
+    "hi-IN": "Hi, main Karmaa. Batao, tumhe kya pareshan kar raha hai?",
+    "bn-IN": "হাই, আমি কর্মা। বলো, কী তোমাকে খারাপ করছে?",
+    "ta-IN": "ஹாய், நான் கர்மா. சொல்லு, உன்னை என்ன தொந்தரவு பண்றது?",
+    "te-IN": "హాయ్, నేను కర్మా. చెప్పు, నిన్ను ఏమి ఇబ్బంది పెడుతోంది?",
+    "mr-IN": "हाय, मी कर्मा. सांग ना, तुला काय त्रास देतंय?",
+    "gu-IN": "હાય, હું કર્મા. કહે, તને શું પરેશાન કરે છે?",
+    "kn-IN": "ಹಾಯ್, ನಾನು ಕರ್ಮಾ. ಹೇಳು, ನಿನ್ನನ್ನು ಏನು ಕಾಡ್ತಾ ಇದೆ?",
+    "ml-IN": "ഹായ്, ഞാൻ കർമ്മ. പറയ്, നിന്നെ എന്താണ് അലട്ടുന്നത്?",
+    "pa-IN": "ਹਾਏ, ਮੈਂ ਕਰਮਾ। ਦੱਸ, ਤੈਨੂੰ ਕੀ ਪਰੇਸ਼ਾਨ ਕਰ ਰਿਹਾ ਏ?",
+    "od-IN": "ହାଏ, ମୁଁ କର୍ମା। କୁହ, ତୁମକୁ କଣ ପରେଶାନ କରୁଛି?",
+    "as-IN": "হাই, মই কর্মা। কোৱা, কিহে তোমাক পৰেশান কৰিছে?",
+    "ur-IN": "ہائے، میں کرما ہوں۔ بتاؤ، تمہیں کیا پریشان کر رہا ہے؟",
+    "ne-IN": "हाइ, म कर्मा। भन त, तिमीलाई केले सताइरहेको छ?",
+    "mai-IN": "हाय, हम कर्मा। कहू, तोरा के परेशान क रहल अछि?",
+    "doi-IN": "हाय, मैं कर्मा। दस्स, तुगी की परेशान करदा ऐ?",
+    "kok-IN": "हाय, हांव कर्मा. सांग, तुका कितें त्रास दिता?",
+    "ks-IN": "ہائے، بٕہ چھُس کرما۔ ون، کِہ چُھے پریشان کران؟",
+    "sd-IN": "هاءِ، مان ڪرما آهيان. ٻڌاءِ، توکي ڇا پريشان ڪري رهيو آهي؟",
+    "sa-IN": "नमः, अहं कर्मा। वद, किं त्वां बाधते?",
+    "sat-IN": "Hi, iń Karmaa. Lại, cet em dohokeda?",
+    "mni-IN": "ꯍꯥꯏ, ꯑꯩ Karmaa ꯅꯤ। ꯍꯥꯏꯔꯛꯎ, ꯀꯔꯤꯅꯥ ꯅꯪꯕꯨ ꯋꯥꯈꯜ ꯁꯥꯍꯟꯂꯤ?",
+    "brx-IN": "हाय, आं कर्मा। बुं, माबा नोंखौ गोसो खालामदों?",
 }
 
 
 def tts_language_for(code: str | None) -> str:
-    c = (code or "hi-IN").strip() or "hi-IN"
+    c = (code or "en-IN").strip() or "en-IN"
     if c in TTS_LANGUAGES:
         return c
-    return TTS_FALLBACK.get(c, "hi-IN")
+    return TTS_FALLBACK.get(c, "en-IN")
 
 
 def language_catalog() -> list[dict[str, Any]]:
@@ -157,7 +164,7 @@ class SarvamClient:
         self,
         text: str,
         *,
-        language_code: str = "hi-IN",
+        language_code: str = "en-IN",
         speaker: str | None = None,
     ) -> bytes:
         if not self.api_key:
@@ -194,7 +201,35 @@ class SarvamClient:
 
 
 def opening_for(language_code: str | None) -> str:
-    code = (language_code or "hi-IN").strip() or "hi-IN"
+    code = (language_code or "en-IN").strip() or "en-IN"
     if code == "unknown":
-        return OPENINGS["hi-IN"]
+        return OPENINGS["en-IN"]
     return OPENINGS.get(code) or OPENINGS.get(tts_language_for(code), OPENINGS["en-IN"])
+
+
+RETURN_FRAMES: dict[str, str] = {
+    "en-IN": "Hi, I'm Karmaa. Last time it was {hook} — what's bothering you now?",
+    "hi-IN": "Hi, main Karmaa. Last time {hook} tha. Ab batao, tumhe kya pareshan kar raha hai?",
+    "bn-IN": "হাই, আমি কর্মা। গতবার {hook} ছিল। এখন বলো, কী তোমাকে খারাপ করছে?",
+    "ta-IN": "ஹாய், நான் கர்மா. கடந்த முறை {hook}. இப்போ சொல்லு, உன்னை என்ன தொந்தரவு பண்றது?",
+    "te-IN": "హాయ్, నేను కర్మా. గతసారి {hook}. ఇప్పుడు చెప్పు, నిన్ను ఏమి ఇబ్బంది పెడుతోంది?",
+    "mr-IN": "हाय, मी कर्मा. गेल्या वेळी {hook}. आता सांग, तुला काय त्रास देतंय?",
+    "gu-IN": "હાય, હું કર્મા. છેલ્લે {hook}. હવે કહે, તને શું પરેશાન કરે છે?",
+    "kn-IN": "ಹಾಯ್, ನಾನು ಕರ್ಮಾ. ಕಳೆದ ಬಾರಿ {hook}. ಈಗ ಹೇಳು, ಏನು ಕಾಡ್ತಾ ಇದೆ?",
+    "ml-IN": "ഹായ്, ഞാൻ കർമ്മ. കഴിഞ്ഞ തവണ {hook}. ഇപ്പോൾ പറയ്, എന്താണ് അലട്ടുന്നത്?",
+    "pa-IN": "ਹਾਏ, ਮੈਂ ਕਰਮਾ। ਪਿਛਲੀ ਵਾਰ {hook}। ਹੁਣ ਦੱਸ, ਕੀ ਪਰੇਸ਼ਾਨ ਕਰ ਰਿਹਾ ਏ?",
+    "od-IN": "ହାଏ, ମୁଁ କର୍ମା। ଗତଥର {hook}। ଏବେ କୁହ, କଣ ପରେଶାନ କରୁଛି?",
+    "as-IN": "হাই, মই কর্মা। যোৱাবাৰ {hook}। এতিয়া কোৱা, কিহে পৰেশান কৰিছে?",
+    "ur-IN": "ہائے، میں کرما ہوں۔ پچھلی بار {hook} تھا۔ اب بتاؤ، کیا پریشان کر رہا ہے؟",
+    "ne-IN": "हाइ, म कर्मा। पछिल्लो पटक {hook}। अब भन, केले सताइरहेको छ?",
+    "mai-IN": "हाय, हम कर्मा। पिछला बेर {hook}। आब कहू, के परेशान क रहल अछि?",
+    "doi-IN": "हाय, मैं कर्मा। पिछली बार {hook}। हुन दस्स, की परेशान करदा ऐ?",
+}
+
+
+def return_opening_for(language_code: str | None, hook: str) -> str:
+    code = (language_code or "en-IN").strip() or "en-IN"
+    if code == "unknown":
+        code = "en-IN"
+    frame = RETURN_FRAMES.get(code) or RETURN_FRAMES.get("en-IN")
+    return frame.format(hook=(hook or "").strip()[:70] or "what you shared")

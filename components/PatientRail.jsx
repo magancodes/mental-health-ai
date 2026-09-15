@@ -34,16 +34,43 @@ export default function PatientRail({ patient, filters }) {
 
       {filters}
 
-      <p className="eyebrow px-2 mt-5 mb-2 text-[9px] tracking-[0.16em] text-faint">History</p>
-      {patient?.history?.length ? (
-        patient.history.map((h) => (
-          <div key={h} className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] text-dim">
-            <span className="w-1.5 h-1.5 rounded-full bg-faint shrink-0" />
-            {h}
-          </div>
-        ))
+      <p className="eyebrow px-2 mt-5 mb-2 text-[9px] tracking-[0.16em] text-faint">
+        Calls{patient?.call_count ? ` · ${patient.call_count}` : ""}
+      </p>
+      {(patient?.calls || patient?.notes || patient?.history || []).length ? (
+        (patient.calls || patient.notes || patient.history).map((h, i) => {
+          const row = typeof h === "string" ? { title: h, note: "" } : h || {};
+          const title =
+            row.title ||
+            (row.when
+              ? new Date(row.when * 1000).toLocaleDateString(undefined, {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                })
+              : "Call");
+          const href = row.session_id ? `/doctor/patient/${row.session_id}` : null;
+          const inner = (
+            <>
+              <div className="flex items-center gap-2.5 text-[12px] text-dim">
+                <span className="w-1.5 h-1.5 rounded-full bg-faint shrink-0" />
+                {title}
+              </div>
+              {row.note ? <p className="text-[11px] text-faint leading-relaxed mt-1 pl-4">{row.note}</p> : null}
+            </>
+          );
+          return href ? (
+            <Link key={row.session_id || `h-${i}`} href={href} className="block px-2.5 py-2 rounded-lg hover:bg-panel2">
+              {inner}
+            </Link>
+          ) : (
+            <div key={row.session_id || `h-${i}`} className="px-2.5 py-2 rounded-lg">
+              {inner}
+            </div>
+          );
+        })
       ) : (
-        <p className="px-2.5 text-xs text-faint">No previous intakes.</p>
+        <p className="px-2.5 text-xs text-faint">No previous calls.</p>
       )}
 
       <Link

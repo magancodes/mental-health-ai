@@ -20,7 +20,7 @@ export default function RoleSelect() {
         </div>
 
         <div className="mt-10">
-          <Link href="/patient/language" className="block">
+          <Link href="/patient/login" className="block">
             <div className="relative overflow-hidden rounded-card bg-lime text-ink p-5 mb-3">
               <svg width="120" height="120" viewBox="0 0 120 120" className="absolute -right-4 -bottom-6" aria-hidden="true">
                 <circle cx="60" cy="60" r="42" fill="#0A0A0B" opacity=".07" />

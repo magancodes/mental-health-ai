@@ -24,24 +24,57 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     azure_openai_endpoint: str = "https://brun.services.ai.azure.com/openai/v1"
-    azure_openai_api_key: str
+    azure_openai_api_key: str = ""
     azure_project_endpoint: str | None = None
     azure_chat_model: str = "gpt-4.1-mini"
     azure_whisper_model: str = "whisper"
     # Back-compat aliases from furnace .env
     azure_openai_model: str | None = None
 
+    # OpenRouter — interview, extraction, formulation, ask-the-record
+    openrouter_api_key: str = ""
+    openrouter_chat_model: str = "thinkingmachines/inkling-small:free"
+    openrouter_site_url: str = "https://cursor.com"
+    openrouter_app_title: str = "Cursor"
+
     karma_host: str = "127.0.0.1"
     karma_port: int = 8790
 
-    # Sarvam AI — STT (Saaras) + TTS (Bulbul) for Indian languages
+    # ElevenLabs — spoken voice when set
+    elevenlabs_api_key: str = ""
+    elevenlabs_voice_id: str = "EXAVITQu4vr4xnSDxMaL"
+    elevenlabs_tts_model: str = "eleven_flash_v2_5"
+    elevenlabs_stt_model: str = "scribe_v1"
+
+    # Sarvam AI — fallback Indic speech if ElevenLabs is unset
     sarvam_api_key: str = ""
     sarvam_stt_model: str = "saaras:v3"
     sarvam_tts_model: str = "bulbul:v3"
     sarvam_tts_speaker: str = "priya"
 
+    supabase_url: str = ""
+    supabase_anon_key: str = ""
+    database_url: str = ""
+    # Optional pooler (DATABASE_POOLER_URL). Tried only if the direct host fails.
+    # Do not invent a region — set this in .env when Supabase gives you one.
+    database_pooler_url: str = ""
+
+    @property
+    def voice_provider(self) -> str:
+        if self.elevenlabs_api_key:
+            return "elevenlabs"
+        if self.sarvam_api_key:
+            return "sarvam"
+        return "browser"
+
+    @property
+    def uses_openrouter(self) -> bool:
+        return bool(self.openrouter_api_key)
+
     @property
     def openai_base(self) -> str:
+        if self.uses_openrouter:
+            return "https://openrouter.ai/api/v1"
         return normalize_openai_base(self.azure_openai_endpoint)
 
     @property
@@ -54,6 +87,8 @@ class Settings(BaseSettings):
 
     @property
     def chat_model(self) -> str:
+        if self.uses_openrouter:
+            return self.openrouter_chat_model
         return self.azure_chat_model or self.azure_openai_model or "gpt-4.1-mini"
 
 

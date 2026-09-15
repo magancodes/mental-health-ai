@@ -19,8 +19,8 @@ const promises = [
   },
   {
     bg: "bg-lime",
-    title: "Around 15 minutes, in pieces",
-    body: "Stop whenever you want. We pick up where you left off and never ask the same thing twice.",
+    title: "A short conversation",
+    body: "A few minutes, in pieces. Stop whenever you want. We pick up where you left off and never ask the same thing twice.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
         <circle cx="10" cy="10" r="7" fill="none" stroke="#0A0A0B" strokeWidth="1.8" />
@@ -46,7 +46,7 @@ export default function ConsentPage() {
 
   return (
     <PatientShell>
-      <PatientBar left="Back" leftHref="/patient/language" />
+      <PatientBar left="Back" leftHref="/patient/login" />
       <div className="flex-1 flex flex-col justify-between px-5 pb-8">
         <div>
           <h1 className="font-serif text-[37px] leading-[1.05] mt-1 mb-6">
@@ -91,7 +91,7 @@ export default function ConsentPage() {
         </div>
 
         <button
-          onClick={() => router.push("/patient/session")}
+          onClick={() => router.push("/patient/clinician")}
           disabled={!agreed}
           className="pill pill-lime w-full mt-8 disabled:opacity-40"
         >

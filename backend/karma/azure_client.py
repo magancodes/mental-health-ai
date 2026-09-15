@@ -2,32 +2,67 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any
 
 import httpx
 
 from karma.config import Settings
 
+_JSON_BLOCK = re.compile(r"\{.*\}", re.DOTALL)
+
 
 class AzureClient:
+    """Chat client. Routes to OpenRouter when OPENROUTER_API_KEY is set, else Azure."""
+
     def __init__(self, settings: Settings, client: httpx.AsyncClient) -> None:
         self.settings = settings
         self.client = client
 
     @property
     def headers(self) -> dict[str, str]:
+        if self.settings.uses_openrouter:
+            return {
+                "Authorization": f"Bearer {self.settings.openrouter_api_key}",
+                "Content-Type": "application/json",
+                "HTTP-Referer": self.settings.openrouter_site_url,
+                "X-Title": self.settings.openrouter_app_title,
+            }
         return {
             "api-key": self.settings.azure_openai_api_key,
             "Content-Type": "application/json",
         }
 
-    async def _post_chat(self, payload: dict[str, Any]) -> httpx.Response:
-        """POST a completion, retrying connections the server had already closed.
+    def _chat_payload(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        temperature: float,
+        max_tokens: int,
+        stream: bool = False,
+        response_format: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "model": self.settings.chat_model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if stream:
+            payload["stream"] = True
+        if self.settings.uses_openrouter:
+            # Thinking tokens share the completion budget. Cap them so the
+            # spoken reply / JSON object still has room (Inkling otherwise
+            # burns max_tokens on reasoning and returns empty content).
+            think = 256 if stream or max_tokens <= 400 else min(1024, max(256, max_tokens // 2))
+            payload["max_tokens"] = max_tokens + think
+            payload["reasoning"] = {"enabled": True, "max_tokens": think, "exclude": True}
+        elif response_format:
+            payload["response_format"] = response_format
+        return payload
 
-        Turns are minutes apart, so a pooled connection is usually stale by the
-        time the next one goes out. The request never reaches Azure in that
-        case, which is what makes replaying it safe.
-        """
+    async def _post_chat(self, payload: dict[str, Any]) -> httpx.Response:
+        """POST a completion, retrying connections the server had already closed."""
         last: Exception | None = None
         for attempt in range(3):
             try:
@@ -41,7 +76,7 @@ class AzureClient:
                 last = exc
                 if attempt < 2:
                     await asyncio.sleep(0.4 * (attempt + 1))
-        raise RuntimeError(f"Azure unreachable after 3 attempts: {last}")
+        raise RuntimeError(f"Chat provider unreachable after 3 attempts: {last}")
 
     async def chat(
         self,
@@ -51,19 +86,18 @@ class AzureClient:
         max_tokens: int = 1200,
         response_format: dict[str, Any] | None = None,
     ) -> str:
-        payload: dict[str, Any] = {
-            "model": self.settings.chat_model,
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        }
-        if response_format:
-            payload["response_format"] = response_format
+        payload = self._chat_payload(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            response_format=response_format,
+        )
         resp = await self._post_chat(payload)
         if resp.status_code >= 400:
             raise RuntimeError(self._err(resp))
         data = resp.json()
-        return ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        msg = ((data.get("choices") or [{}])[0].get("message") or {})
+        return (msg.get("content") or "").strip()
 
     async def chat_stream(
         self,
@@ -72,14 +106,13 @@ class AzureClient:
         temperature: float = 0.45,
         max_tokens: int = 220,
     ):
-        """Yield text deltas from a streaming chat completion."""
-        payload: dict[str, Any] = {
-            "model": self.settings.chat_model,
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "stream": True,
-        }
+        """Yield text deltas. Reasoning tokens are dropped so the patient never hears them."""
+        payload = self._chat_payload(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            stream=True,
+        )
         async with self.client.stream(
             "POST",
             self.settings.chat_url,
@@ -105,9 +138,10 @@ class AzureClient:
                     chunk = json.loads(data)
                 except json.JSONDecodeError:
                     continue
-                delta = ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content")
-                if delta:
-                    yield delta
+                delta = ((chunk.get("choices") or [{}])[0].get("delta") or {})
+                content = delta.get("content")
+                if content:
+                    yield content
 
     async def chat_json(
         self,
@@ -125,15 +159,18 @@ class AzureClient:
             )
         except RuntimeError:
             raw = await self.chat(messages, temperature=temperature, max_tokens=max_tokens)
-        raw = raw.strip()
-        if raw.startswith("```"):
-            raw = raw.strip("`")
-            if raw.startswith("json"):
-                raw = raw[4:].strip()
-        return json.loads(raw)
+        try:
+            return _parse_json(raw)
+        except RuntimeError:
+            nudged = list(messages) + [
+                {"role": "user", "content": "Return the JSON object only. No markdown, no commentary."}
+            ]
+            raw = await self.chat(nudged, temperature=0.1, max_tokens=max_tokens)
+            return _parse_json(raw)
 
     async def transcribe(self, audio_bytes: bytes, filename: str = "audio.webm") -> str:
-        # multipart — do not set Content-Type manually
+        if self.settings.uses_openrouter:
+            raise RuntimeError("Transcription stays on Sarvam / Azure Whisper, not OpenRouter")
         files = {"file": (filename, audio_bytes, "application/octet-stream")}
         data = {"model": self.settings.azure_whisper_model}
         headers = {"api-key": self.settings.azure_openai_api_key}
@@ -145,7 +182,6 @@ class AzureClient:
             timeout=120.0,
         )
         if resp.status_code >= 400:
-            # Try classic deployment path
             dep = (
                 f"{self.settings.openai_base.replace('/openai/v1', '')}"
                 f"/openai/deployments/{self.settings.azure_whisper_model}"
@@ -173,3 +209,23 @@ class AzureClient:
             return str(err)
         except Exception:
             return f"HTTP {resp.status_code}: {resp.text[:400]}"
+
+
+def _parse_json(raw: str) -> dict[str, Any]:
+    text = (raw or "").strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.startswith("json"):
+            text = text[4:].strip()
+    try:
+        data = json.loads(text)
+        if isinstance(data, dict):
+            return data
+    except json.JSONDecodeError:
+        pass
+    match = _JSON_BLOCK.search(text)
+    if match:
+        data = json.loads(match.group(0))
+        if isinstance(data, dict):
+            return data
+    raise RuntimeError("Model did not return JSON")

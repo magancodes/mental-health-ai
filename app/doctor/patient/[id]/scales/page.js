@@ -4,6 +4,7 @@ import { useState } from "react";
 import Tag, { QRef } from "@/components/Tag";
 import { DegradedNotice, NotPersistedNotice } from "@/components/DoctorStates";
 import { useRecord } from "@/components/RecordContext";
+import { doctorApi } from "@/lib/api";
 
 function DomainRow({ d }) {
   const scored = d.score !== null && d.score !== undefined;
@@ -30,10 +31,23 @@ function DomainRow({ d }) {
 }
 
 export default function Scales() {
-  const { record } = useRecord();
+  const { record, sessionId } = useRecord();
   const q = record.qids;
   const held = record.ymrsHeld;
   const [notice, setNotice] = useState("");
+  const [saved, setSaved] = useState("");
+
+  async function annotate(action, extra) {
+    if (!sessionId) return;
+    try {
+      await doctorApi.annotate(sessionId, { action, ...(extra || {}) });
+      setNotice("");
+      setSaved(action === "accept" ? "Score accepted on the record." : "Annotation saved on the record.");
+    } catch (err) {
+      setSaved("");
+      setNotice(err?.message || "Could not save that annotation.");
+    }
+  }
   const scorable = q.total !== null && q.total !== undefined;
   const scoredDomains = q.domains.filter((d) => d.score !== null && d.score !== undefined);
 
@@ -84,13 +98,13 @@ export default function Scales() {
           {q.domains.length > 0 && (
             <div className="flex flex-wrap gap-2.5 mt-4 pt-3.5 border-t border-line">
               <button
-                onClick={() => setNotice("Your acceptance of this score was not written anywhere.")}
+                onClick={() => annotate("accept", { score: q.total })}
                 className="pill pill-lime pill-sm h-10"
               >
                 Accept score
               </button>
               <button
-                onClick={() => setNotice("Re-rating an item needs somewhere to store the override.")}
+                onClick={() => annotate("rerate", { comment: "clinician will re-rate" })}
                 className="pill pill-ghost pill-sm h-10"
               >
                 Re rate an item
@@ -99,6 +113,9 @@ export default function Scales() {
           )}
 
           {notice && <NotPersistedNotice className="mt-3">{notice}</NotPersistedNotice>}
+          {saved && !notice && (
+            <p className="text-[11px] text-dim mt-3">{saved}</p>
+          )}
         </div>
 
         <div className="flex flex-col gap-3.5">
@@ -160,7 +177,7 @@ export default function Scales() {
                 </div>
                 <p className="text-[10px] text-faint mb-2.5">{y.r || "held from the history"}</p>
                 <button
-                  onClick={() => setNotice("Domain ratings have nowhere to be stored yet.")}
+                  onClick={() => annotate("ymrs", { domain: y.d })}
                   className="pill pill-purple pill-sm h-8"
                 >
                   Rate it yourself
@@ -176,7 +193,7 @@ export default function Scales() {
                 Observation only, Karma will not guess this from self report
               </p>
               <button
-                onClick={() => setNotice("Domain ratings have nowhere to be stored yet.")}
+                onClick={() => annotate("ymrs", { domain: "Appearance" })}
                 className="pill pill-purple pill-sm h-8"
               >
                 Rate it yourself

@@ -9,12 +9,21 @@ from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from karma.auth import authenticate, issue_token, list_users_public, revoke_token, user_from_token
+from karma.auth import (
+    STAFF_ROLES,
+    authenticate,
+    issue_token,
+    list_users_public,
+    refresh_user,
+    revoke_token,
+    user_from_token,
+)
 from karma.azure_client import AzureClient
-from karma.clinical import build_clinical_record, patient_header
+from karma.clinical import build_clinical_record, journal_topic, patient_header
 from karma.config import get_settings
 from karma.interviewer import ask_record, handle_patient_message, start_session, stream_voice_turn
 from karma.packet import build_doctor_packet, packet_markdown_for_role
+from karma.elevenlabs import ElevenLabsClient
 from karma.sarvam import SarvamClient, language_catalog, tts_language_for
 from karma.session import SESSIONS, get_or_create
 
@@ -38,6 +47,20 @@ async def lifespan(app: FastAPI):
         tts_model=settings.sarvam_tts_model,
         speaker=settings.sarvam_tts_speaker,
     )
+    app.state.eleven = ElevenLabsClient(
+        api_key=settings.elevenlabs_api_key or "",
+        http=app.state.http,
+        voice_id=settings.elevenlabs_voice_id,
+        tts_model=settings.elevenlabs_tts_model,
+        stt_model=settings.elevenlabs_stt_model,
+    )
+    if settings.database_url:
+        try:
+            from karma.db import apply_schema
+
+            apply_schema()
+        except Exception as exc:  # noqa: BLE001
+            print(f"Supabase schema apply skipped: {exc}")
     yield
     await app.state.http.aclose()
 
@@ -54,6 +77,45 @@ def require_user(authorization: str | None = None, x_karma_token: str | None = N
     return user
 
 
+def require_staff(authorization: str | None = None, x_karma_token: str | None = None):
+    user = require_user(authorization, x_karma_token)
+    if user.role not in STAFF_ROLES:
+        raise HTTPException(403, "clinician login required")
+    return user
+
+
+def _optional_user(authorization: str | None = None, x_karma_token: str | None = None):
+    return user_from_token(x_karma_token) or user_from_token(authorization)
+
+
+def _clinician_row(clinician_id: str | None) -> dict | None:
+    if not clinician_id:
+        return None
+    try:
+        from karma.db import list_clinicians
+
+        for row in list_clinicians():
+            if row["id"] == clinician_id:
+                return row
+    except Exception:
+        return None
+    return None
+
+
+def _clinician_owns(user, session) -> None:
+    if user.role == "clinician" and session.assigned_to != user.id:
+        raise HTTPException(403, "not assigned to you")
+
+
+def _load_session(session_id: str):
+    from karma.notes import resolve_session
+
+    session = resolve_session(session_id)
+    if not session:
+        raise HTTPException(404, "session not found")
+    return session
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index() -> str:
     return (STATIC / "index.html").read_text(encoding="utf-8")
@@ -67,12 +129,28 @@ async def docs() -> str:
 @app.get("/api/health")
 async def health():
     s = app.state.settings
+    db_ok = False
+    db_err = ""
+    try:
+        from karma.db import db_available, db_error
+
+        db_ok = db_available()
+        db_err = db_error()
+        if "password" in db_err.lower() or "postgres://" in db_err:
+            db_err = "database unreachable"
+    except Exception as exc:  # noqa: BLE001
+        db_err = str(exc)[:80]
     return {
         "ok": True,
         "chat_model": s.chat_model,
+        "chat_provider": "openrouter" if s.uses_openrouter else "azure",
         "endpoint": s.openai_base,
         "sarvam": bool(s.sarvam_api_key),
-        "voice": "sarvam" if s.sarvam_api_key else "browser",
+        "elevenlabs": bool(s.elevenlabs_api_key),
+        "voice": s.voice_provider,
+        "supabase": bool(s.supabase_url and s.database_url),
+        "database": db_ok,
+        "database_error": db_err or None,
         "sessions": len(SESSIONS),
     }
 
@@ -103,13 +181,36 @@ async def auth_logout(
     return {"ok": True}
 
 
+@app.post("/api/auth/sync")
+async def auth_sync(
+    payload: dict | None = None,
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
+    """After Google / email sign-in: lock the profile to the door they used."""
+    payload = payload or {}
+    raw = x_karma_token or authorization
+    user = require_user(authorization, x_karma_token)
+    intended = (payload.get("role") or "").strip()
+    if intended in ("patient", "clinician", "nurse", "admin"):
+        try:
+            from karma.db import claim_role, upsert_profile
+
+            upsert_profile(user.id, role=intended, name=user.name, email=user.email)
+            claim_role(user.id, intended)
+            user = refresh_user(raw) or user
+        except Exception as exc:  # noqa: BLE001
+            print(f"profile persist skipped: {exc}")
+    return {"user": {"id": user.id, "name": user.name, "role": user.role, "email": user.email}}
+
+
 @app.get("/api/auth/me")
 async def auth_me(
     authorization: str | None = Header(default=None),
     x_karma_token: str | None = Header(default=None),
 ):
     user = require_user(authorization, x_karma_token)
-    return {"user": {"id": user.id, "name": user.name, "role": user.role}}
+    return {"user": {"id": user.id, "name": user.name, "role": user.role, "email": user.email}}
 
 
 @app.get("/api/voice/languages")
@@ -123,25 +224,34 @@ async def voice_stt(
     language_code: str = Form("unknown"),
     mode: str = Form("transcribe"),
 ):
-    if not app.state.settings.sarvam_api_key:
-        raise HTTPException(503, "Sarvam API key not configured")
+    settings = app.state.settings
+    if not settings.elevenlabs_api_key and not settings.sarvam_api_key:
+        raise HTTPException(503, "Voice API key not configured")
     audio = await file.read()
     if not audio:
         raise HTTPException(400, "empty audio")
     name = file.filename or "audio.wav"
     ctype = file.content_type or "audio/wav"
-    # Hinglish chats: codemix reads more naturally for Gen-Z Hindi
     use_mode = mode or "transcribe"
     if language_code == "hi-IN" and use_mode == "transcribe":
         use_mode = "codemix"
     try:
-        data = await app.state.sarvam.transcribe(
-            audio,
-            filename=name,
-            content_type=ctype,
-            language_code=language_code or "unknown",
-            mode=use_mode,
-        )
+        if settings.elevenlabs_api_key:
+            data = await app.state.eleven.transcribe(
+                audio,
+                filename=name,
+                content_type=ctype,
+                language_code=language_code or "en-IN",
+            )
+            use_mode = "elevenlabs"
+        else:
+            data = await app.state.sarvam.transcribe(
+                audio,
+                filename=name,
+                content_type=ctype,
+                language_code=language_code or "unknown",
+                mode=use_mode,
+            )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(502, str(exc)) from exc
     detected = data.get("language_code") or language_code
@@ -156,25 +266,186 @@ async def voice_stt(
 
 @app.post("/api/voice/tts")
 async def voice_tts(payload: dict):
-    if not app.state.settings.sarvam_api_key:
-        raise HTTPException(503, "Sarvam API key not configured")
+    settings = app.state.settings
+    if not settings.elevenlabs_api_key and not settings.sarvam_api_key:
+        raise HTTPException(503, "Voice API key not configured")
     text = (payload.get("text") or "").strip()
     if not text:
         raise HTTPException(400, "text required")
-    lang = payload.get("language_code") or "hi-IN"
+    lang = payload.get("language_code") or "en-IN"
     try:
+        if settings.elevenlabs_api_key:
+            audio, media = await app.state.eleven.synthesize(text)
+            return Response(content=audio, media_type=media)
         wav = await app.state.sarvam.synthesize(text, language_code=lang)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(502, str(exc)) from exc
     return Response(content=wav, media_type="audio/wav")
 
 
+@app.get("/api/clinicians")
+async def public_clinicians():
+    from karma.db import list_clinicians
+
+    return {"clinicians": list_clinicians()}
+
+
+@app.post("/api/patient/clinician")
+async def link_patient_clinician(
+    payload: dict | None = None,
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
+    user = require_user(authorization, x_karma_token)
+    if user.role != "patient":
+        raise HTTPException(403, "patients only")
+    payload = payload or {}
+    cid = (payload.get("clinician_id") or payload.get("assigned_to") or "").strip()
+    match = _clinician_row(cid)
+    if not match:
+        raise HTTPException(404, "clinician not found")
+    try:
+        from karma.db import set_patient_clinician
+
+        set_patient_clinician(user.id, cid)
+    except Exception as exc:  # noqa: BLE001
+        print(f"clinician link persist skipped: {exc}")
+    return {"ok": True, "clinician": match}
+
+
+@app.get("/api/patient/journal")
+async def patient_journal(
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
+    user = require_user(authorization, x_karma_token)
+    if user.role != "patient":
+        raise HTTPException(403, "patients only")
+    entries = []
+    seen = set()
+    linked = None
+    for s in sorted(SESSIONS.values(), key=lambda x: x.created_at, reverse=True):
+        if s.patient_user_id != user.id:
+            continue
+        if not linked and s.assigned_to:
+            linked = {"id": s.assigned_to, "name": s.assigned_name}
+        seen.add(s.id)
+        entries.append(
+            {
+                "id": s.id,
+                "created_at": s.created_at,
+                "topic": journal_topic(s),
+                "note": s.note or "",
+                "complete": s.complete,
+                "answered_count": len(s.answers),
+                "assigned_to": s.assigned_to,
+                "assigned_name": s.assigned_name,
+            }
+        )
+    try:
+        from karma.notes import for_patient
+
+        for row in for_patient(user.id):
+            sid = row.get("session_id")
+            if not sid or sid in seen:
+                continue
+            seen.add(sid)
+            if not linked and row.get("assigned_to"):
+                linked = {"id": row["assigned_to"], "name": row.get("assigned_name")}
+            note = row.get("note") or ""
+            entries.append(
+                {
+                    "id": sid,
+                    "created_at": row.get("created_at"),
+                    "topic": note.split(";")[0].strip()[:80] or "How you have been feeling",
+                    "note": note,
+                    "complete": bool(row.get("complete")),
+                    "answered_count": row.get("answered_count") or 0,
+                    "assigned_to": row.get("assigned_to"),
+                    "assigned_name": row.get("assigned_name"),
+                }
+            )
+    except Exception:
+        pass
+    entries.sort(key=lambda e: e.get("created_at") or 0, reverse=True)
+    if not linked:
+        try:
+            from karma.db import get_profile
+
+            profile = get_profile(user.id)
+            cid = (profile or {}).get("clinician_id")
+            match = _clinician_row(str(cid) if cid else None)
+            if match:
+                linked = match
+        except Exception:
+            pass
+    return {"entries": entries, "clinician": linked}
+
+
+@app.get("/api/patient/progress")
+async def patient_progress(
+    session_id: str | None = None,
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
+    user = require_user(authorization, x_karma_token)
+    if user.role != "patient":
+        raise HTTPException(403, "patients only")
+    from karma.notes import progress_payload
+    from karma.session import Session
+
+    sid = (session_id or "").strip()
+    session = SESSIONS.get(sid) if sid else None
+    if session and session.patient_user_id and session.patient_user_id != user.id:
+        raise HTTPException(403, "not your session")
+    if not session:
+        mine = [s for s in SESSIONS.values() if s.patient_user_id == user.id]
+        mine.sort(key=lambda s: s.created_at, reverse=True)
+        session = mine[0] if mine else None
+    if session:
+        return progress_payload(session)
+    empty = progress_payload(Session())
+    empty["note"] = ""
+    empty["session_id"] = None
+    return empty
+
+
 @app.post("/api/session/start")
-async def session_start(payload: dict | None = None):
+async def session_start(
+    payload: dict | None = None,
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
     payload = payload or {}
     session = get_or_create(None)
-    if payload.get("assigned_to"):
-        session.assigned_to = payload["assigned_to"]
+    user = _optional_user(authorization, x_karma_token)
+    assigned = (payload.get("assigned_to") or "").strip() or None
+    assigned_name = (payload.get("clinician_name") or payload.get("assigned_name") or "").strip() or None
+
+    if user and user.role == "patient":
+        session.patient_user_id = user.id
+        if not payload.get("name"):
+            session.patient_name = user.name
+        if not assigned:
+            try:
+                from karma.db import get_profile
+
+                profile = get_profile(user.id)
+                cid = (profile or {}).get("clinician_id")
+                if cid:
+                    assigned = str(cid)
+            except Exception:
+                pass
+        try:
+            from karma.notes import drop_empty_for_patient, for_patient, memory_for
+
+            drop_empty_for_patient(user.id)
+            session.prior_notes = for_patient(user.id, exclude=session.id)
+            session.prior_memory = memory_for(user.id) or {}
+        except Exception:
+            session.prior_notes = []
+            session.prior_memory = {}
+
     if payload.get("name"):
         session.patient_name = str(payload["name"])[:80]
     if payload.get("age") is not None:
@@ -186,6 +457,12 @@ async def session_start(payload: dict | None = None):
         session.patient_sex = str(payload["sex"])[:1].upper()
     if payload.get("appointment"):
         session.appointment = str(payload["appointment"])[:40]
+
+    if assigned:
+        session.assigned_to = assigned
+        match = _clinician_row(assigned)
+        session.assigned_name = assigned_name or (match["name"] if match else None)
+
     return await start_session(
         app.state.azure,
         session,
@@ -196,8 +473,7 @@ async def session_start(payload: dict | None = None):
 @app.post("/api/session/message")
 async def session_message(payload: dict):
     session = get_or_create(payload.get("session_id"))
-    if payload.get("language_code"):
-        session.language_code = payload["language_code"]
+    session.language_code = "en-IN"
     text = (payload.get("text") or "").strip()
     if not text:
         raise HTTPException(400, "text required")
@@ -216,8 +492,7 @@ async def session_message(payload: dict):
 @app.post("/api/session/voice_stream")
 async def session_voice_stream(payload: dict):
     session = get_or_create(payload.get("session_id"))
-    if payload.get("language_code"):
-        session.language_code = payload["language_code"]
+    session.language_code = "en-IN"
     text = (payload.get("text") or "").strip()
     if not text:
         raise HTTPException(400, "text required")
@@ -249,14 +524,21 @@ async def assign_session(
     authorization: str | None = Header(default=None),
     x_karma_token: str | None = Header(default=None),
 ):
-    user = require_user(authorization, x_karma_token)
+    user = require_staff(authorization, x_karma_token)
     if user.role not in ("admin", "clinician"):
         raise HTTPException(403, "only admin/clinician can assign")
-    if session_id not in SESSIONS:
-        raise HTTPException(404, "session not found")
+    session = _load_session(session_id)
     target = payload.get("assigned_to")
-    SESSIONS[session_id].assigned_to = target
-    return {"ok": True, "assigned_to": target}
+    session.assigned_to = target
+    match = _clinician_row(target)
+    session.assigned_name = match["name"] if match else None
+    try:
+        from karma.notes import refresh_and_save
+
+        refresh_and_save(session)
+    except Exception:
+        pass
+    return {"ok": True, "assigned_to": target, "assigned_name": session.assigned_name}
 
 
 @app.get("/api/clinician/sessions")
@@ -264,18 +546,24 @@ async def clinician_sessions(
     authorization: str | None = Header(default=None),
     x_karma_token: str | None = Header(default=None),
 ):
-    user = require_user(authorization, x_karma_token)
-    rows = []
-    for s in sorted(SESSIONS.values(), key=lambda x: x.created_at, reverse=True):
-        if user.role == "clinician" and s.assigned_to and s.assigned_to != user.id:
+    user = require_staff(authorization, x_karma_token)
+    from karma.notes import group_patient_profiles, is_useful, list_useful_intakes
+
+    seen: set[str] = set()
+    records: list[dict] = []
+    for s in SESSIONS.values():
+        if not is_useful(s):
             continue
-        # Reuse a cached formulation for the caseload row so listing the ward
-        # never fans out into one model call per patient.
+        if user.role == "clinician" and (not s.assigned_to or s.assigned_to != user.id):
+            continue
+        seen.add(s.id)
         cached = RECORD_CACHE.get(s.id)
         record = cached[1] if cached else None
         row = patient_header(s, record)
         row.update(
             {
+                "session_id": s.id,
+                "note": s.note or row.get("intakeNote") or "",
                 "turn_count": len(s.turns),
                 "answered_count": len(s.answers),
                 "language_code": s.language_code,
@@ -287,11 +575,93 @@ async def clinician_sessions(
                 "has_formulation": record is not None,
             }
         )
-        rows.append(row)
+        records.append(row)
+
+    stored = list_useful_intakes(clinician_id=user.id, staff=user.role != "clinician")
+    for rec in stored:
+        sid = rec.get("session_id")
+        if not sid or sid in seen:
+            continue
+        if user.role == "clinician" and rec.get("assigned_to") != user.id:
+            continue
+        seen.add(sid)
+        records.append(
+            {
+                "id": sid,
+                "session_id": sid,
+                "patient_user_id": rec.get("patient_user_id"),
+                "name": rec.get("patient_name") or f"Intake {sid[:6]}",
+                "note": rec.get("note") or "",
+                "latest_note": rec.get("note") or "",
+                "complete": rec.get("complete"),
+                "coverage_pct": rec.get("coverage_pct") or 0,
+                "safety_flags": rec.get("safety_flags") or [],
+                "safety": "red"
+                if set(rec.get("safety_flags") or []) & {"suicidality", "violence", "psychosis"}
+                else "clear",
+                "safetyLabel": "Flagged" if rec.get("safety_flags") else "Clear",
+                "direction": rec.get("note") or "Awaiting enough answers to form a direction.",
+                "intake": {
+                    "label": "Complete" if rec.get("complete") else "In progress",
+                    "tone": "green" if rec.get("complete") else "amber",
+                },
+                "created_at": rec.get("created_at"),
+                "assigned_to": rec.get("assigned_to"),
+                "answered_count": rec.get("answered_count") or 0,
+                "immediate_attention": bool(
+                    set(rec.get("safety_flags") or []) & {"suicidality", "violence", "psychosis"}
+                ),
+                "has_formulation": False,
+                "appointment": "unscheduled",
+                "scales": [],
+            }
+        )
+
+    patients = group_patient_profiles(records)
     return {
-        "sessions": rows,
+        "sessions": patients,
+        "patients": patients,
         "role": user.role,
         "user": {"id": user.id, "name": user.name, "role": user.role},
+    }
+
+
+@app.get("/api/clinician/patient/{patient_id}")
+async def clinician_patient(
+    patient_id: str,
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
+    user = require_staff(authorization, x_karma_token)
+    from karma.notes import for_patient, for_session, memory_for
+
+    calls = for_patient(patient_id)
+    if not calls:
+        one = for_session(patient_id)
+        if one and not one.get("dropped"):
+            calls = [one]
+    if user.role == "clinician":
+        calls = [c for c in calls if not c.get("assigned_to") or c.get("assigned_to") == user.id]
+    if not calls:
+        raise HTTPException(404, "no calls for this patient")
+    latest = _load_session(calls[0]["session_id"])
+    _clinician_owns(user, latest)
+    header = patient_header(latest)
+    header["calls"] = [
+        {
+            "session_id": c.get("session_id"),
+            "when": c.get("created_at"),
+            "note": c.get("note") or "",
+            "complete": bool(c.get("complete")),
+        }
+        for c in calls
+    ]
+    header["call_count"] = len(calls)
+    return {
+        "patient": header,
+        "memory": memory_for(patient_id),
+        "latest_session_id": latest.id,
+        "view_role": user.role,
     }
 
 
@@ -301,12 +671,9 @@ async def clinician_packet_md(
     authorization: str | None = Header(default=None),
     x_karma_token: str | None = Header(default=None),
 ):
-    user = require_user(authorization, x_karma_token)
-    if session_id not in SESSIONS:
-        raise HTTPException(404, "session not found")
-    session = SESSIONS[session_id]
-    if user.role == "clinician" and session.assigned_to and session.assigned_to != user.id:
-        raise HTTPException(403, "not assigned to you")
+    user = require_staff(authorization, x_karma_token)
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
     session.doctor_packet = build_doctor_packet(session)
     return packet_markdown_for_role(session.doctor_packet, user.role)
 
@@ -317,12 +684,9 @@ async def clinician_packet_json(
     authorization: str | None = Header(default=None),
     x_karma_token: str | None = Header(default=None),
 ):
-    user = require_user(authorization, x_karma_token)
-    if session_id not in SESSIONS:
-        raise HTTPException(404, "session not found")
-    session = SESSIONS[session_id]
-    if user.role == "clinician" and session.assigned_to and session.assigned_to != user.id:
-        raise HTTPException(403, "not assigned to you")
+    user = require_staff(authorization, x_karma_token)
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
     session.doctor_packet = build_doctor_packet(session)
     packet = dict(session.doctor_packet)
     packet["view_role"] = user.role
@@ -360,26 +724,29 @@ async def clinician_record(
     x_karma_token: str | None = Header(default=None),
 ):
     """Full provisional formulation for the clinician console."""
-    user = require_user(authorization, x_karma_token)
-    if session_id not in SESSIONS:
-        raise HTTPException(404, "session not found")
-    session = SESSIONS[session_id]
-    if user.role == "clinician" and session.assigned_to and session.assigned_to != user.id:
-        raise HTTPException(403, "not assigned to you")
-    if session_id in RECORD_CACHE and RECORD_CACHE[session_id][0] == len(session.turns):
-        record = RECORD_CACHE[session_id][1]
+    user = require_staff(authorization, x_karma_token)
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
+    if session.id in RECORD_CACHE and RECORD_CACHE[session.id][0] == len(session.turns):
+        record = RECORD_CACHE[session.id][1]
     else:
         record = await build_clinical_record(app.state.azure, session)
         # Only cache a formulation that actually built. Caching a degraded one
         # pins the failure until the patient speaks again, so a single dropped
         # call would leave the console empty for the rest of the session.
         if not record.get("degraded"):
-            RECORD_CACHE[session_id] = (len(session.turns), record)
+            RECORD_CACHE[session.id] = (len(session.turns), record)
     session.doctor_packet = build_doctor_packet(session)
+    from karma.notes import memory_for, signoff_for
+
+    header = patient_header(session)
+    header["sign_off"] = signoff_for(session.id)
+    header["memory"] = memory_for(session.patient_user_id)
     return {
         "record": record,
-        "patient": patient_header(session),
+        "patient": header,
         "view_role": user.role,
+        "sign_off": header["sign_off"],
     }
 
 
@@ -390,12 +757,9 @@ async def clinician_ask(
     authorization: str | None = Header(default=None),
     x_karma_token: str | None = Header(default=None),
 ):
-    user = require_user(authorization, x_karma_token)
-    if session_id not in SESSIONS:
-        raise HTTPException(404, "session not found")
-    session = SESSIONS[session_id]
-    if user.role == "clinician" and session.assigned_to and session.assigned_to != user.id:
-        raise HTTPException(403, "not assigned to you")
+    user = require_staff(authorization, x_karma_token)
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
     question = (payload.get("question") or "").strip()
     if not question:
         raise HTTPException(400, "question required")
@@ -404,7 +768,72 @@ async def clinician_ask(
         answer = await ask_record(app.state.azure, session.doctor_packet, question, user.role)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(502, str(exc)) from exc
-    return {"answer": answer, "session_id": session_id}
+    return {"answer": answer, "session_id": session.id}
+
+
+@app.post("/api/clinician/session/{session_id}/sign-off")
+async def clinician_signoff(
+    session_id: str,
+    payload: dict | None = None,
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
+    user = require_staff(authorization, x_karma_token)
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
+    payload = payload or {}
+    decision = (payload.get("decision") or "").strip().lower()
+    if decision not in ("confirm", "modify", "reject"):
+        raise HTTPException(400, "decision must be confirm, modify, or reject")
+    comment = (payload.get("comment") or payload.get("reason") or "").strip()
+    if decision != "confirm" and not comment:
+        raise HTTPException(400, "a reason is required when you do not confirm")
+    checklist = payload.get("checklist") or payload.get("reviewed") or []
+    if not isinstance(checklist, list):
+        checklist = []
+    from karma.notes import save_signoff
+
+    rec = save_signoff(
+        {
+            "session_id": session.id,
+            "clinician_id": user.id,
+            "clinician_name": user.name,
+            "decision": decision,
+            "comment": comment,
+            "checklist": [str(x) for x in checklist][:12],
+        }
+    )
+    return {"ok": True, "sign_off": rec}
+
+
+@app.post("/api/clinician/session/{session_id}/annotation")
+async def clinician_annotation(
+    session_id: str,
+    payload: dict | None = None,
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
+    user = require_staff(authorization, x_karma_token)
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
+    payload = payload or {}
+    action = (payload.get("action") or "note").strip()
+    from karma.notes import save_annotation
+
+    meta = save_annotation(
+        session.id,
+        {
+            action: {
+                "by": user.id,
+                "name": user.name,
+                "domain": payload.get("domain"),
+                "score": payload.get("score"),
+                "comment": payload.get("comment") or "",
+                "at": __import__("time").time(),
+            }
+        },
+    )
+    return {"ok": True, "meta": meta}
 
 
 @app.get("/api/clinician/stats")
@@ -412,7 +841,7 @@ async def clinician_stats(
     authorization: str | None = Header(default=None),
     x_karma_token: str | None = Header(default=None),
 ):
-    user = require_user(authorization, x_karma_token)
+    user = require_staff(authorization, x_karma_token)
     if user.role != "admin":
         raise HTTPException(403, "admin only")
     total = len(SESSIONS)

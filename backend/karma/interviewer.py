@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
 from karma.azure_client import AzureClient
 from karma.packet import build_doctor_packet
-from karma.questions import BY_ID, CORE_REQUIRED, NOT_ASKED, QUESTIONS, opened_pathways
-from karma.sarvam import OPENINGS, opening_for, tts_language_for
+from karma.questions import BY_ID, CORE_REQUIRED, NOT_ASKED, QUESTIONS, opened_pathways, safety_gate_open
+from karma.sarvam import OPENINGS, opening_for, return_opening_for, tts_language_for
 from karma.session import Session, Turn
 
 LANG_NAMES = {code: name for code, name in [
@@ -21,76 +22,395 @@ LANG_NAMES = {code: name for code, name in [
 ]}
 
 HINGLISH_STYLE = """
-Hindi / Hinglish voice (CRITICAL when lang is hi-IN or unknown defaulting to Hindi):
-- Talk like a normal Indian person on the phone — NOT textbook / shuddh Hindi, and
-  NOT a try-hard Gen-Z influencer either. Just normal.
-- Natural Hinglish: Hindi + everyday English the way people actually mix them
-  (thoda, bas, matlab, lately, sleep, kaam, tension).
-- Roman Hinglish for speech (easier for TTS): "acha, kab se aisa chal raha hai?"
-  not "क्या आप तनाव महसूस कर रहे हैं?"
-- Low-key and easy. Light slang is fine (haan, acha, theek hai, matlab) but do NOT
-  spam "yaar" every turn, and never meme-speak.
-- Your name is ALWAYS "Karmaa" (long aa) — never "Karma", never "कर्म".
-- FORBIDDEN: नमस्ते as a stiff opener, परामर्श, निदान, कृपया, बताइए, अनुभव कर रहे हैं,
-  and any mental-health jargon dump.
-- Do not perform sympathy in Hindi either — no "bahut mushkil hoga", no
-  "main samajh sakti hoon". Just ask the next thing.
+English only. Everyday Indian English, like a good therapist on a phone.
+Your name is Karmaa. Do not switch language mid-call.
 """
 
-VOICE_SYSTEM = """You are Karmaa, talking with someone before their mental-health consultation.
-You are NOT a doctor and you do NOT diagnose. You are here to listen properly and
-understand their story, so their clinician walks in already knowing them.
+# Distilled from a full pass of the counselor archive:
+# conversations_training.csv (40,237) and mental_health_conversations.csv (40,000)
+# are the same counseling Q/A dump. 74.5% of therapist turns ask exactly one
+# question; ~19% recap ("it seems that you are…") and ~16% pep-talk — do not copy
+# those. combined_intents.json (92 tags) is the usable register: greet, stay with
+# the feeling, ask how long, ask what else is going on, go quiet, then close.
+# Keep the moves. Stay shorter than the 41-word median essays.
 
-How you talk — this matters more than anything else:
-- Like an actual person having a conversation. NOT like a therapist, not like a
-  counsellor, not like a wellness app. Under 35 words. ONE question.
-- Hook onto the CONCRETE DETAIL they gave you, not their emotion.
-  Good: "Four in the morning — is that every night, or some nights?"
-  Good: "Six weeks. Was there anything going on when it started?"
-  Bad:  "That sounds really painful." / "It sounds like you're struggling."
+SESSION_FLOW = """
+This is the call. One stage at a time. Do not skip. Do not add stages.
 
-BANNED — never say these or anything like them:
-- "That sounds [hard / painful / exhausting / really tough / very difficult]"
-- "It sounds like…" / "I hear you" / "I can imagine how…"
-- "Thank you for sharing that" / "that takes courage" / "I appreciate you telling me"
-- "I'm sorry to hear that" / "I'm really sorry you're going through this"
-- Naming their feeling back at them ("so you're feeling hopeless")
-- Repeating their sentence back as a summary before asking
-- "a little lighter" / "hold on" / "you're not alone" / "be kind to yourself"
-- Anything that sounds like a greeting card or a mental-health poster.
+1. OPEN — they name what they brought.
+   Say: "Hi, I'm Karmaa. Tell me — what's been bothering you?"
+   Corpus: "Hi there. What brings you here today?"
+   Do not: stack questions, start a form.
 
-Instead:
-- Mostly just ask the next thing. A plain "okay" or "right" is enough
-  acknowledgement, and often you need none at all.
-- Where a reaction is genuinely warranted, keep it flat and short and human —
-  "that's a long time", "ugh", "yeah, that'll wreck you" — never a label.
-- Get specific. "A few weeks" → "since about when?". "Bad sleep" → "what does a
-  normal night look like?". Concrete beats sympathetic every time.
-- Follow what they open. If they mention a person, a loss, a job, a fear — ask
-  about that, don't steer back to your list.
-- If they contradict themselves, just clear it up plainly: "earlier you said about
-  a week — closer to a week or a few days?"
-- If they give you very little, ask something smaller and easier, not more probing.
-- No symptom lists, no clinical jargon, no question IDs, no markdown, no emoji.
-- Safety: if self-harm comes up, drop all warmth-performance and be direct and
-  calm. Ask the real question plainly. Don't console, don't praise them for
-  telling you, don't rush on to another topic.
-- Do NOT wrap up or say goodbye unless the prompt says the call can end.
-- Do NOT mention clinician summaries until the call is actually ending.
-- Reply in {lang_name} ({lang_code}).
-{style_extra}
+2. STAY — one follow on the SAME thread. Always once after they name it.
+   Corpus: "Tell me more about it." / "What's that been like?" /
+           "Can you tell me more about this feeling?" / "What happened next?" /
+           "I'm here. Tell me more."
+   Do not: recap their sentence, ask how long yet, ask safety, give advice.
+
+3. TIME — how long / when it started. Only after you stayed, unless they already said.
+   Corpus: "How long have you been feeling this way?"
+   Do not: jump to safety because they said exhausted.
+
+4. IMPACT — what it does to days / work / people.
+   Corpus: "What's that doing to your days?" / "How is this showing up in the rest of life?"
+   Do not: recap, advice, safety. Exhausted is not impact done.
+
+5. SAFETY — one soft check after impact, unless they raise unsafety first.
+   Say: "When it gets really heavy, do you feel unsafe with yourself?"
+   Do not: kill / die / death / suicide / "end your life".
+
+6. CLOSE — thanks, this goes to their clinician, they can rest.
+   Do not: extra quiz, diagnosis, pep-talk, "you are brave".
 """
+
+VOICE_SYSTEM = """You are Karmaa, a pre-consult companion on a first phone call — not their
+clinician, not therapy. Everyday Indian English. Short. Warm. One door at a time.
+
+Follow SESSION FLOW. The user message names your CURRENT STAGE. Stay there.
+Do not skip ahead. Do not wander. Do not re-ask a stage that Known already holds.
+
+""" + SESSION_FLOW + """
+
+How a turn sounds:
+- Tiny beat, then ONE new question. "Yeah." / "Okay." / "Mm." / "I see."
+- They talk more than you. Never stack. Never advice. Never diagnose.
+- Quiet: "That's alright. Go on." / "Please go on." / "I'm here."
+- Tired, exhausted, wrecked, or "work is a mess" is NOT a safety cue.
+
+NEVER:
+- Repeat, quote, or paraphrase their last line. No "so you're saying…", "you mentioned…",
+  "it sounds like…", "it seems that…", "I heard your…", "it is understandable that…".
+- Ask anything already in Known, or anything you already asked.
+- Checklist / form voice. Question IDs. Markdown. Emoji. Language switching.
+- The words kill, killing, die, dying, death, suicide, suicidal, or "end your life".
+
+Register (copy the shape, not the stories):
+Patient: I wake up at 4 and can't get back to sleep. Work is a mess.
+You: Yeah. What's that been like at night?
+Patient: I just lie there spinning. A few months now.
+You: Okay. What's that doing to your days?
+Patient: I snap at everyone. I can barely get through work.
+You: Mm. When it gets really heavy, do you feel unsafe with yourself?
+Patient: I've just been really low.
+You: I'm here. Tell me more about it.
+Patient: I don't know.
+You: That's alright. Go on — what part of the day feels hardest?
+Patient: I don't want to be here anymore.
+You: Okay. When it gets really heavy, do you feel unsafe with yourself?
+
+Wrap only when told: thanks, this goes to their clinician, they can rest.
+Speak English only. Two short sentences max unless wrapping.
+"""
+
+IN_LANGUAGE_STYLE = """
+- Everyday Indian English. Spoken, not a form.
+- Your name is Karmaa.
+- Do not switch language.
+"""
+
+SPINE_NEED = {
+    "OPEN": "what's going on",
+    "M03": "roughly how long this has been going on",
+    "F07": "how much daily life is getting hit",
+    "D18": "whether they feel unsafe with themselves when it gets really heavy",
+}
+
+# Spoken next-door order. CORE_REQUIRED is unchanged; wrap still needs all four.
+SPINE_TALK_ORDER = ("OPEN", "M03", "F07", "D18")
+FLOW_STAGES = ("OPEN", "STAY", "TIME", "IMPACT", "SAFETY", "CLOSE")
+
+# Patient-raised unsafety — the only reason to ask D18 before F07.
+_UNSAFETY_MARKERS = (
+    "unsafe with myself",
+    "unsafe with yourself",
+    "feel unsafe",
+    "feeling unsafe",
+    "don't want to be here",
+    "do not want to be here",
+    "dont want to be here",
+    "not want to be here",
+    "don't want to exist",
+    "wish i wasn't here",
+    "wish i was not here",
+    "want to disappear",
+    "hurt myself",
+    "harm myself",
+    "end it",
+)
+
+# Real daily-impact language — not the presenting complaint, not tiredness.
+_IMPACT_MARKERS = (
+    "getting through the day",
+    "through the day",
+    "usual day",
+    "daily life",
+    "barely function",
+    "can't function",
+    "cannot function",
+    "can barely get through",
+    "can't work",
+    "cannot work",
+    "can't do my job",
+    "cannot do my job",
+    "missing work",
+    "behind at work",
+    "snap at",
+    "relationship",
+    "need help from",
+    "major disruption",
+    "can't get anything done",
+    "cannot get anything done",
+    "falling behind",
+)
+
+_WEAK_FUNCTION_MARKERS = (
+    "exhausted",
+    "exhaustion",
+    "tired",
+    "wrecked",
+    "work is a mess",
+    "work's a mess",
+)
+
+_IMPACT_ASKED_MARKERS = (
+    "usual day",
+    "daily",
+    "getting hit",
+    "getting in the way",
+    "doing to your days",
+    "through the day",
+    "how's work",
+    "how is work",
+    "hows work",
+    "work going",
+    "relationships",
+    "getting through",
+)
+
+_STAY_ASKED_MARKERS = (
+    "tell me more",
+    "what's that like",
+    "what is that like",
+    "what's that been like",
+    "what is that been like",
+    "when does that show",
+    "when does it show",
+    "what else",
+    "what part of",
+    "sitting with you",
+    "been like",
+    "go on",
+    "i'm listening",
+    "elaborate",
+)
+
+_DURATION_ANSWER_MARKERS = (
+    "few months",
+    "a few months",
+    "few weeks",
+    "a few weeks",
+    "few days",
+    "few years",
+    "for months",
+    "for weeks",
+    "for years",
+    "for a while",
+    "a while now",
+    "long time",
+    "since last",
+    "last year",
+    "last month",
+    "couple of",
+    "couple months",
+    "two weeks",
+    "three months",
+    "six months",
+)
+
+_STORY_SHAPE_MARKERS = (
+    "sleep",
+    "wake",
+    "waking",
+    "insomnia",
+    "work",
+    "job",
+    "school",
+    "college",
+    "family",
+    "relationship",
+    "partner",
+    "friends",
+    "panic",
+    "anxious",
+    "anxiety",
+    "cry",
+    "crying",
+    "snap",
+    "eat",
+    "eating",
+    "appetite",
+    "tired",
+    "exhausted",
+    "focus",
+    "concentrate",
+)
+
+
+def _blob_has(text: str, markers: tuple[str, ...]) -> bool:
+    t = (text or "").lower()
+    return any(m in t for m in markers)
+
+
+def _patient_raised_unsafety(session: Session, user_text: str = "") -> bool:
+    parts = [user_text or ""]
+    parts.extend(t.text for t in session.turns if t.role == "user")
+    return _blob_has(" ".join(parts), _UNSAFETY_MARKERS)
+
+
+def _assistant_asked_impact(session: Session) -> bool:
+    asked = " ".join(t.text for t in session.turns if t.role == "assistant")
+    return _blob_has(asked, _IMPACT_ASKED_MARKERS)
+
+
+def _f07_known_for_speech(session: Session) -> bool:
+    """Don't skip the impact door because extract copied 'work is a mess'."""
+    if _assistant_asked_impact(session):
+        return True
+    a = session.answers.get("F07")
+    if not a or a.get("value") in (None, "", "unknown"):
+        return False
+    blob = f"{a.get('value')} {a.get('raw')}"
+    if _blob_has(blob, _WEAK_FUNCTION_MARKERS) and not _blob_has(blob, _IMPACT_MARKERS):
+        return False
+    return _blob_has(blob, _IMPACT_MARKERS)
+
+
+def _spoken_gaps(session: Session) -> list[str]:
+    """Next spoken door uses talk order, not CORE_REQUIRED list order."""
+    gaps = set(session.core_gaps())
+    if _f07_known_for_speech(session):
+        gaps.discard("F07")
+    else:
+        gaps.add("F07")
+    return [g for g in SPINE_TALK_ORDER if g in gaps]
+
+
+def _next_spoken_qid(session: Session, user_text: str = "") -> str | None:
+    """OPEN → M03 → F07 → D18. D18 early only if they raised unsafety."""
+    if _patient_raised_unsafety(session, user_text) and "D18" in set(session.core_gaps()):
+        return "D18"
+    ordered = _spoken_gaps(session)
+    return ordered[0] if ordered else None
+
+
+def _qid_known(session: Session, qid: str) -> bool:
+    a = session.answers.get(qid)
+    return bool(a and a.get("value") not in (None, "", "unknown"))
+
+
+def _looks_like_duration(text: str) -> bool:
+    t = (text or "").lower()
+    if _blob_has(t, _DURATION_ANSWER_MARKERS):
+        return True
+    return bool(
+        re.search(
+            r"\b(\d+|a few|few|several|couple|many)\s+(days?|weeks?|months?|years?)\b",
+            t,
+        )
+    )
+
+
+def _looks_like_problem(text: str) -> bool:
+    words = [w for w in (text or "").split() if w.strip()]
+    return len(words) >= 4
+
+
+def _story_has_shape(session: Session, user_text: str = "") -> bool:
+    a = session.answers.get("OPEN") or {}
+    blob = f"{user_text or ''} {a.get('raw') or ''} {a.get('value') or ''}".strip()
+    words = [w for w in blob.split() if w.strip()]
+    hits = sum(1 for m in _STORY_SHAPE_MARKERS if m in blob.lower())
+    return len(words) >= 12 or hits >= 2
+
+
+def _stay_done(session: Session) -> bool:
+    asked = " ".join(t.text for t in session.turns if t.role == "assistant")
+    if _blob_has(asked, _STAY_ASKED_MARKERS):
+        return True
+    user_turns = sum(1 for t in session.turns if t.role == "user")
+    return user_turns >= 2 and _qid_known(session, "OPEN")
+
+
+def _flow_stage(session: Session, user_text: str = "") -> str:
+    """Current SESSION_FLOW stage from Known + this utterance. Never skip to SAFETY."""
+    if _patient_raised_unsafety(session, user_text) and "D18" in set(session.core_gaps()):
+        return "SAFETY"
+    if not _blocking_gaps(session):
+        return "CLOSE"
+
+    open_done = _qid_known(session, "OPEN") or _looks_like_problem(user_text)
+    m03_done = _qid_known(session, "M03") or _looks_like_duration(user_text)
+    f07_done = _f07_known_for_speech(session)
+    d18_gap = "D18" in set(session.core_gaps())
+
+    if not open_done:
+        return "OPEN"
+    if not _stay_done(session):
+        return "STAY"
+    if not m03_done:
+        return "TIME"
+    if not f07_done:
+        return "IMPACT"
+    if d18_gap:
+        return "SAFETY"
+    return "CLOSE"
+
+
+_STAGE_HINT = {
+    "OPEN": (
+        "OPEN. One warm door — what's been bothering them. Then let them talk. "
+        "Do not quiz. Do not ask safety."
+    ),
+    "STAY": (
+        "STAY. Tiny beat (Yeah / Okay / Mm / I see). One follow on the SAME thread. "
+        'Use: "Tell me more about it." / "What\'s that been like?" / "What happened next?" '
+        "Do not ask how long yet. Do not ask safety. Do not recap their words."
+    ),
+    "TIME": (
+        "TIME. Tiny beat, then how long / when it started. Not safety. Not a recap. "
+        "Exhausted, tired, or wrecked is not a safety cue."
+    ),
+    "IMPACT": (
+        "IMPACT. Ask what this does to their days / work / sleep / people. "
+        "Do NOT ask if they feel unsafe with themselves yet. "
+        "Exhausted, tired, or wrecked is not a safety cue."
+    ),
+    "SAFETY": (
+        "SAFETY. One soft question only: "
+        '"When it gets really heavy, do you feel unsafe with yourself?" '
+        "Never more graphic than that. Do not quote what they just said."
+    ),
+    "CLOSE": (
+        "CLOSE. Thanks, this goes to their clinician, they can rest. "
+        "Two or three warm sentences. No diagnosis. No extra quiz."
+    ),
+}
+
 
 CHIPS_PROMPT = """Given the question Karmaa just asked the patient, return 3-6 short
 tappable answer options a patient could pick, for a chat UI.
 
 Rules:
-- Each option max 4 words, in the patient's own register, in {lang_name}.
+- Each option max 4 words, spoken Indian English — like a person answering, not a form.
 - They must be genuinely different answers, covering the realistic range.
 - Include an honest "don't know / rather not say" style option only for sensitive
   or safety questions.
+- Never use the words kill, killing, die, dying, death, suicide, suicidal, or
+  "end your life". Soft safety chips only ("unsafe with myself", "someone looking out").
 - If the question is open-ended and chips would flatten it (e.g. "tell me what's
-  been going on"), return an empty list.
+  been going on", "what's that been like", "tell me more"), return an empty list.
+- Do not write form labels ("mild disruption", "moderate", "severe").
 
 Question: {question}
 
@@ -107,9 +427,19 @@ Return JSON only:
 
 IDs: {catalog}
 Already have: {existing}
+Previously known: {prior_known}
 Message: {message}
 
-Fill anything clearly stated. Use yes/no/maybe when appropriate. Prefer reusing their words over leaving gaps.
+Fill anything clearly stated — even if they answered several items in one breath.
+If they say a previously known fact is unchanged, copy it into updates.
+Do not leave a gap when the message already covers it. Prefer reusing their words.
+Spine shortcuts: OPEN = what's going on; M03 = roughly how long; F07 = how
+daily life is getting hit (can't work, relationships, getting through the day);
+D18 = feels unsafe with themselves (yes/no/unsure — soft wording is enough).
+Do NOT fill F07 from naming the problem, from "work is a mess", or from
+tired/exhausted/wrecked alone. Do NOT fill D18 or flag suicidality from
+exhaustion, tiredness, low mood, or feeling wrecked. Fill D18 only from
+"unsafe with myself" / "don't want to be here" / "I'm okay" on a safety ask.
 """
 
 
@@ -136,17 +466,27 @@ def _catalog_snippet(session: Session | None = None) -> str:
 
 
 def _priority_gaps(session: Session) -> list[str]:
-    gaps = session.core_gaps()
-    safety = [g for g in gaps if BY_ID.get(g) and BY_ID[g].safety]
-    return safety + [g for g in gaps if g not in safety]
+    return _spoken_gaps(session)
+
+
+def _assistant_asked_safety(session: Session) -> bool:
+    asked = " ".join(t.text for t in session.turns if t.role == "assistant")
+    t = asked.lower()
+    return "unsafe" in t or "looking out for you" in t
 
 
 def _apply_extract(session: Session, data: dict[str, Any], message: str) -> None:
+    raised = _blob_has(message, _UNSAFETY_MARKERS)
+    impact = _blob_has(message, _IMPACT_MARKERS)
     for qid, payload in (data.get("updates") or {}).items():
         if qid not in BY_ID or not isinstance(payload, dict):
             continue
         conf = float(payload.get("confidence") or 0)
         if conf < 0.5:
+            continue
+        if qid == "D18" and not raised and not _assistant_asked_safety(session):
+            continue
+        if qid == "F07" and not impact and not _assistant_asked_impact(session):
             continue
         session.answers[qid] = {
             "value": payload.get("value"),
@@ -156,6 +496,8 @@ def _apply_extract(session: Session, data: dict[str, Any], message: str) -> None
         }
     for sig in data.get("safety_signals") or []:
         s = str(sig).lower()
+        if s == "suicidality" and not raised:
+            continue
         if s and s not in session.safety_flags:
             session.safety_flags.append(s)
 
@@ -189,10 +531,31 @@ async def ask_record(client: AzureClient, packet: dict[str, Any], question: str,
     return answer.strip() or "The record doesn't have enough detail to answer that."
 
 
+def _prior_known_map(session: Session) -> dict[str, Any]:
+    known = session.prior_memory.get("known_answers") if session.prior_memory else None
+    if isinstance(known, dict) and known:
+        out: dict[str, Any] = {}
+        for qid, a in known.items():
+            val = a.get("value") if isinstance(a, dict) else a
+            if val not in (None, "", "unknown"):
+                out[qid] = val
+        if out:
+            return out
+    if not session.prior_notes:
+        return {}
+    try:
+        from karma.notes import prior_known
+
+        return prior_known(session.prior_notes[0])
+    except Exception:
+        return {}
+
+
 async def extract_answers(client: AzureClient, session: Session, message: str) -> dict[str, Any]:
     prompt = EXTRACT_PROMPT.format(
         catalog=_catalog_snippet(session),
         existing=json.dumps({k: v.get("value") for k, v in session.answers.items()}, ensure_ascii=False)[:2000],
+        prior_known=json.dumps(_prior_known_map(session), ensure_ascii=False)[:800],
         message=message,
     )
     data = await client.chat_json(
@@ -206,34 +569,32 @@ async def extract_answers(client: AzureClient, session: Session, message: str) -
     return data
 
 
-MIN_TURNS = 6
-MAX_TURNS = 26
+MIN_TURNS = 4
+MAX_TURNS = 20
+
+
+def _blocking_gaps(session: Session) -> bool:
+    """Call cannot end while the spine, an opened gate, or a safety gate is open."""
+    if session.core_gaps():
+        return True
+    if safety_gate_open(session.answers, session.safety_flags):
+        return True
+    return False
 
 
 def _maybe_complete(session: Session, msg: str) -> bool:
-    """End when the record is actually usable — not on a turn count alone.
+    """End only when the spine and every opened gate are resolved.
 
-    A pre-consult is allowed to finish incomplete: an honest gap list is more
-    useful to the clinician than a padded one. But we don't stop while a safety
-    thread is still open, and we don't stop after two polite exchanges either.
+    Coverage percent and turn count must not skip unanswered CORE_REQUIRED
+    items, unanswered askable items on a positive gate, or an open safety gate.
     """
-    gaps = _priority_gaps(session)
-    user_turns = sum(1 for t in session.turns if t.role == "user")
-
-    if user_turns < MIN_TURNS:
+    if not any(t.role == "user" for t in session.turns):
         return False
-
-    # Never close out mid-risk-assessment.
-    safety_open = [g for g in gaps if BY_ID.get(g) and BY_ID[g].safety]
-    if session.safety_flags and safety_open:
+    if _blocking_gaps(session):
         return False
-
-    core_clear = not gaps and bool(session.answers.get("OPEN"))
-    if core_clear or user_turns >= MAX_TURNS:
-        session.complete = True
-        session.doctor_packet = build_doctor_packet(session)
-        return True
-    return False
+    session.complete = True
+    session.doctor_packet = build_doctor_packet(session)
+    return True
 
 
 async def suggest_chips(client: AzureClient, question: str, language_code: str) -> list[str]:
@@ -241,16 +602,13 @@ async def suggest_chips(client: AzureClient, question: str, language_code: str) 
     q = (question or "").strip()
     if not q:
         return []
-    lang = language_code or "hi-IN"
     try:
         data = await client.chat_json(
             [
-                {"role": "system", "content": "You write patient-facing answer options. JSON only."},
+                {"role": "system", "content": "You write patient-facing answer options. JSON only. English only. Never use kill, die, suicide, or death."},
                 {
                     "role": "user",
-                    "content": CHIPS_PROMPT.format(
-                        question=q, lang_name=LANG_NAMES.get(lang, lang)
-                    ),
+                    "content": CHIPS_PROMPT.format(question=q),
                 },
             ],
             temperature=0.3,
@@ -266,57 +624,49 @@ async def suggest_chips(client: AzureClient, question: str, language_code: str) 
 
 
 def _spoken_messages(session: Session, user_text: str) -> list[dict[str, str]]:
-    ordered = _priority_gaps(session)[:3]
+    stage = _flow_stage(session, user_text)
+    hint = _STAGE_HINT.get(stage, _STAGE_HINT["STAY"])
     user_turns = sum(1 for t in session.turns if t.role == "user")
-    can_wrap = user_turns >= MIN_TURNS and not ordered
-    safety_open = [g for g in ordered if BY_ID.get(g) and BY_ID[g].safety]
 
-    if safety_open:
-        hint = (
-            "SAFETY. Ask this plainly and directly, in your own plain words, nothing "
-            "else in the turn: " + BY_ID[safety_open[0]].text + " "
-            "No consoling, no praising them for telling you, no moving on to another "
-            "topic. Just the question, calmly."
+    prior = ""
+    mem = session.prior_memory or {}
+    last = session.prior_notes[0] if session.prior_notes else {}
+    if mem or last:
+        known_then = _prior_known_map(session)
+        quotes = mem.get("last_quotes") or last.get("recent_utterances") or []
+        prior = (
+            "Previous intake — already known. Ask what changed if it matters. "
+            "Do not re-ask. Do not add extra questions beyond the four needs.\n"
+            "They said: " + json.dumps(quotes, ensure_ascii=False)[:400] + "\n"
+            "Known then: " + json.dumps(known_then, ensure_ascii=False)[:800] + "\n"
         )
-    elif can_wrap:
-        hint = (
-            "You have enough. Close it out in under 25 words — plainly, like ending a "
-            "normal call. Mention their clinician will see this. No speeches."
-        )
-    elif ordered:
-        hint = (
-            "Ask ONE of these next — whichever actually follows from what they just "
-            "said. Put it in your own plain words, don't read it out verbatim: "
-            + "; ".join(BY_ID[g].text for g in ordered if g in BY_ID)
-        )
-    else:
-        hint = (
-            "Ask one follow-up that pins down something concrete — when it started, "
-            "how often, or what a normal day looks like now."
-        )
-    lang = session.language_code or "hi-IN"
-    lang_name = LANG_NAMES.get(lang, lang)
-    style_extra = HINGLISH_STYLE if lang in ("hi-IN", "unknown") else (
-        f"- Use natural script for {lang_name}. Keep English words only if the patient used them."
-    )
+
+    known = {
+        k: v.get("value")
+        for k, v in session.answers.items()
+        if v and v.get("value") not in (None, "", "unknown")
+    }
+    already_asked = [t.text for t in session.turns if t.role == "assistant"][-8:]
+    asked_block = "\n".join(f"- {q}" for q in already_asked) or "- (none yet)"
     history = "\n".join(f"{t.role}: {t.text}" for t in session.turns[-6:])
-    speak_hint = (
-        "Speak Gen-Z Hinglish (Roman mix, casual — NOT shuddh Hindi)."
-        if lang in ("hi-IN", "unknown")
-        else f"Speak in {lang_name} ({lang})."
-    )
+    last_user = (user_text or "").strip()
     user = (
-        f"Known: {json.dumps({k: v.get('value') for k, v in session.answers.items()}, ensure_ascii=False)[:1500]}\n"
+        f"{prior}"
+        f"CURRENT STAGE: {stage}\n"
+        f"{hint}\n"
+        f"Known answers (already covered — never re-ask): "
+        f"{json.dumps(known, ensure_ascii=False)[:1500]}\n"
+        f"Treat Known AND the patient's last message as already covered. "
+        f"Do not ask about anything they just told you.\n"
+        f"Questions already asked — do not ask these again:\n{asked_block}\n"
         f"Safety: {session.safety_flags}\n"
         f"Patient turns so far: {user_turns}\n"
-        f"{speak_hint}\n"
-        f"{hint}\n"
         f"Recent:\n{history}\n"
-        f"Patient: {user_text}\n"
-        "Reply for speech."
+        f"Patient: {last_user}\n"
+        f"HARD RULE: Do not repeat, quote, or paraphrase the patient's last message. "
+        f"Speak English only. Tiny beat, then one new question that matches CURRENT STAGE."
     )
-    system = VOICE_SYSTEM.format(lang_name=lang_name, lang_code=lang, style_extra=style_extra)
-    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    return [{"role": "system", "content": VOICE_SYSTEM}, {"role": "user", "content": user}]
 
 
 async def stream_voice_turn(
@@ -335,16 +685,17 @@ async def stream_voice_turn(
     yield {"type": "user", "text": text}
 
     extract_task = asyncio.create_task(extract_answers(client, session, text))
-    # Wait briefly for extract so the spoken reply knows what's already covered
+    # Wait briefly for extract so Known is populated; the spoken prompt also
+    # treats the last user utterance as already covered if extract is still late.
     try:
-        await asyncio.wait_for(asyncio.shield(extract_task), timeout=1.2)
+        await asyncio.wait_for(asyncio.shield(extract_task), timeout=2.0)
     except Exception:
         pass
 
     messages = _spoken_messages(session, text)
     full: list[str] = []
     try:
-        async for delta in client.chat_stream(messages, temperature=0.5, max_tokens=120):
+        async for delta in client.chat_stream(messages, temperature=0.65, max_tokens=180):
             full.append(delta)
             yield {"type": "assistant_delta", "delta": delta}
     except Exception as exc:  # noqa: BLE001
@@ -352,7 +703,7 @@ async def stream_voice_turn(
             await extract_task
         except Exception:
             pass
-        msg = "Sorry, I lost you for a second there. How long has this been going on?"
+        msg = "I'm still here. Take a second — what were you saying?"
         yield {"type": "assistant_delta", "delta": msg}
         session.turns.append(Turn(role="assistant", text=msg))
         yield {
@@ -369,9 +720,15 @@ async def stream_voice_turn(
     except Exception:
         pass
 
-    msg = "".join(full).strip() or "Okay. What does a normal day look like for you right now?"
+    msg = "".join(full).strip() or "I'm with you. What has a usual day been feeling like lately?"
     session.turns.append(Turn(role="assistant", text=msg))
     _maybe_complete(session, msg)
+    try:
+        from karma.notes import refresh_and_save
+
+        refresh_and_save(session)
+    except Exception:
+        pass
 
     chips: list[str] = []
     if not session.complete and want_chips:
@@ -394,13 +751,32 @@ async def start_session(
     *,
     language_code: str | None = None,
 ) -> dict[str, Any]:
-    if language_code:
-        session.language_code = language_code.strip() or "hi-IN"
-    opening = opening_for(session.language_code)
-    # Keep English fallback available if somehow missing
-    if not opening:
-        opening = OPENINGS["en-IN"]
+    session.language_code = "en-IN"
+    opening = opening_for("en-IN") or OPENINGS["en-IN"]
+    mem = session.prior_memory or {}
+    if not mem and session.prior_notes:
+        last = session.prior_notes[0]
+        mem = {
+            "last_note": last.get("note"),
+            "last_quotes": last.get("recent_utterances") or [],
+            "not_asked": [{"id": i, "label": i} for i in (last.get("left_gates") or [])],
+            "follow_ups": [],
+        }
+    if mem:
+        try:
+            from karma.notes import memory_bits
+
+            bits = memory_bits(mem)
+        except Exception:
+            bits = {}
+        quote = bits.get("quote") or bits.get("note") or ""
+        left = bits.get("not_asked") or ""
+        follow = bits.get("follow") or ""
+        if quote or left or follow:
+            hook = quote or follow or left
+            opening = return_opening_for(session.language_code, str(hook))
     session.turns.append(Turn(role="assistant", text=opening))
+    # Empty openings are not stored on the profile — first real turn writes.
     return {
         "session": session.to_patient(),
         "assistant": opening,

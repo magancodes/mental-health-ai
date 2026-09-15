@@ -64,7 +64,7 @@ _FALLBACK: list[Question] = [
     Question("D02", "Have you lost interest in things you usually enjoy?", "depression", ("depression",)),
     Question(
         "D18",
-        "When things are hard, have you had thoughts that life isn't worth it, or about hurting yourself?",
+        "When it gets really heavy, do you feel unsafe with yourself?",
         "safety",
         ("safety",),
         safety=True,
@@ -113,7 +113,7 @@ ASKABLE: list[Question] = [q for q in QUESTIONS if q.id not in NOT_ASKED]
 # The spine of a pre-consult. Short on purpose — depth comes from gates.
 CORE_REQUIRED: list[str] = [
     qid
-    for qid in ("OPEN", "M00", "M01", "M03", "D01", "D02", "D04", "D18", "B01", "F07")
+    for qid in ("OPEN", "M03", "D18", "F07")
     if qid in BY_ID
 ]
 
@@ -149,6 +149,33 @@ def opened_pathways(answers: dict) -> list[str]:
         if is_positive(a.get("value")):
             out.extend(ids)
     return out
+
+
+def askable_opened(answers: dict) -> list[str]:
+    """Opened pathway items the patient can actually be asked."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for qid in opened_pathways(answers):
+        if qid in NOT_ASKED or qid in seen:
+            continue
+        seen.add(qid)
+        out.append(qid)
+    return out
+
+
+def required_now(answers: dict) -> list[str]:
+    """Short spoken spine only. Extra inventory can still be extracted if they say it."""
+    return [qid for qid in CORE_REQUIRED]
+
+
+def _empty(answers: dict, qid: str) -> bool:
+    a = answers.get(qid)
+    return not a or a.get("value") in (None, "", "unknown")
+
+
+def safety_gate_open(answers: dict, safety_flags: list | None = None) -> bool:
+    """One safety check. Do not drag a 13-item risk battery into the call."""
+    return _empty(answers, "D18")
 
 
 def scale_items(scale: str) -> list[str]:

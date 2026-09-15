@@ -6,8 +6,7 @@ import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
 import Waveform from "@/components/Waveform";
 import useVoiceCall from "@/lib/useVoiceCall";
-import { activeSession, lang } from "@/lib/api";
-import { DEFAULT_LANGUAGE } from "@/lib/languages";
+import { activeSession, assignedClinician } from "@/lib/api";
 
 const STATUS = {
   idle: "Ready when you are",
@@ -49,7 +48,6 @@ function Toggle({ mode, setMode }) {
 export default function SessionPage() {
   const router = useRouter();
   const [mode, setMode] = useState("call");
-  const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
   const [messages, setMessages] = useState([]);
   const [chips, setChips] = useState([]);
   const [draft, setDraft] = useState("");
@@ -60,11 +58,11 @@ export default function SessionPage() {
   const gated = useRef(false);
 
   useEffect(() => {
-    setLanguage(lang.get());
-  }, []);
+    if (!assignedClinician.get()?.id) router.replace("/patient/clinician");
+  }, [router]);
 
   const call = useVoiceCall({
-    language,
+    language: "en-IN",
     onOpening: (text, id) => {
       activeSession.set(id);
       setMessages([{ from: "them", text }]);
@@ -104,7 +102,7 @@ export default function SessionPage() {
     if (error) return error;
     switch (phase) {
       case "speaking":
-        return "Talk any time â€” I'll stop and listen.";
+        return "Talk any time — I'll stop and listen.";
       case "capturing":
         return "Take your time. I'll wait for you to finish.";
       case "listening":
@@ -180,7 +178,7 @@ export default function SessionPage() {
               </div>
             )}
             <p className="text-[12px] text-dim text-center leading-relaxed mb-4">
-              Karma speaks, you answer out loud. No buttons to hold â€” and you can
+              Karma speaks, you answer out loud. No buttons to hold — and you can
               cut in whenever you like.
             </p>
             <button
@@ -203,7 +201,7 @@ export default function SessionPage() {
           <div className="text-center pt-3">
             <p className="eyebrow">{STATUS[phase] || "In session"}</p>
             <h1 className="font-serif text-[27.5px] leading-[1.14] mt-4 min-h-[3.4em]">
-              {reply || "â€¦"}
+              {reply || "…"}
             </h1>
           </div>
 
@@ -213,7 +211,7 @@ export default function SessionPage() {
             <div className="rounded-card bg-panel2 px-4 py-4 mb-4">
               <p className="eyebrow mb-2">You said</p>
               <p className="text-[14px] text-dim leading-relaxed">
-                {heard || "Nothing yet â€” start whenever you want."}
+                {heard || "Nothing yet — start whenever you want."}
               </p>
             </div>
 

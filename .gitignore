@@ -1,6 +1,12 @@
 node_modules
 .next
 out
+.env
 .env*.local
+backend/.env
 .DS_Store
 *.log
+backend/data/
+__pycache__/
+*.pyc
+_tmp_*

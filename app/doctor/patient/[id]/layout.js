@@ -14,8 +14,8 @@ function Missing() {
       <div className="panelc max-w-[420px]">
         <p className="eyebrow mb-2">Session not found</p>
         <p className="text-[12px] text-dim leading-relaxed mb-4">
-          That session no longer exists. Intakes live in memory on the backend, so a restart clears
-          them.
+          That session is not on this clinician&apos;s list. Empty calls are dropped, and only
+          useful intakes stay on the patient profile.
         </p>
         <Link href="/doctor/caseload" className="pill pill-ghost pill-sm">
           Back to caseload

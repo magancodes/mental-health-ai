@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Tag from "@/components/Tag";
 import { DegradedNotice, NotPersistedNotice } from "@/components/DoctorStates";
 import { useRecord } from "@/components/RecordContext";
-import { storedUser } from "@/lib/api";
+import { doctorApi, storedUser } from "@/lib/api";
 import { formatStamp } from "@/lib/doctorFormat";
 
 const decisions = [
@@ -27,6 +27,9 @@ export default function SignOff() {
   const [reason, setReason] = useState("");
   const [reviewed, setReviewed] = useState([]);
   const [submitted, setSubmitted] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saved, setSaved] = useState(null);
   const [user, setUser] = useState(null);
   const needsReason = decision !== "confirm";
   const lead = record.differential[0];
@@ -36,6 +39,29 @@ export default function SignOff() {
   useEffect(() => {
     setUser(storedUser.get());
   }, []);
+
+  useEffect(() => {
+    if (patient?.sign_off) setSaved(patient.sign_off);
+  }, [patient?.sign_off]);
+
+  async function signAndClose() {
+    if (needsReason && !reason.trim()) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      const data = await doctorApi.signOff(sessionId, {
+        decision,
+        comment: reason,
+        checklist: reviewed,
+      });
+      setSaved(data?.sign_off || { decision, comment: reason, checklist: reviewed });
+      setSubmitted(true);
+    } catch (err) {
+      setSaveError(err?.message || "Could not save the sign-off");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   function toggle(item) {
     setReviewed((prev) => (prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]));
@@ -179,10 +205,17 @@ export default function SignOff() {
             </p>
           )}
 
-          {submitted && (
-            <NotPersistedNotice className="mt-3.5">
-              {`Recorded locally as "${decisions.find((d) => d.key === decision)?.label}" for session ${sessionId}. There is no sign-off endpoint yet, so nothing has been written to the record or the validation set.`}
-            </NotPersistedNotice>
+          {saveError ? (
+            <NotPersistedNotice className="mt-3.5">{saveError}</NotPersistedNotice>
+          ) : null}
+          {submitted && saved && !saveError && (
+            <div className="rounded-xl border border-green/40 bg-green/[0.06] px-4 py-3 mt-3.5">
+              <p className="text-[11.5px] leading-relaxed">
+                Signed as “{decisions.find((d) => d.key === saved.decision)?.label || saved.decision}”
+                for session {sessionId}. This is on the record
+                {saved.signed_at ? ` · ${formatStamp(saved.signed_at)}` : ""}.
+              </p>
+            </div>
           )}
         </div>
       </div>
@@ -209,16 +242,16 @@ export default function SignOff() {
           <p className="eyebrow mb-1.5">Audit entry</p>
           <p className="text-[11px] text-dim leading-relaxed">
             {user?.name || "Signed-in clinician"} ({viewRole || user?.role || "role unknown"}), session{" "}
-            <span className="font-mono">{sessionId}</span>. Audit entries are not stored yet, so this
-            line is what would be written.
+            <span className="font-mono">{sessionId}</span>
+            {saved ? ". Written to the sign-off record." : "."}
           </p>
         </div>
         <button
-          onClick={() => setSubmitted(true)}
-          disabled={needsReason && !reason.trim()}
+          onClick={signAndClose}
+          disabled={saving || (needsReason && !reason.trim())}
           className="pill pill-lime w-full disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          Sign and close
+          {saving ? "Saving…" : saved ? "Update sign-off" : "Sign and close"}
         </button>
       </aside>
     </div>

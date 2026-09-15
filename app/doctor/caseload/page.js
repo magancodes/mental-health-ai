@@ -4,21 +4,20 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Mark from "@/components/Mark";
 import Tag from "@/components/Tag";
+import ClinicianLogout from "@/components/ClinicianLogout";
 import DoctorGate from "@/components/DoctorGate";
 import { EmptyNote, ErrorPanel, PanelSkeleton } from "@/components/DoctorStates";
 import { doctorApi, storedUser } from "@/lib/api";
 import { ageSexLabel, initialsFrom, plural, sortCaseload } from "@/lib/doctorFormat";
 
 const VIEWS = [
-  { key: "all", label: "All intakes", dot: "bg-lime" },
-  { key: "mine", label: "Assigned to me", dot: "bg-green" },
+  { key: "all", label: "My patients", dot: "bg-lime" },
   { key: "safety", label: "Safety flagged", dot: "bg-alarm" },
   { key: "incomplete", label: "Intake incomplete", dot: "bg-faint" },
   { key: "formulated", label: "Formulation ready", dot: "bg-purples" },
 ];
 
-function matches(key, row, userId) {
-  if (key === "mine") return !!row.assigned_to && row.assigned_to === userId;
+function matches(key, row) {
   if (key === "safety") return row.safety === "red" || (row.safety_flags || []).length > 0;
   if (key === "incomplete") return !row.complete;
   if (key === "formulated") return !!row.has_formulation;
@@ -38,7 +37,10 @@ function Caseload() {
     setError("");
     try {
       const data = await doctorApi.caseload();
-      setRows(Array.isArray(data?.sessions) ? data.sessions : []);
+      const patients = Array.isArray(data?.patients) && data.patients.length
+        ? data.patients
+        : data?.sessions;
+      setRows(Array.isArray(patients) ? patients : []);
       setUser(data?.user || storedUser.get());
       setStatus("ready");
     } catch (err) {
@@ -58,16 +60,25 @@ function Caseload() {
   const sorted = useMemo(() => sortCaseload(rows), [rows]);
   const urgent = useMemo(() => sorted.filter((r) => r.immediate_attention), [sorted]);
   const shown = useMemo(
-    () => sorted.filter((r) => matches(view, r, user?.id)),
-    [sorted, view, user]
+    () => sorted.filter((r) => matches(view, r)),
+    [sorted, view]
+  );
+  const views = useMemo(
+    () =>
+      VIEWS.map((v) =>
+        v.key === "all"
+          ? { ...v, label: user?.role === "clinician" ? "My patients" : "All intakes" }
+          : v
+      ),
+    [user]
   );
   const counts = useMemo(() => {
     const out = {};
     VIEWS.forEach((v) => {
-      out[v.key] = sorted.filter((r) => matches(v.key, r, user?.id)).length;
+      out[v.key] = sorted.filter((r) => matches(v.key, r)).length;
     });
     return out;
-  }, [sorted, user]);
+  }, [sorted]);
 
   return (
     <div className="min-h-[100dvh] flex flex-col">
@@ -81,13 +92,14 @@ function Caseload() {
           <span className="w-7 h-7 rounded-full bg-greendeep text-green grid place-items-center font-mono text-[10px] font-bold">
             {initialsFrom(user?.name)}
           </span>
+          <ClinicianLogout />
         </div>
       </header>
 
       <div className="flex-1 flex min-h-0">
         <aside className="hidden lg:block w-[250px] border-r border-line p-4 shrink-0">
           <p className="eyebrow px-2 mb-2 text-[9px] tracking-[0.16em] text-faint">Views</p>
-          {VIEWS.map((v) => {
+          {views.map((v) => {
             const active = view === v.key;
             return (
               <button
@@ -117,7 +129,7 @@ function Caseload() {
               <h1 className="font-serif text-[29.5px] lg:text-[35px] leading-none">{today || "Caseload"}</h1>
               <p className="text-[12px] text-dim mt-1.5">
                 {status === "ready"
-                  ? `${plural(sorted.length, "intake", "intakes")} on the console.${
+                  ? `${plural(sorted.length, "patient", "patients")} on your list.${
                       urgent.length
                         ? ` ${urgent.length === 1 ? "One of them" : `${urgent.length} of them`} cannot wait.`
                         : ""
@@ -152,7 +164,7 @@ function Caseload() {
                 <p className="text-[11px] text-dim mt-0.5 leading-relaxed">
                   {urgent
                     .slice(0, 3)
-                    .map((r) => `${r.name} â€” ${r.safetyLabel || "flagged"}`)
+                    .map((r) => `${r.name} — ${r.safetyLabel || "flagged"}`)
                     .join(". ")}
                   {urgent.length > 3 ? ` And ${urgent.length - 3} more.` : ""}
                 </p>
@@ -174,10 +186,11 @@ function Caseload() {
           )}
 
           {status === "ready" && !sorted.length && (
-            <EmptyNote label="No intakes yet">
-              Nothing has been recorded on this console. Run a patient call and the intake will appear
-              here as soon as the first answer lands.{" "}
-              <Link href="/patient/language" className="text-lime hover:underline">
+            <EmptyNote label="No patients on your list">
+              {user?.role === "clinician"
+                ? "You only see patients who picked you as their clinician. Empty calls with nothing useful are dropped."
+                : "Nothing has been recorded on this console yet. A patient appears here as soon as the first useful answer lands."}{" "}
+              <Link href="/patient/consent" className="text-lime hover:underline">
                 Start a patient call
               </Link>
               .
@@ -216,8 +229,14 @@ function Caseload() {
                           <b className="text-[12.5px] font-semibold">{p.name}</b>
                           <br />
                           <span className="font-mono text-[9px] text-faint">
-                            {ageSexLabel(p)} / {p.appointment}
+                            {ageSexLabel(p)} / {plural(p.call_count || 1, "call", "calls")}
                           </span>
+                          {p.latest_note ? (
+                            <>
+                              <br />
+                              <span className="text-[10px] text-dim leading-snug">{p.latest_note}</span>
+                            </>
+                          ) : null}
                         </td>
                         <td className="px-2.5 py-3 w-[110px]">
                           <Tag tone={p.safety === "red" ? "red" : "grey"}>{p.safetyLabel || "Clear"}</Tag>
@@ -258,8 +277,11 @@ function Caseload() {
                         <div>
                           <p className="text-[14px] font-semibold">{p.name}</p>
                           <p className="font-mono text-[9px] text-faint mt-0.5">
-                            {ageSexLabel(p)} / {p.appointment}
+                            {ageSexLabel(p)} / {plural(p.call_count || 1, "call", "calls")}
                           </p>
+                          {p.latest_note ? (
+                            <p className="text-[11px] text-dim leading-relaxed mt-1">{p.latest_note}</p>
+                          ) : null}
                         </div>
                         <Tag tone={p.safety === "red" ? "red" : "grey"}>{p.safetyLabel || "Clear"}</Tag>
                       </div>

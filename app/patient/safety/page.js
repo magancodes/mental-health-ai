@@ -32,7 +32,6 @@ export default function SafetyPage() {
           <a href="tel:14416" className="block mb-2.5">
             <button className="pill w-full bg-white text-ink hover:bg-white/90">Call 14416 now</button>
           </a>
-          <button className="pill pill-dark w-full mb-2.5">Call the clinic</button>
           <Link href="/patient/session" className="block">
             <button className="pill pill-ghost w-full">I am safe, I want to keep going</button>
           </Link>

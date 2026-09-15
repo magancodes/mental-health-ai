@@ -36,12 +36,25 @@ function Column({ label, colour, column, fallback }) {
   );
 }
 
+function noteTitle(n) {
+  if (typeof n === "string") return n;
+  if (n?.title) return n.title;
+  const t = n?.when || n?.created_at;
+  if (!t) return "Session note";
+  return new Date(t * 1000).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 export default function Summary() {
-  const { record, sessionId } = useRecord();
+  const { record, sessionId, patient } = useRecord();
   const d = record.differential;
   const lead = d[0];
   const safety = record.safety;
   const showSafety = safety && safety.level !== "clear";
+  const notes = (patient?.notes?.length ? patient.notes : patient?.history) || [];
 
   return (
     <div className="max-w-[1100px]">
@@ -91,6 +104,31 @@ export default function Summary() {
           <p className="text-[12px] leading-relaxed">{record.direction}</p>
         </div>
       )}
+
+      <div className="panelc mb-2.5">
+        <p className="eyebrow mb-2.5">Calls and dated notes</p>
+        {notes.length ? (
+          <div className="flex flex-col gap-3">
+            {notes.map((n, i) => {
+              const text = typeof n === "string" ? n : n?.note || "";
+              return (
+                <div key={(typeof n === "object" && n?.session_id) || `note-${i}`}>
+                  <p className="font-mono text-[9px] tracking-[0.1em] uppercase text-faint mb-1">
+                    {noteTitle(n)}
+                  </p>
+                  <p className="text-[12px] text-dim leading-relaxed">
+                    {text || patient?.intakeNote || "Intake opened; nothing useful captured yet."}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="text-[11px] text-faint leading-relaxed">
+            {patient?.intakeNote || "No dated notes yet. They appear as the patient talks."}
+          </p>
+        )}
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
         <p className="eyebrow">Ranked differential, provisional</p>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import ClinicianLogout from "./ClinicianLogout";
 import Mark from "./Mark";
 import Tag from "./Tag";
 import { storedUser } from "@/lib/api";
@@ -60,6 +61,7 @@ export default function ConsoleShell({
           <span className="w-7 h-7 rounded-full bg-greendeep text-green grid place-items-center font-mono text-[10px] font-bold">
             {initialsFrom(user?.name)}
           </span>
+          <ClinicianLogout />
         </div>
       </header>
 

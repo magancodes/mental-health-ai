@@ -14,6 +14,7 @@ validated and defaulted so a bad response can never break the console.
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from karma.azure_client import AzureClient
@@ -311,8 +312,25 @@ LANG_LABEL = {
     "hi-IN": "Hindi", "bn-IN": "Bengali", "ta-IN": "Tamil", "te-IN": "Telugu",
     "mr-IN": "Marathi", "gu-IN": "Gujarati", "kn-IN": "Kannada", "ml-IN": "Malayalam",
     "pa-IN": "Punjabi", "od-IN": "Odia", "en-IN": "English", "as-IN": "Assamese",
-    "ur-IN": "Urdu", "ne-IN": "Nepali", "unknown": "Auto-detected",
+    "ur-IN": "Urdu", "ne-IN": "Nepali", "kok-IN": "Konkani", "ks-IN": "Kashmiri",
+    "sd-IN": "Sindhi", "sa-IN": "Sanskrit", "sat-IN": "Santali", "mni-IN": "Manipuri",
+    "brx-IN": "Bodo", "mai-IN": "Maithili", "doi-IN": "Dogri", "unknown": "Auto-detected",
 }
+
+
+def journal_topic(session: Session) -> str:
+    """Short label for the patient journal — sections that actually got an answer."""
+    labels: list[str] = []
+    for qid, a in session.answers.items():
+        if (a or {}).get("value") in (None, "", "unknown"):
+            continue
+        q = CORE_BY_ID.get(qid)
+        section = (q.section if q else "").replace("_", " ").strip()
+        if section and section not in labels:
+            labels.append(section)
+        if len(labels) >= 3:
+            break
+    return ", ".join(labels) if labels else "How you have been feeling"
 
 
 def patient_header(session: Session, record: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -330,10 +348,44 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
 
     sources = {t.source for t in session.turns if t.role == "user"}
     how = " and ".join(sorted(s for s in sources if s in ("voice", "text"))) or "chat"
-    note = (
+    note = session.note or (
         f"Intake {'finished' if session.complete else 'in progress'} — "
         f"{len(session.answers)} answers across {turns} exchanges, {how}."
     )
+
+    history: list[dict[str, Any]] = []
+    notes: list[dict[str, Any]] = []
+    try:
+        from karma.notes import for_patient, is_useful
+
+        stored = for_patient(session.patient_user_id)
+        for row in stored:
+            if not is_useful(rec=row):
+                continue
+            item = {
+                "session_id": row.get("session_id"),
+                "when": row.get("created_at"),
+                "title": time.strftime("%d %b %Y", time.localtime(row.get("created_at") or 0)),
+                "note": row.get("note") or "",
+                "complete": row.get("complete"),
+            }
+            notes.append(item)
+            if row.get("session_id") != session.id:
+                history.append(item)
+    except Exception:
+        pass
+
+    if not any(n.get("session_id") == session.id for n in notes):
+        notes.insert(
+            0,
+            {
+                "session_id": session.id,
+                "when": session.created_at,
+                "title": time.strftime("%d %b %Y", time.localtime(session.created_at or time.time())),
+                "note": note,
+                "complete": session.complete,
+            },
+        )
 
     safety_label = "Clear"
     if urgent:
@@ -368,8 +420,14 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
         "intakeNote": note,
         "coverage_pct": coverage,
         "complete": session.complete,
-        "history": [],
+        "history": history,
+        "notes": notes,
+        "calls": notes,
+        "call_count": len(notes),
         "created_at": session.created_at,
+        "assigned_to": session.assigned_to,
+        "assigned_name": session.assigned_name,
+        "patient_user_id": session.patient_user_id,
     }
 
 

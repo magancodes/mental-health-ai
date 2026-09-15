@@ -5,7 +5,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from karma.questions import BY_ID, CORE_REQUIRED, QUESTIONS, opened_pathways
+from karma.questions import QUESTIONS, required_now, safety_gate_open
 
 
 @dataclass
@@ -26,14 +26,19 @@ class Session:
     pathway: list[str] = field(default_factory=list)
     complete: bool = False
     doctor_packet: dict[str, Any] | None = None
-    language_code: str = "hi-IN"
+    language_code: str = "en-IN"
     assigned_to: str | None = None  # clinician user id
+    assigned_name: str | None = None
+    patient_user_id: str | None = None
     # Demographics the patient app collects before the call. All optional — the
     # console falls back to the session id so an anonymous intake still renders.
     patient_name: str | None = None
     patient_age: int | None = None
     patient_sex: str | None = None
     appointment: str | None = None
+    note: str = ""
+    prior_notes: list[dict[str, Any]] = field(default_factory=list)
+    prior_memory: dict[str, Any] = field(default_factory=dict)
 
 
     def unanswered(self, ids: list[str] | None = None) -> list[str]:
@@ -45,29 +50,25 @@ class Session:
                 out.append(qid)
         return out
 
+    def required_ids(self) -> list[str]:
+        return required_now(self.answers)
+
     def core_gaps(self) -> list[str]:
-        """The spine, plus whatever pathways the patient's own answers opened.
+        """Unanswered spine items, plus unanswered askable items from opened gates.
 
-        Safety pathway items are capped to the ones that actually change
-        management — a pre-consult should not run a full 13-item risk battery
-        down the phone, it should surface the risk and hand over.
+        A negative gate is resolved and its pathway stays closed. A positive
+        gate stays open until every askable item on that pathway is filled.
+        Non-gate inventory is never pulled in just to pad the call.
         """
-        gaps = self.unanswered(CORE_REQUIRED)
+        return self.unanswered(self.required_ids())
 
-        opened = opened_pathways(self.answers)
-        if opened:
-            priority = [q for q in opened if BY_ID.get(q) and BY_ID[q].safety][:4]
-            rest = [q for q in opened if q not in priority][:6]
-            for qid in priority + rest:
-                a = self.answers.get(qid)
-                if (not a or a.get("value") in (None, "", "unknown")) and qid not in gaps:
-                    gaps.append(qid)
-        return gaps
+    def safety_open(self) -> bool:
+        return safety_gate_open(self.answers, self.safety_flags)
 
     def coverage_pct(self) -> float:
-        need = [g for g in self.core_gaps() if g in CORE_REQUIRED]
-        filled = len(CORE_REQUIRED) - len(need)
-        return round(100.0 * filled / max(len(CORE_REQUIRED), 1), 1)
+        need = self.required_ids()
+        filled = len(need) - len(self.unanswered(need))
+        return round(100.0 * filled / max(len(need), 1), 1)
 
     def to_patient(self) -> dict[str, Any]:
         """Public payload for the call UI — no clinician packet / raw bank."""
@@ -81,6 +82,9 @@ class Session:
             "turn_count": len(self.turns),
             "answered_count": len(self.answers),
             "language_code": self.language_code,
+            "assigned_to": self.assigned_to,
+            "assigned_name": self.assigned_name,
+            "note": self.note,
         }
 
     def to_public(self) -> dict[str, Any]:

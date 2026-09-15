@@ -17,7 +17,7 @@ export function PanelSkeleton({ lines = 3, className = "" }) {
 }
 
 /**
- * An honest empty panel. Never render a blank box â€” say what is missing and why
+ * An honest empty panel. Never render a blank box — say what is missing and why
  * the record does not have it.
  */
 export function EmptyNote({ label = "Nothing here yet", children, className = "" }) {
@@ -71,7 +71,7 @@ export function NotPersistedNotice({ children, className = "" }) {
   return (
     <div className={`rounded-xl border border-caution/35 bg-caution/[0.06] px-4 py-3 ${className}`}>
       <p className="text-[11.5px] text-caution leading-relaxed">
-        Not yet persisted â€” Supabase next. {children}
+        Not yet persisted — Supabase next. {children}
       </p>
     </div>
   );
