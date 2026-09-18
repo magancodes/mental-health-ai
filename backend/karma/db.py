@@ -273,6 +273,7 @@ def upsert_intake(rec: dict[str, Any]) -> None:
               covered_gates = excluded.covered_gates,
               left_gates = excluded.left_gates,
               clinician_meta = coalesce(public.intakes.clinician_meta, '{}'::jsonb)
+                               || coalesce(excluded.clinician_meta, '{}'::jsonb)
             """,
             (
                 rec.get("session_id"),

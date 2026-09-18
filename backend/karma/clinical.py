@@ -444,7 +444,7 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
         f"Structured answers extracted:\n{_answer_lines(session)}\n\n"
         f"Safety flags raised: {session.safety_flags or 'none'}\n"
         f"Interview complete: {session.complete}\n"
-        f"Core items still unanswered: {session.core_gaps() or 'none'}\n\n"
+        f"Required core/pathway items still unanswered: {session.core_gaps() or 'none'}\n\n"
         "Produce the clinical record JSON now."
     )
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from karma.questions import BY_ID, CORE_REQUIRED
+from karma.questions import BY_ID, CORE_REQUIRED, opened_pathway_gates
 from karma.session import Session
 
 
@@ -123,6 +123,8 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         },
         "questionnaire_completion": {
             "core_required_ids": CORE_REQUIRED,
+            "required_now_ids": session.required_ids(),
+            "active_pathways": opened_pathway_gates(session.answers),
             "answered_count": len(session.answers),
             "unresolved_gaps": [
                 {"id": g, "question": BY_ID[g].text if g in BY_ID else g} for g in gaps
@@ -132,6 +134,7 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
                 "rather than forcing a definitive provisional diagnosis."
             ),
         },
+        "routing_audit": session.routing_log,
         "full_answer_table": answered,
         "transcript": [
             {"role": t.role, "text": t.text, "source": t.source, "ts": t.ts} for t in session.turns
@@ -182,6 +185,16 @@ def packet_markdown(packet: dict[str, Any]) -> str:
     for h in ps["differential_hints"]:
         lines.append(f"- Hint: {h}")
     gaps = packet["questionnaire_completion"]["unresolved_gaps"]
+    active = packet["questionnaire_completion"].get("active_pathways") or []
+    lines += ["", "## Adaptive routing", ""]
+    lines.append(f"- Active pathways: {', '.join(active) or 'none'}")
+    lines.append(f"- Routing decisions logged: {len(packet.get('routing_audit') or [])}")
+    if packet.get("routing_audit"):
+        last = packet["routing_audit"][-1]
+        lines.append(
+            f"- Latest: {last.get('question_id') or 'no question'} "
+            f"({last.get('reason_code') or 'unknown reason'})"
+        )
     lines += ["", "## Unresolved questionnaire items", ""]
     if not gaps:
         lines.append("_Core gaps cleared for this MVP pass._")

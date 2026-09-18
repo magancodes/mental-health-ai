@@ -5,7 +5,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from karma.questions import QUESTIONS, required_now, safety_gate_open
+from karma.questions import QUESTIONS, required_now, safety_gate_open, safety_required_now
 
 
 @dataclass
@@ -39,6 +39,11 @@ class Session:
     note: str = ""
     prior_notes: list[dict[str, Any]] = field(default_factory=list)
     prior_memory: dict[str, Any] = field(default_factory=dict)
+    # Deterministic question-selection audit trail. This is persisted inside
+    # the intake's existing clinician_meta JSON, so no schema migration is
+    # required and patient-facing payloads remain unchanged.
+    routing_log: list[dict[str, Any]] = field(default_factory=list)
+    last_question_id: str | None = None
 
 
     def unanswered(self, ids: list[str] | None = None) -> list[str]:
@@ -51,15 +56,16 @@ class Session:
         return out
 
     def required_ids(self) -> list[str]:
-        return required_now(self.answers)
+        out = required_now(self.answers)
+        out.extend(
+            qid
+            for qid in safety_required_now(self.answers, self.safety_flags)
+            if qid not in out
+        )
+        return out
 
     def core_gaps(self) -> list[str]:
-        """Unanswered spine items, plus unanswered askable items from opened gates.
-
-        A negative gate is resolved and its pathway stays closed. A positive
-        gate stays open until every askable item on that pathway is filled.
-        Non-gate inventory is never pulled in just to pad the call.
-        """
+        """Unanswered core and sufficient-resolution active-pathway items."""
         return self.unanswered(self.required_ids())
 
     def safety_open(self) -> bool:
@@ -96,6 +102,8 @@ class Session:
             "answers": self.answers,
             "safety_flags": self.safety_flags,
             "pathway": self.pathway,
+            "routing_log": self.routing_log,
+            "last_question_id": self.last_question_id,
             "complete": self.complete,
             "coverage_pct": self.coverage_pct(),
             "gaps": self.core_gaps(),

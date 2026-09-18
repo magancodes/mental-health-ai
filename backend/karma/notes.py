@@ -222,6 +222,10 @@ def build_memory(session: Session) -> dict[str, Any]:
 
 def _file_write_record(rec: dict[str, Any], *, dropped: bool = False) -> None:
     data = _load()
+    previous = data["by_session"].get(rec["session_id"]) or {}
+    previous_meta = dict(previous.get("clinician_meta") or {})
+    previous_meta.update(rec.get("clinician_meta") or {})
+    rec["clinician_meta"] = previous_meta
     rec = {**rec, "dropped": dropped}
     data["by_session"][rec["session_id"]] = rec
     key = rec.get("patient_user_id")
@@ -260,6 +264,11 @@ def _record(session: Session) -> dict[str, Any]:
         "recent_utterances": _recent_utterances(session),
         "coverage_pct": session.coverage_pct(),
         "answered_count": len(session.answers),
+        "clinician_meta": {
+            "routing_log": session.routing_log[-100:],
+            "last_question_id": session.last_question_id,
+            "active_pathways": list(session.pathway),
+        },
     }
 
 
@@ -515,6 +524,10 @@ def session_from_record(row: dict[str, Any]) -> Session:
     s.assigned_name = row.get("assigned_name")
     s.patient_user_id = row.get("patient_user_id")
     s.patient_name = row.get("patient_name")
+    meta = row.get("clinician_meta") or {}
+    s.routing_log = list(meta.get("routing_log") or [])
+    s.last_question_id = meta.get("last_question_id")
+    s.pathway = list(meta.get("active_pathways") or [])
     for quote in row.get("recent_utterances") or []:
         if quote:
             s.turns.append(Turn(role="user", text=str(quote)))

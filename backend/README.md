@@ -29,8 +29,9 @@ There is also a reference UI at `/` and `/docs` served straight from
 | Module | Does |
 | --- | --- |
 | `inventory.py` | The clinical bank. 152 items with verbatim IDs from the Mood Question Inventory, 23 gate pathways, 33 differentials, QIDS/YMRS domain maps. |
-| `questions.py` | Router over the bank. Holds the short `CORE_REQUIRED` spine; depth comes from gates opening pathways, so a patient with no activation history skips the 22-item bipolar branch. |
-| `interviewer.py` | One conversational turn: reply stream, answer extraction, chip suggestions, gate handling, wrap-up decision. |
+| `questions.py` | Approved catalogue plus value-aware gate rules and the sufficient-resolution subset for each pathway. |
+| `routing.py` | Deterministic next-question router. Returns an auditable approved `question_id` and reason code with safety-first priority. |
+| `interviewer.py` | One conversational turn: extraction, adaptive routing, approved question rendering, reply stream, chips and wrap-up. |
 | `clinical.py` | The formulation — ranked differential with evidence for/against/missing, criterion evidence table, QIDS scaffolding, episode timeline. Model output is validated and defaulted so a bad response degrades instead of breaking the console. |
 | `packet.py` | Role-trimmed markdown/JSON handover packet. |
 | `session.py` | In-memory session store. **Moves to Supabase** — a restart currently loses the ward. |
@@ -40,17 +41,28 @@ There is also a reference UI at `/` and `/docs` served straight from
 
 ## Design notes worth knowing
 
-**Extraction is parallel to the reply.** A turn kicks off answer extraction and
-the spoken reply at once, waiting ~1.2 s for extraction so the reply knows what
-is already covered. If extraction is slow the reply still goes out on time.
+**Extraction precedes routing.** A finalized patient response is extracted and
+applied before the next question is selected. One response can fill several
+inventory items, and the router skips all items whose information is already
+clear.
+
+**Clinical content is deterministic.** The router chooses an existing approved
+inventory ID. The inventory's patient-facing wording is rendered directly, so
+the LLM cannot invent or substitute a clinical question. The initial STAY move
+and final CLOSE wording remain conversational.
 
 **Two VAD thresholds.** Speech onset trips at `0.018` RMS; interrupting Karma
 mid-sentence needs `0.030`. The gap is what stops the agent hearing its own
 voice through the speaker and cutting itself off.
 
-**Gates hold the interview open.** A positive `D18` raises a safety flag and
-opens `SR01–SR13`. While a safety item is unanswered the interview will not
-wrap up, regardless of turn count.
+**Gates hold the interview open selectively.** A positive gate adds a curated
+set of important discriminators rather than every pathway item. Safety expands
+dynamically (for example, method/access questions only when active thoughts
+make them relevant) and always overrides routine routing.
+
+**Routing is auditable.** Each decision records the selected ID, reason code,
+priority, pathway, candidates and unresolved set. The log is saved in the
+existing intake metadata and included in the clinician packet.
 
 **Confidence is a first-class field.** Extractions below `0.5` are discarded;
 below `0.7` they are shown to the clinician as low-confidence rather than
@@ -58,6 +70,12 @@ silently trusted.
 
 **Formulations are cached against turn count.** Listing the ward reuses cached
 records so the caseload never fans out into one model call per patient.
+
+## Tests
+
+```bash
+PYTHONPATH=backend python -m unittest discover -s backend/tests -v
+```
 
 ## Demo logins
 
