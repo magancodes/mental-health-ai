@@ -768,31 +768,27 @@ async def stream_voice_turn(
             full.append(delta)
             yield {"type": "assistant_delta", "delta": delta}
     except Exception as exc:  # noqa: BLE001
+        print(f"chat_stream failed: {exc}")
+
+    msg = "".join(full).strip()
+    if not msg:
         try:
-            await extract_task
-        except Exception:
-            pass
-        msg = "I'm still here. Take a second — what were you saying?"
+            msg = (await client.chat(messages, temperature=0.65, max_tokens=180)).strip()
+            if msg:
+                yield {"type": "assistant_delta", "delta": msg}
+        except Exception as exc:  # noqa: BLE001
+            print(f"chat fallback failed: {exc}")
+            msg = ""
+    if not msg:
+        nxt = session.current_qid
+        msg = spoken_text(nxt) if nxt else "I'm still here. Take a second — what were you saying?"
         yield {"type": "assistant_delta", "delta": msg}
-        session.turns.append(Turn(role="assistant", text=msg))
-        yield {
-            "type": "final",
-            "assistant": msg,
-            "session": session.to_patient(),
-            "done": False,
-            "error": str(exc),
-        }
-        return
 
     try:
         await extract_task
     except Exception:
         pass
 
-    msg = "".join(full).strip()
-    if not msg:
-        nxt = session.current_qid
-        msg = spoken_text(nxt) if nxt else "Thanks. This goes to your clinician — you can rest."
     session.turns.append(Turn(role="assistant", text=msg))
     _maybe_complete(session, msg)
     try:
