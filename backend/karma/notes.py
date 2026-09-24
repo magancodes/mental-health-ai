@@ -242,6 +242,9 @@ def _file_write_memory(patient_id: str, mem: dict[str, Any]) -> None:
 
 def _record(session: Session) -> dict[str, Any]:
     covered, left = _gate_lists(session)
+    from karma.clinical import simple_impression
+
+    dx, findings = simple_impression(session)
     return {
         "session_id": session.id,
         "created_at": session.created_at,
@@ -258,8 +261,16 @@ def _record(session: Session) -> dict[str, Any]:
         "covered_gates": covered,
         "left_gates": left,
         "recent_utterances": _recent_utterances(session),
+        "transcript": [
+            {"role": t.role, "text": t.text}
+            for t in session.turns[-80:]
+            if (t.text or "").strip()
+        ],
+        "current_qid": session.current_qid,
         "coverage_pct": session.coverage_pct(),
         "answered_count": len(session.answers),
+        "impression": dx,
+        "findings": findings,
     }
 
 
@@ -515,10 +526,44 @@ def session_from_record(row: dict[str, Any]) -> Session:
     s.assigned_name = row.get("assigned_name")
     s.patient_user_id = row.get("patient_user_id")
     s.patient_name = row.get("patient_name")
-    for quote in row.get("recent_utterances") or []:
-        if quote:
-            s.turns.append(Turn(role="user", text=str(quote)))
+    s.current_qid = row.get("current_qid")
+    transcript = row.get("transcript") or []
+    if transcript:
+        for turn in transcript:
+            if not isinstance(turn, dict):
+                continue
+            role = turn.get("role") or "user"
+            text = str(turn.get("text") or "").strip()
+            if text:
+                s.turns.append(Turn(role=role, text=text))
+    else:
+        for quote in row.get("recent_utterances") or []:
+            if quote:
+                s.turns.append(Turn(role="user", text=str(quote)))
     return s
+
+
+def latest_open_for_patient(patient_id: str | None):
+    """This patient's newest unfinished intake, live memory first then stored."""
+    from karma.session import SESSIONS
+
+    if not patient_id:
+        return None
+    live = [
+        s
+        for s in SESSIONS.values()
+        if s.patient_user_id == patient_id and not s.complete and s.turns
+    ]
+    live.sort(key=lambda s: s.created_at, reverse=True)
+    if live:
+        return live[0]
+    for row in for_patient(patient_id):
+        if row.get("complete") or row.get("dropped"):
+            continue
+        stored = resolve_session(row.get("session_id"))
+        if stored and stored.turns and not stored.complete and stored.patient_user_id == patient_id:
+            return stored
+    return None
 
 
 def resolve_session(session_id: str | None):

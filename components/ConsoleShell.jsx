@@ -9,7 +9,8 @@ import Tag from "./Tag";
 import { storedUser } from "@/lib/api";
 import { initialsFrom } from "@/lib/doctorFormat";
 
-const tabs = [
+// Restore these tabs and set SIMPLE_TABS unused when bringing the full console back.
+const FULL_TABS = [
   { href: "", label: "Summary" },
   { href: "/timeline", label: "Timeline" },
   { href: "/evidence", label: "Evidence" },
@@ -17,6 +18,9 @@ const tabs = [
   { href: "/transcript", label: "Transcript" },
   { href: "/sign-off", label: "Sign off" },
 ];
+
+const tabs = [{ href: "", label: "Record" }];
+void FULL_TABS;
 
 export default function ConsoleShell({
   patient,
@@ -84,23 +88,25 @@ export default function ConsoleShell({
         )}
 
         <main className="flex-1 min-w-0 flex flex-col">
-          <nav className="flex gap-0.5 px-3 lg:px-6 border-b border-line overflow-x-auto shrink-0">
-            {tabs.map((t) => {
-              const href = base + t.href;
-              const active = pathname === href;
-              return (
-                <Link
-                  key={t.label}
-                  href={href}
-                  className={`px-3 lg:px-4 py-2.5 text-[12px] whitespace-nowrap border-b-2 ${
-                    active ? "text-fg border-lime font-medium" : "text-dim border-transparent hover:text-fg"
-                  }`}
-                >
-                  {t.label}
-                </Link>
-              );
-            })}
-          </nav>
+          {tabs.length > 1 && (
+            <nav className="flex gap-0.5 px-3 lg:px-6 border-b border-line overflow-x-auto shrink-0">
+              {tabs.map((t) => {
+                const href = base + t.href;
+                const active = pathname === href;
+                return (
+                  <Link
+                    key={t.label}
+                    href={href}
+                    className={`px-3 lg:px-4 py-2.5 text-[12px] whitespace-nowrap border-b-2 ${
+                      active ? "text-fg border-lime font-medium" : "text-dim border-transparent hover:text-fg"
+                    }`}
+                  >
+                    {t.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
           <div className="flex-1 lg:overflow-y-auto p-4 lg:p-6 pb-24 xl:pb-6">{children}</div>
         </main>
 

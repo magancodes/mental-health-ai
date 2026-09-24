@@ -110,12 +110,51 @@ NOT_ASKED: set[str] = {q.id for q in QUESTIONS if not _askable(q.text)} | {"P04"
 
 ASKABLE: list[Question] = [q for q in QUESTIONS if q.id not in NOT_ASKED]
 
-# The spine of a pre-consult. Short on purpose — depth comes from gates.
+# Mandatory mood gates. Depth comes from PATHWAYS once a gate is positive.
 CORE_REQUIRED: list[str] = [
     qid
-    for qid in ("OPEN", "M03", "D18", "F07")
+    for qid in ("OPEN", "M03", "D01", "B01", "F07", "D18")
     if qid in BY_ID
 ]
+
+# Deterministic ask order. Opened-gate items not listed here still get asked
+# after this list, in inventory order.
+ASK_PRIORITY: list[str] = [
+    "OPEN", "M01", "M02", "M03",
+    "D01", "D02", "D03", "D04", "D05", "D06", "D07", "D08", "D09",
+    "D10", "D11", "D12", "D13", "D14", "D15", "D16", "D17", "D19", "D20",
+    "MEL01", "MEL02", "AT01",
+    "B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09",
+    "B10", "B11", "B12", "B13", "B14", "B15", "B16", "B17", "B18",
+    "B19", "B20", "B21", "B22",
+    "MX01", "F07",
+    "D18",
+    "SR01", "SR02", "SR03", "SR04", "SR05", "SR06", "SR07", "SR08",
+    "SR09", "SR10", "SR11", "SR12", "SR13",
+    "VR01", "VR02", "VR03", "VR04", "VR05", "VR06", "VR07", "VR08", "VR09", "VR10",
+    "P01", "P02", "P03",
+    "SUB01", "SUB02", "SUB03", "SUB04",
+    "MED01", "MED02", "MED03", "MED04",
+    "FH01", "FH02", "FH03", "FH04", "FH05", "FH06", "FH07", "FH08", "FH09",
+]
+
+# Patient-facing wording for safety items — never graphic. Doctor still sees bank text.
+SOFT_ASK: dict[str, str] = {
+    "D18": "When it gets really heavy, do you feel unsafe with yourself?",
+    "SR01": "On the bad days, do you feel unsafe with yourself?",
+    "SR02": "Have those heavy thoughts been more than a passing feeling?",
+    "SR03": "Have you thought through how you would act on that?",
+    "SR04": "Do you feel pulled to act on it, or is it more a thought?",
+    "SR05": "Would you have a way to hurt yourself if it got that bad?",
+    "SR06": "Have you taken any steps toward it?",
+    "SR07": "Has anything like this happened recently?",
+    "SR08": "Has anything like this happened before in your life?",
+    "SR09": "When it hits, does it come on suddenly?",
+    "SR10": "Have you been hearing things telling you to harm yourself?",
+    "SR11": "Does drinking or using make this worse?",
+    "SR12": "Is there someone looking out for you on the bad days?",
+    "SR13": "Can you keep yourself safe until you see your clinician?",
+}
 
 # Gate id -> items that gate opens. Real branching logic from the inventory.
 GATES: dict[str, list[str]] = {
@@ -134,14 +173,26 @@ def is_positive(value: object) -> bool:
     if value is None or value is False:
         return False
     s = str(value).strip().lower()
-    if not s or s in NEGATIVE:
+    if not s:
         return False
-    return any(p in s for p in POSITIVE) or s not in NEGATIVE
+    if s in NEGATIVE or s.startswith("no ") or s.startswith("no,") or s.startswith("never"):
+        return False
+    if any(p in s for p in POSITIVE):
+        return True
+    # A filled narrative that is not a denial still opens the pathway.
+    return True
+
+
+def _empty(answers: dict, qid: str) -> bool:
+    a = answers.get(qid)
+    return not a or a.get("value") in (None, "", "unknown")
 
 
 def opened_pathways(answers: dict) -> list[str]:
-    """Every item id pulled in by a gate the patient actually answered positively."""
+    """Items pulled in by a positive gate. A filled OPEN counts as the M00 entry."""
     out: list[str] = []
+    if not _empty(answers, "OPEN"):
+        out.extend(GATES.get("M00") or [])
     for gate, ids in GATES.items():
         a = answers.get(gate)
         if not a:
@@ -164,18 +215,64 @@ def askable_opened(answers: dict) -> list[str]:
 
 
 def required_now(answers: dict) -> list[str]:
-    """Short spoken spine only. Extra inventory can still be extracted if they say it."""
-    return [qid for qid in CORE_REQUIRED]
-
-
-def _empty(answers: dict, qid: str) -> bool:
-    a = answers.get(qid)
-    return not a or a.get("value") in (None, "", "unknown")
+    """Spine plus every askable item on a gate that actually opened."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for qid in CORE_REQUIRED + askable_opened(answers):
+        if qid in seen or qid not in BY_ID or qid in NOT_ASKED:
+            continue
+        seen.add(qid)
+        out.append(qid)
+    return out
 
 
 def safety_gate_open(answers: dict, safety_flags: list | None = None) -> bool:
-    """One safety check. Do not drag a 13-item risk battery into the call."""
-    return _empty(answers, "D18")
+    """D18 unanswered, or D18 positive with unanswered SR items."""
+    flags = {str(s).lower() for s in (safety_flags or [])}
+    if "suicidality" in flags and _empty(answers, "D18"):
+        return True
+    if _empty(answers, "D18"):
+        return True
+    if is_positive((answers.get("D18") or {}).get("value")):
+        for qid in GATES.get("D18") or []:
+            if qid not in NOT_ASKED and _empty(answers, qid):
+                return True
+    return False
+
+
+def bank_text(qid: str) -> str:
+    q = BY_ID.get(qid)
+    return q.text if q else qid
+
+
+def spoken_text(qid: str) -> str:
+    """What the patient hears. Safety items stay non-graphic."""
+    return SOFT_ASK.get(qid) or bank_text(qid)
+
+
+def next_question(answers: dict, safety_flags: list | None = None) -> str | None:
+    """Exactly one bank ID. Never invented. None means the required set is done."""
+    flags = {str(s).lower() for s in (safety_flags or [])}
+    if "suicidality" in flags and _empty(answers, "D18"):
+        return "D18"
+    if not _empty(answers, "D18") and is_positive((answers.get("D18") or {}).get("value")):
+        for qid in GATES.get("D18") or []:
+            if qid not in NOT_ASKED and _empty(answers, qid):
+                return qid
+    gaps = [qid for qid in required_now(answers) if _empty(answers, qid)]
+    if not gaps:
+        return None
+    rank = {qid: i for i, qid in enumerate(ASK_PRIORITY)}
+    gaps.sort(key=lambda q: (rank.get(q, 10_000), q))
+    return gaps[0]
+
+
+def qa_schedule(answers: dict) -> list[str]:
+    """Ordered IDs the clinician should see for this patient's condition."""
+    need = required_now(answers)
+    extra = [qid for qid in answers if qid in BY_ID and qid not in need]
+    rank = {qid: i for i, qid in enumerate(ASK_PRIORITY)}
+    return sorted(need + extra, key=lambda q: (rank.get(q, 10_000), q))
 
 
 def scale_items(scale: str) -> list[str]:

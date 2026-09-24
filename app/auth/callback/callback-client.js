@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getSupabase } from "@/lib/supabase";
-import { token, storedUser } from "@/lib/api";
+import { token, adoptUser } from "@/lib/api";
 
 const INTENT_KEY = "karma_role_intent";
 
@@ -39,7 +39,7 @@ export default function AuthCallbackPage() {
           body: JSON.stringify({ role }),
         });
         const body = await res.json().catch(() => ({}));
-        if (res.ok) storedUser.set(body.user);
+        if (res.ok) adoptUser(body.user);
       } catch {
         /* session token is still set */
       }

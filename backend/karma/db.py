@@ -111,6 +111,9 @@ def _intake_row(row: dict[str, Any]) -> dict[str, Any]:
         "covered_gates": row.get("covered_gates") or [],
         "left_gates": row.get("left_gates") or [],
         "clinician_meta": row.get("clinician_meta") or {},
+        "transcript": row.get("transcript") or [],
+        "current_qid": (row.get("clinician_meta") or {}).get("current_qid")
+        or row.get("current_qid"),
     }
 
 
@@ -249,12 +252,13 @@ def upsert_intake(rec: dict[str, Any]) -> None:
             insert into public.intakes (
               id, patient_id, clinician_id, patient_name, created_at, updated_at,
               language, complete, dropped, answers, safety_flags, note, coverage,
-              answered_count, recent_utterances, covered_gates, left_gates, clinician_meta
+              answered_count, recent_utterances, covered_gates, left_gates, clinician_meta,
+              transcript
             )
             values (
               %s, %s, %s, %s, to_timestamp(%s), now(),
               %s, %s, %s, %s, %s, %s, %s,
-              %s, %s, %s, %s, %s
+              %s, %s, %s, %s, %s, %s
             )
             on conflict (id) do update set
               patient_id = excluded.patient_id,
@@ -272,7 +276,8 @@ def upsert_intake(rec: dict[str, Any]) -> None:
               recent_utterances = excluded.recent_utterances,
               covered_gates = excluded.covered_gates,
               left_gates = excluded.left_gates,
-              clinician_meta = coalesce(public.intakes.clinician_meta, '{}'::jsonb)
+              clinician_meta = coalesce(public.intakes.clinician_meta, '{}'::jsonb),
+              transcript = excluded.transcript
             """,
             (
                 rec.get("session_id"),
@@ -292,6 +297,7 @@ def upsert_intake(rec: dict[str, Any]) -> None:
                 Json(rec.get("covered_gates") or []),
                 Json(rec.get("left_gates") or []),
                 Json(rec.get("clinician_meta") or {}),
+                Json(rec.get("transcript") or []),
             ),
         )
         conn.commit()

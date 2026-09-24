@@ -21,7 +21,7 @@ from karma.auth import (
 from karma.azure_client import AzureClient
 from karma.clinical import build_clinical_record, journal_topic, patient_header
 from karma.config import get_settings
-from karma.interviewer import ask_record, handle_patient_message, start_session, stream_voice_turn
+from karma.interviewer import ask_record, handle_patient_message, resume_session, start_session, stream_voice_turn
 from karma.packet import build_doctor_packet, packet_markdown_for_role
 from karma.elevenlabs import ElevenLabsClient
 from karma.sarvam import SarvamClient, language_catalog, tts_language_for
@@ -417,8 +417,22 @@ async def session_start(
     x_karma_token: str | None = Header(default=None),
 ):
     payload = payload or {}
-    session = get_or_create(None)
     user = _optional_user(authorization, x_karma_token)
+    if user and user.role == "patient":
+        from karma.notes import latest_open_for_patient, resolve_session
+
+        found = None
+        existing = (payload.get("session_id") or "").strip()
+        if existing:
+            cand = resolve_session(existing)
+            if cand and cand.patient_user_id == user.id:
+                found = cand
+        if not found:
+            found = latest_open_for_patient(user.id)
+        if found and found.turns and not found.complete:
+            return resume_session(found)
+
+    session = get_or_create(None)
     assigned = (payload.get("assigned_to") or "").strip() or None
     assigned_name = (payload.get("clinician_name") or payload.get("assigned_name") or "").strip() or None
 
@@ -585,6 +599,11 @@ async def clinician_sessions(
         if user.role == "clinician" and rec.get("assigned_to") != user.id:
             continue
         seen.add(sid)
+        dx = rec.get("impression")
+        if not dx:
+            from karma.clinical import impression_from_stored
+
+            dx, _ = impression_from_stored(rec.get("answers"), rec.get("safety_flags"))
         records.append(
             {
                 "id": sid,
@@ -600,7 +619,8 @@ async def clinician_sessions(
                 if set(rec.get("safety_flags") or []) & {"suicidality", "violence", "psychosis"}
                 else "clear",
                 "safetyLabel": "Flagged" if rec.get("safety_flags") else "Clear",
-                "direction": rec.get("note") or "Awaiting enough answers to form a direction.",
+                "direction": dx,
+                "impression": dx,
                 "intake": {
                     "label": "Complete" if rec.get("complete") else "In progress",
                     "tone": "green" if rec.get("complete") else "amber",

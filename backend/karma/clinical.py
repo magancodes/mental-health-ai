@@ -28,7 +28,10 @@ except Exception:  # noqa: BLE001
     INVENTORY = []
     _HAS_INVENTORY = False
 
-from karma.questions import BY_ID as CORE_BY_ID
+from karma.questions import BY_ID as CORE_BY_ID, bank_text, is_positive, qa_schedule
+
+# Flip this to restore the full differential / evidence / scales formulation.
+SIMPLE_CLINICIAN_VIEW = True
 
 
 def _item_text(qid: str) -> str:
@@ -38,6 +41,63 @@ def _item_text(qid: str) -> str:
                 return it.text
     q = CORE_BY_ID.get(qid)
     return q.text if q else qid
+
+
+def _answer_val(session: Session, qid: str) -> str | None:
+    a = session.answers.get(qid) or {}
+    val = a.get("value")
+    if val in (None, "", "unknown"):
+        return None
+    return str(val).strip()
+
+
+def simple_impression(session: Session) -> tuple[str, str]:
+    """One working label + 2–3 lines from what the patient actually said. Not a diagnosis."""
+    open_ = _answer_val(session, "OPEN")
+    m03 = _answer_val(session, "M03")
+    d01 = _answer_val(session, "D01")
+    d02 = _answer_val(session, "D02")
+    b01 = _answer_val(session, "B01")
+    f07 = _answer_val(session, "F07")
+    d18 = _answer_val(session, "D18")
+
+    if session.safety_flags or (d18 and is_positive(d18)):
+        dx = "Safety concern"
+    elif b01 and is_positive(b01) and d01 and is_positive(d01):
+        dx = "Depressive symptoms, possible bipolar history"
+    elif b01 and is_positive(b01):
+        dx = "Possible bipolar / activation history"
+    elif d01 and is_positive(d01):
+        dx = "Depressive presentation"
+    elif open_:
+        dx = "Mood intake"
+    else:
+        dx = "Intake in progress"
+
+    parts: list[str] = []
+    if open_:
+        parts.append(open_.rstrip(".")[:180])
+    if m03:
+        parts.append(f"Going on {m03}")
+    if d02 and is_positive(d02):
+        parts.append("Interest is down")
+    if f07:
+        parts.append(f"Daily life: {f07[:100]}")
+    findings = ". ".join(parts)
+    if findings and not findings.endswith("."):
+        findings += "."
+    if not findings:
+        findings = "Not enough answered yet for a short finding."
+    if len(findings) > 360:
+        findings = findings[:357] + "…"
+    return dx, findings
+
+
+def impression_from_stored(answers: dict[str, Any] | None, flags: list[str] | None = None) -> tuple[str, str]:
+    session = Session()
+    session.answers = answers or {}
+    session.safety_flags = list(flags or [])
+    return simple_impression(session)
 
 
 def _answer_lines(session: Session) -> str:
@@ -133,8 +193,9 @@ Notes on the fields:
 def _fallback_record(session: Session, reason: str = "") -> dict[str, Any]:
     """Never let the console render nothing."""
     gaps = session.core_gaps()
+    dx, findings = simple_impression(session)
     return {
-        "direction": "Screening started but not yet enough answered to form a direction.",
+        "direction": dx,
         "safety": {
             "level": "red" if session.safety_flags else "clear",
             "headline": (
@@ -160,6 +221,9 @@ def _fallback_record(session: Session, reason: str = "") -> dict[str, Any]:
         "ymrsHeld": [],
         "timeline": {"episodes": [], "onsetOrder": []},
         "unresolved": [{"code": g, "text": _item_text(g)} for g in gaps],
+        "transcript": build_transcript_rows(session),
+        "impression": dx,
+        "findings": findings,
         "degraded": True,
         "degraded_reason": reason,
     }
@@ -283,26 +347,29 @@ def _clean_timeline(raw: Any) -> dict[str, Any]:
 
 
 def build_transcript_rows(session: Session) -> list[dict[str, Any]]:
-    """Question-by-question transcript for the console's Transcript tab."""
+    """Bank question + answer for this patient's condition. Pending rows stay visible."""
     rows = []
-    for qid, a in session.answers.items():
+    for qid in qa_schedule(session.answers):
+        a = session.answers.get(qid) or {}
         val = a.get("value")
-        if val in (None, ""):
-            continue
+        pending = val in (None, "", "unknown")
         conf = a.get("confidence")
         note = None
-        if isinstance(conf, (int, float)) and conf < 0.7:
+        if pending:
+            note = {"t": "amber", "l": "Not answered"}
+        elif isinstance(conf, (int, float)) and conf < 0.7:
             note = {"t": "amber", "l": "Low confidence"}
-        if qid == "D18" or qid.startswith("SR"):
-            note = {"t": "red", "l": "Risk"}
+        if qid == "D18" or str(qid).startswith("SR"):
+            note = {"t": "red", "l": "Risk"} if not pending else note
         rows.append(
             {
                 "id": qid,
-                "q": _item_text(qid),
-                "a": str(val),
-                "m": (a.get("source") or "extract").capitalize(),
+                "q": bank_text(qid) or _item_text(qid),
+                "a": "" if pending else str(val),
+                "pending": pending,
+                "m": (a.get("source") or "").capitalize() if not pending else "",
                 "note": note,
-                "row": "red" if note and note["t"] == "red" else None,
+                "row": "red" if note and note.get("t") == "red" else ("amber" if pending else None),
             }
         )
     return rows
@@ -338,6 +405,8 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
     coverage = session.coverage_pct()
     urgent = bool(set(session.safety_flags) & {"suicidality", "violence", "psychosis"})
     turns = sum(1 for t in session.turns if t.role == "user")
+
+    dx, findings = simple_impression(session)
 
     if session.complete:
         intake = {"label": "Complete", "tone": "green"}
@@ -414,7 +483,9 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
         "appointment": session.appointment or "unscheduled",
         "safety": "red" if urgent else "clear",
         "safetyLabel": safety_label,
-        "direction": (record or {}).get("direction") or "Awaiting enough answers to form a direction.",
+        "direction": (record or {}).get("impression")
+        or (record or {}).get("direction")
+        or dx,
         "scales": scales,
         "intake": intake,
         "intakeNote": note,
@@ -424,6 +495,8 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
         "notes": notes,
         "calls": notes,
         "call_count": len(notes),
+        "impression": (record or {}).get("impression") or dx,
+        "findings": (record or {}).get("findings") or findings,
         "created_at": session.created_at,
         "assigned_to": session.assigned_to,
         "assigned_name": session.assigned_name,
@@ -433,10 +506,19 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
 
 async def build_clinical_record(client: AzureClient, session: Session) -> dict[str, Any]:
     """The full provisional formulation for one session."""
+    if SIMPLE_CLINICIAN_VIEW:
+        rec = _fallback_record(session)
+        rec["degraded"] = False
+        rec["degraded_reason"] = ""
+        rec["transcript"] = build_transcript_rows(session)
+        return rec
+
     user_turns = sum(1 for t in session.turns if t.role == "user")
     if user_turns == 0:
         rec = _fallback_record(session, "no patient turns yet")
-        rec["transcript"] = []
+        rec["degraded"] = False
+        rec["degraded_reason"] = ""
+        rec["transcript"] = build_transcript_rows(session)
         return rec
 
     prompt = (
@@ -470,8 +552,11 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
     if session.safety_flags and level == "clear":
         level = "red"
 
+    dx, findings = simple_impression(session)
     return {
-        "direction": str(data.get("direction") or "").strip(),
+        "impression": dx,
+        "findings": findings,
+        "direction": dx,
         "safety": {
             "level": level,
             "headline": str(safety.get("headline") or "No safety gate opened"),

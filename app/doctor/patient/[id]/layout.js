@@ -3,7 +3,6 @@
 import Link from "next/link";
 import ConsoleShell from "@/components/ConsoleShell";
 import PatientRail from "@/components/PatientRail";
-import AskDock from "@/components/AskDock";
 import DoctorGate from "@/components/DoctorGate";
 import { ErrorPanel, PanelSkeleton } from "@/components/DoctorStates";
 import { RecordProvider, useRecord } from "@/components/RecordContext";
@@ -35,8 +34,7 @@ function Console({ sessionId, children }) {
       sessionId={sessionId}
       patient={patient}
       rail={<PatientRail patient={patient} />}
-      dock={<AskDock />}
-      dockTitle="Ask the record"
+      dock={null}
     >
       {status === "loading" && (
         <div className="max-w-[1100px] flex flex-col gap-3.5">

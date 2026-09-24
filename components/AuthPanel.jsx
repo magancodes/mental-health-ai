@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
-import { token, storedUser } from "@/lib/api";
+import { token, adoptUser } from "@/lib/api";
 
 const INTENT_KEY = "karma_role_intent";
 
@@ -38,7 +38,7 @@ export default function AuthPanel({ role, next, title, subtitle }) {
     if (!res.ok) {
       throw new Error(data.detail || data.error || "Could not save your profile");
     }
-    storedUser.set(data.user);
+    adoptUser(data.user);
     router.replace(next);
   }
 

@@ -39,6 +39,7 @@ class Session:
     note: str = ""
     prior_notes: list[dict[str, Any]] = field(default_factory=list)
     prior_memory: dict[str, Any] = field(default_factory=dict)
+    current_qid: str | None = None
 
 
     def unanswered(self, ids: list[str] | None = None) -> list[str]:

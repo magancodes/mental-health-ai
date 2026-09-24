@@ -1,0 +1,8 @@
+To restore the full clinician console:
+
+1. Copy restore/clinician-full/caseload-page.js → app/doctor/caseload/page.js
+2. Copy restore/clinician-full/patient-layout.js → app/doctor/patient/[id]/layout.js
+3. Copy restore/clinician-full/ConsoleShell.jsx → components/ConsoleShell.jsx
+4. In backend/karma/clinical.py set SIMPLE_CLINICIAN_VIEW = False
+
+Timeline, evidence, scales, transcript, sign-off, and AskDock files were left in place.
