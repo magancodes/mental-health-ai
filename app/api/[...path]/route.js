@@ -27,7 +27,14 @@ async function proxy(req, context) {
     const headers = new Headers();
     req.headers.forEach((value, key) => {
       const lower = key.toLowerCase();
-      if (lower === "host" || lower === "connection" || lower === "content-length") return;
+      if (
+        lower === "host" ||
+        lower === "connection" ||
+        lower === "content-length" ||
+        lower === "accept-encoding"
+      ) {
+        return;
+      }
       headers.set(key, value);
     });
 
