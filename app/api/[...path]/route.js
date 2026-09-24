@@ -44,10 +44,18 @@ async function proxy(req, context) {
     const out = new Headers();
     res.headers.forEach((value, key) => {
       const lower = key.toLowerCase();
-      if (lower === "transfer-encoding" || lower === "connection") return;
+      if (
+        lower === "transfer-encoding" ||
+        lower === "connection" ||
+        lower === "content-encoding" ||
+        lower === "content-length"
+      ) {
+        return;
+      }
       out.set(key, value);
     });
-    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
+    const buf = Buffer.from(await res.arrayBuffer());
+    return new Response(buf, { status: res.status, statusText: res.statusText, headers: out });
   } catch (err) {
     return Response.json(
       { detail: err?.message || "Could not reach the Karma API" },
