@@ -54,15 +54,17 @@ export default function SessionPage() {
 
   const call = useVoiceCall({
     language: "en-IN",
-    onOpening: (text, id) => {
+    onOpening: (text, id, nextChips) => {
       activeSession.set(id);
       setMessages([{ from: "them", text }]);
+      setChips(nextChips || []);
     },
-    onResume: (turns, session) => {
+    onResume: (turns, session, nextChips) => {
       const id = session?.id;
       if (id) activeSession.set(id);
       const fromServer = turnsToMessages(turns);
       setMessages(fromServer.length ? fromServer : []);
+      setChips(nextChips || []);
     },
     onTurn: ({ patient, assistant, chips: next }) => {
       setMessages((prev) => [
@@ -158,8 +160,9 @@ export default function SessionPage() {
               {chips.map((c) => (
                 <button
                   key={c}
+                  type="button"
                   onClick={() => submit(c)}
-                  className="px-4 py-2.5 border border-line2 rounded-[20px] text-[12.5px] text-fg hover:bg-white/5"
+                  className="px-3.5 py-2 rounded-full border border-line2 bg-panel2 text-[12.5px] text-fg hover:border-lime/50 hover:bg-lime/10"
                 >
                   {c}
                 </button>

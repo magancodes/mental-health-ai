@@ -250,6 +250,50 @@ def spoken_text(qid: str) -> str:
     return SOFT_ASK.get(qid) or bank_text(qid)
 
 
+_CHIP_LABEL = {
+    "yes": "Yes",
+    "no": "No",
+    "not sure": "Not sure",
+    "maybe": "Maybe",
+    "unsure": "Unsure",
+}
+
+# Spoken tappable replies. Bank options stay the source of truth when present.
+_REPLY_CHIPS: dict[str, tuple[str, ...]] = {
+    "OPEN": (
+        "I've been feeling low",
+        "I can't sleep well",
+        "I'm restless and wired",
+        "I'm distant from people",
+        "I don't enjoy things",
+    ),
+    "D01": ("Yes, I've been low", "No, not really", "It comes and goes", "Not sure"),
+    "D02": ("Yes, I lost interest", "No, I still enjoy things", "It comes and goes", "Not sure"),
+    "D18": ("Yes, sometimes", "No, I feel safe", "I'm not sure", "I'd rather not say"),
+    "B01": ("Yes", "Maybe", "No", "Not sure"),
+}
+
+
+def reply_chips(qid: str | None) -> list[str]:
+    """Pills the patient can tap instead of typing. Never invented IDs."""
+    if not qid:
+        return []
+    if qid in _REPLY_CHIPS:
+        return list(_REPLY_CHIPS[qid])
+    q = BY_ID.get(qid)
+    opts = list((q.options if q else ()) or ())
+    if not opts:
+        return ["Yes", "No", "Not sure"]
+    out: list[str] = []
+    for raw in opts:
+        label = _CHIP_LABEL.get(str(raw).strip().lower(), str(raw).strip())
+        if label and label[0].islower():
+            label = label[0].upper() + label[1:]
+        if label and label not in out:
+            out.append(label)
+    return out[:6]
+
+
 def next_question(answers: dict, safety_flags: list | None = None) -> str | None:
     """Exactly one bank ID. Never invented. None means the required set is done."""
     flags = {str(s).lower() for s in (safety_flags or [])}

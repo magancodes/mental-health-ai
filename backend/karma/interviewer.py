@@ -15,6 +15,7 @@ from karma.questions import (
     QUESTIONS,
     next_question,
     opened_pathways,
+    reply_chips,
     safety_gate_open,
     spoken_text,
 )
@@ -808,6 +809,8 @@ async def stream_voice_turn(
         pass
 
     chips: list[str] = []
+    if not session.complete:
+        chips = reply_chips(session.current_qid)
 
     # If model tried to wrap too early, strip goodbye vibe by not marking done
     yield {
@@ -856,7 +859,7 @@ async def start_session(
     return {
         "session": session.to_patient(),
         "assistant": opening,
-        "chips": [],
+        "chips": reply_chips("OPEN"),
         "done": False,
         "tts_language": tts_language_for(session.language_code),
         "resumed": False,
@@ -871,7 +874,7 @@ def resume_session(session: Session) -> dict[str, Any]:
     return {
         "session": session.to_patient(),
         "assistant": last,
-        "chips": [],
+        "chips": reply_chips(session.current_qid),
         "done": session.complete,
         "tts_language": tts_language_for(session.language_code),
         "resumed": True,
