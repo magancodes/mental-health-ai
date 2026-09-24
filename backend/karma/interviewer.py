@@ -744,6 +744,7 @@ async def stream_voice_turn(
     *,
     source: str = "voice",
     want_chips: bool = False,
+    stream: bool = True,
 ) -> AsyncIterator[dict[str, Any]]:
     text = (text or "").strip()
     if not text:
@@ -752,40 +753,48 @@ async def stream_voice_turn(
     session.turns.append(Turn(role="user", text=text, source=source))
     yield {"type": "user", "text": text}
 
-    extract_task = asyncio.create_task(extract_answers(client, session, text))
-    try:
-        await asyncio.wait_for(extract_task, timeout=6.0)
-    except Exception:
-        pass
+    # Credit the question they were just asked before any model call. Extract
+    # used to run first, fill the whole spine from one utterance, then leave
+    # current_qid empty — which printed the "I'm still here" fallback.
+    if not session.current_qid:
+        session.current_qid = next_question(session.answers, session.safety_flags) or "OPEN"
     _credit_current(session, text)
 
     nxt = next_question(session.answers, session.safety_flags)
-    session.current_qid = nxt
+    session.current_qid = nxt or session.current_qid or "OPEN"
     messages = _spoken_messages(session, text)
     full: list[str] = []
-    try:
-        async for delta in client.chat_stream(messages, temperature=0.65, max_tokens=180):
-            full.append(delta)
-            yield {"type": "assistant_delta", "delta": delta}
-    except Exception as exc:  # noqa: BLE001
-        print(f"chat_stream failed: {exc}")
+    if stream:
+        try:
+            async for delta in client.chat_stream(messages, temperature=0.65, max_tokens=220):
+                full.append(delta)
+                yield {"type": "assistant_delta", "delta": delta}
+        except Exception as exc:  # noqa: BLE001
+            print(f"chat_stream failed: {exc}")
 
     msg = "".join(full).strip()
     if not msg:
         try:
-            msg = (await client.chat(messages, temperature=0.65, max_tokens=180)).strip()
+            msg = (
+                await client.chat(
+                    messages,
+                    temperature=0.65,
+                    max_tokens=400,
+                    reasoning=False,
+                )
+            ).strip()
             if msg:
                 yield {"type": "assistant_delta", "delta": msg}
         except Exception as exc:  # noqa: BLE001
             print(f"chat fallback failed: {exc}")
             msg = ""
     if not msg:
-        nxt = session.current_qid
-        msg = spoken_text(nxt) if nxt else "I'm still here. Take a second — what were you saying?"
+        bank = spoken_text(session.current_qid) if session.current_qid else ""
+        msg = bank or "I'm still here. Take a second — what were you saying?"
         yield {"type": "assistant_delta", "delta": msg}
 
     try:
-        await extract_task
+        await extract_answers(client, session, text)
     except Exception:
         pass
 
@@ -799,8 +808,6 @@ async def stream_voice_turn(
         pass
 
     chips: list[str] = []
-    if not session.complete and want_chips:
-        chips = await suggest_chips(client, msg, session.language_code)
 
     # If model tried to wrap too early, strip goodbye vibe by not marking done
     yield {
@@ -883,7 +890,7 @@ async def handle_patient_message(
 ) -> dict[str, Any]:
     events = []
     async for ev in stream_voice_turn(
-        client, session, text, source=source, want_chips=want_chips
+        client, session, text, source=source, want_chips=want_chips, stream=False
     ):
         events.append(ev)
     final = next(e for e in reversed(events) if e.get("type") == "final")

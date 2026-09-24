@@ -107,8 +107,27 @@ SESSIONS: dict[str, Session] = {}
 
 
 def get_or_create(session_id: str | None) -> Session:
-    if session_id and session_id in SESSIONS:
-        return SESSIONS[session_id]
+    """Reuse the client's session id. Never mint a new id for an existing one.
+
+    Railway restarts wipe SESSIONS. If we ignored the posted id, every turn
+    became a blank intake — same bank question, 0% coverage.
+    """
+    sid = (session_id or "").strip()
+    if sid:
+        live = SESSIONS.get(sid)
+        if live:
+            return live
+        try:
+            from karma.notes import resolve_session
+
+            found = resolve_session(sid)
+            if found:
+                return found
+        except Exception:
+            pass
+        s = Session(id=sid)
+        SESSIONS[s.id] = s
+        return s
     s = Session()
     SESSIONS[s.id] = s
     return s

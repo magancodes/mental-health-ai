@@ -487,10 +487,23 @@ async def session_start(
     )
 
 
+def _bind_patient(session, authorization: str | None, x_karma_token: str | None) -> None:
+    user = _optional_user(authorization, x_karma_token)
+    if user and user.role == "patient" and not session.patient_user_id:
+        session.patient_user_id = user.id
+        if not session.patient_name:
+            session.patient_name = user.name
+
+
 @app.post("/api/session/message")
-async def session_message(payload: dict):
+async def session_message(
+    payload: dict,
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
     session = get_or_create(payload.get("session_id"))
     session.language_code = "en-IN"
+    _bind_patient(session, authorization, x_karma_token)
     text = (payload.get("text") or "").strip()
     if not text:
         raise HTTPException(400, "text required")
@@ -507,9 +520,14 @@ async def session_message(payload: dict):
 
 
 @app.post("/api/session/voice_stream")
-async def session_voice_stream(payload: dict):
+async def session_voice_stream(
+    payload: dict,
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
     session = get_or_create(payload.get("session_id"))
     session.language_code = "en-IN"
+    _bind_patient(session, authorization, x_karma_token)
     text = (payload.get("text") or "").strip()
     if not text:
         raise HTTPException(400, "text required")

@@ -41,6 +41,7 @@ class AzureClient:
         max_tokens: int,
         stream: bool = False,
         response_format: dict[str, Any] | None = None,
+        reasoning: bool | None = None,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": self.settings.chat_model,
@@ -51,12 +52,16 @@ class AzureClient:
         if stream:
             payload["stream"] = True
         if self.settings.uses_openrouter:
-            # Thinking tokens share the completion budget. Cap them so the
-            # spoken reply / JSON object still has room (Inkling otherwise
-            # burns max_tokens on reasoning and returns empty content).
-            think = 256 if stream or max_tokens <= 400 else min(1024, max(256, max_tokens // 2))
-            payload["max_tokens"] = max_tokens + think
-            payload["reasoning"] = {"enabled": True, "max_tokens": think, "exclude": True}
+            want_reason = True if reasoning is None else bool(reasoning)
+            if want_reason:
+                # Thinking tokens share the completion budget. Cap them so the
+                # spoken reply / JSON object still has room (Inkling otherwise
+                # burns max_tokens on reasoning and returns empty content).
+                think = 256 if stream or max_tokens <= 400 else min(1024, max(256, max_tokens // 2))
+                payload["max_tokens"] = max_tokens + think
+                payload["reasoning"] = {"enabled": True, "max_tokens": think, "exclude": True}
+            else:
+                payload["reasoning"] = {"enabled": False}
         elif response_format:
             payload["response_format"] = response_format
         return payload
@@ -85,19 +90,35 @@ class AzureClient:
         temperature: float = 0.4,
         max_tokens: int = 1200,
         response_format: dict[str, Any] | None = None,
+        reasoning: bool | None = None,
     ) -> str:
         payload = self._chat_payload(
             messages,
             temperature=temperature,
             max_tokens=max_tokens,
             response_format=response_format,
+            reasoning=reasoning,
         )
         resp = await self._post_chat(payload)
         if resp.status_code >= 400:
             raise RuntimeError(self._err(resp))
         data = resp.json()
         msg = ((data.get("choices") or [{}])[0].get("message") or {})
-        return (msg.get("content") or "").strip()
+        text = (msg.get("content") or "").strip()
+        if text:
+            return text
+        # Inkling often spends the whole budget on reasoning and leaves content
+        # empty. One retry with reasoning off usually returns a real sentence.
+        if self.settings.uses_openrouter and reasoning is not False:
+            return await self.chat(
+                messages,
+                temperature=temperature,
+                max_tokens=max(max_tokens, 400),
+                response_format=response_format,
+                reasoning=False,
+            )
+        print(f"chat empty content keys={list(msg.keys())} finish={((data.get('choices') or [{}])[0].get('finish_reason'))}")
+        return ""
 
     async def chat_stream(
         self,
