@@ -4,7 +4,12 @@ export const maxDuration = 60;
 
 function backendOrigin() {
   let raw = (process.env.KARMA_BACKEND_URL || "").trim().replace(/\/+$/, "");
-  if (!raw) raw = "http://127.0.0.1:8790";
+  if (!raw) {
+    if (process.env.VERCEL) {
+      throw new Error("KARMA_BACKEND_URL is not set on Vercel");
+    }
+    raw = "http://127.0.0.1:8790";
+  }
   if (!/^https?:\/\//i.test(raw)) raw = `https://${raw}`;
   return new URL(raw).origin;
 }
@@ -15,28 +20,40 @@ function targetUrl(req, path) {
   return `${backendOrigin()}/api/${joined}${search}`;
 }
 
-async function proxy(req, { params }) {
-  const dest = targetUrl(req, params.path);
-  const headers = new Headers();
-  req.headers.forEach((value, key) => {
-    const lower = key.toLowerCase();
-    if (lower === "host" || lower === "connection" || lower === "content-length") return;
-    headers.set(key, value);
-  });
+async function proxy(req, context) {
+  try {
+    const params = await context.params;
+    const dest = targetUrl(req, params?.path);
+    const headers = new Headers();
+    req.headers.forEach((value, key) => {
+      const lower = key.toLowerCase();
+      if (lower === "host" || lower === "connection" || lower === "content-length") return;
+      headers.set(key, value);
+    });
 
-  const init = { method: req.method, headers };
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    init.body = Buffer.from(await req.arrayBuffer());
+    const init = { method: req.method, headers, redirect: "manual" };
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      const buf = Buffer.from(await req.arrayBuffer());
+      if (buf.length) {
+        init.body = buf;
+        init.duplex = "half";
+      }
+    }
+
+    const res = await fetch(dest, init);
+    const out = new Headers();
+    res.headers.forEach((value, key) => {
+      const lower = key.toLowerCase();
+      if (lower === "transfer-encoding" || lower === "connection") return;
+      out.set(key, value);
+    });
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
+  } catch (err) {
+    return Response.json(
+      { detail: err?.message || "Could not reach the Karma API" },
+      { status: 502 }
+    );
   }
-
-  const res = await fetch(dest, init);
-  const out = new Headers();
-  res.headers.forEach((value, key) => {
-    const lower = key.toLowerCase();
-    if (lower === "transfer-encoding" || lower === "connection") return;
-    out.set(key, value);
-  });
-  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
 }
 
 export const GET = proxy;

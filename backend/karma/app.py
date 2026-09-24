@@ -419,18 +419,21 @@ async def session_start(
     payload = payload or {}
     user = _optional_user(authorization, x_karma_token)
     if user and user.role == "patient":
-        from karma.notes import latest_open_for_patient, resolve_session
+        try:
+            from karma.notes import latest_open_for_patient, resolve_session
 
-        found = None
-        existing = (payload.get("session_id") or "").strip()
-        if existing:
-            cand = resolve_session(existing)
-            if cand and cand.patient_user_id == user.id:
-                found = cand
-        if not found:
-            found = latest_open_for_patient(user.id)
-        if found and found.turns and not found.complete:
-            return resume_session(found)
+            found = None
+            existing = (payload.get("session_id") or "").strip()
+            if existing:
+                cand = resolve_session(existing)
+                if cand and cand.patient_user_id == user.id:
+                    found = cand
+            if not found:
+                found = latest_open_for_patient(user.id)
+            if found and found.turns and not found.complete:
+                return resume_session(found)
+        except Exception:
+            pass
 
     session = get_or_create(None)
     assigned = (payload.get("assigned_to") or "").strip() or None
