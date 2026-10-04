@@ -25,6 +25,13 @@ class User:
 
 # Demo users — kept so existing local consoles still open if Supabase is down.
 USERS: dict[str, User] = {
+    # Patients
+    "patient": User("patient", "Demo Patient", "patient", "patient"),
+    "meera": User("meera", "Meera Sen", "patient", "meera"),
+    "arjun": User("arjun", "Arjun Nair", "patient", "arjun"),
+    "leela": User("leela", "Leela Iyer", "patient", "leela"),
+    "kabir": User("kabir", "Kabir Das", "patient", "kabir"),
+    # Staff
     "dr.mehta": User("dr.mehta", "Dr. Ananya Mehta", "clinician", "mehta"),
     "dr.khan": User("dr.khan", "Dr. Omar Khan", "clinician", "khan"),
     "nurse.ria": User("nurse.ria", "Ria Joseph", "nurse", "ria"),

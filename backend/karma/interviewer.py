@@ -1,25 +1,22 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 from collections.abc import AsyncIterator
 from typing import Any
 
 from karma.azure_client import AzureClient
-from karma.packet import build_doctor_packet
-from karma.questions import (
-    BY_ID,
-    CORE_REQUIRED,
-    NOT_ASKED,
-    QUESTIONS,
-    next_question,
-    opened_pathways,
-    reply_chips,
-    safety_gate_open,
-    spoken_text,
+from karma.mood_mvp_questions import (
+    get_question_spec,
+    is_answered,
+    mvp_reply_chips,
+    opens_safety_block,
+    patient_facing_text,
 )
-from karma.sarvam import OPENINGS, opening_for, return_opening_for, tts_language_for
+from karma.normalizer import normalize_answer
+from karma.packet import build_doctor_packet
+from karma.safety_scan import scan_turn_for_safety
+from karma.sarvam import OPENINGS, opening_for
 from karma.session import Session, Turn
 
 LANG_NAMES = {code: name for code, name in [
@@ -72,30 +69,6 @@ This is the call. One stage at a time. Do not skip. Do not add stages.
 
 6. CLOSE — thanks, this goes to their clinician, they can rest.
    Do not: extra quiz, diagnosis, pep-talk, "you are brave".
-"""
-
-VOICE_SYSTEM = """You are Karmaa, a pre-consult companion. Not their clinician. Not therapy.
-Everyday Indian English. Short. Warm. One question.
-
-The user message names ONE approved bank question (ID + wording).
-You MUST ask that question. You may say it like a person on a phone, but you
-must not replace it with a different clinical question, and you must not invent
-questions. If the instruction is CLOSE, thank them and stop — this goes to their
-clinician.
-
-NEVER:
-- Repeat or paraphrase their last line.
-- Ask anything already in Known.
-- Stack questions. Diagnostic labels. Question IDs. Markdown. Emoji.
-- The words kill, killing, die, dying, death, suicide, suicidal, or "end your life".
-
-Two short sentences max unless wrapping. English only.
-"""
-
-IN_LANGUAGE_STYLE = """
-- Everyday Indian English. Spoken, not a form.
-- Your name is Karmaa.
-- Do not switch language.
 """
 
 SPINE_NEED = {
@@ -471,96 +444,6 @@ Question: {question}
 JSON only: {{"chips": ["...", "..."]}}"""
 
 
-EXTRACT_PROMPT = """Extract structured answers from the patient's message.
-Return JSON only:
-{{
-  "updates": {{ "<ID>": {{ "value": <string|bool>, "confidence": 0-1 }} }},
-  "safety_signals": ["suicidality"|"violence"|"psychosis"],
-  "enough_for_wrap": true/false
-}}
-
-IDs: {catalog}
-Already have: {existing}
-Previously known: {prior_known}
-They were just asked: {current_ask}
-Message: {message}
-
-Fill the current question if they answered it, plus anything else clearly stated.
-Do not invent IDs. Do not guess. Prefer their words.
-Spine shortcuts: OPEN = what's going on; M03 = roughly how long; F07 = how
-daily life is getting hit (can't work, relationships, getting through the day);
-D18 = feels unsafe with themselves (yes/no/unsure — soft wording is enough).
-Do NOT fill F07 from naming the problem, from "work is a mess", or from
-tired/exhausted/wrecked alone. Do NOT fill D18 or flag suicidality from
-exhaustion, tiredness, low mood, or feeling wrecked. Fill D18 only from
-"unsafe with myself" / "don't want to be here" / "I'm okay" on a safety ask.
-"""
-
-
-def _catalog_snippet(session: Session | None = None) -> str:
-    """Only the items in play.
-
-    The full bank is 150+ items; sending all of it on every turn would burn the
-    context and make extraction sloppier, not better. We send the spine, the
-    pathways this patient's answers have actually opened, and anything already
-    answered so the model can revise it.
-    """
-    if session is None:
-        picked = [q.id for q in QUESTIONS]
-    else:
-        ids: list[str] = list(CORE_REQUIRED)
-        ids += [q for q in opened_pathways(session.answers) if q not in ids]
-        ids += [q for q in session.answers if q not in ids]
-        # A few always-useful rule-outs stay visible so a spontaneous mention lands.
-        for extra in ("M02", "D03", "D10", "D12", "D14", "F01", "SUB01", "MED01", "FH01"):
-            if extra in BY_ID and extra not in ids:
-                ids.append(extra)
-        picked = [i for i in ids if i in BY_ID and i not in NOT_ASKED]
-    return "\n".join(f"- {BY_ID[i].id}: {BY_ID[i].text}" for i in picked if i in BY_ID)
-
-
-def _priority_gaps(session: Session) -> list[str]:
-    return _spoken_gaps(session)
-
-
-def _assistant_asked_safety(session: Session) -> bool:
-    asked = " ".join(t.text for t in session.turns if t.role == "assistant")
-    t = asked.lower()
-    return "unsafe" in t or "looking out for you" in t
-
-
-def _apply_extract(session: Session, data: dict[str, Any], message: str) -> None:
-    if _is_phatic(message):
-        return
-    raised = _blob_has(message, _UNSAFETY_MARKERS)
-    impact = _blob_has(message, _IMPACT_MARKERS)
-    for qid, payload in (data.get("updates") or {}).items():
-        if qid not in BY_ID or not isinstance(payload, dict):
-            continue
-        conf = float(payload.get("confidence") or 0)
-        if conf < 0.5:
-            continue
-        if qid == "D18" and not raised and not _assistant_asked_safety(session):
-            continue
-        if qid == "F07" and not impact and not _assistant_asked_impact(session):
-            continue
-        val = payload.get("value")
-        if qid == "OPEN" and (not _looks_like_problem(str(val or "")) or _is_phatic(str(val or ""))):
-            continue
-        session.answers[qid] = {
-            "value": val,
-            "confidence": conf,
-            "raw": message[:400],
-            "source": "extract",
-        }
-    for sig in data.get("safety_signals") or []:
-        s = str(sig).lower()
-        if s == "suicidality" and not raised:
-            continue
-        if s and s not in session.safety_flags:
-            session.safety_flags.append(s)
-
-
 ASK_RECORD_SYSTEM = """You are Karmaa's clinical record assistant.
 Answer the clinician's question using ONLY the packet JSON given to you — the structured answers,
 safety flags, transcript and narrative. Never invent facts not present in the packet.
@@ -591,44 +474,8 @@ async def ask_record(client: AzureClient, packet: dict[str, Any], question: str,
 
 
 def _prior_known_map(session: Session) -> dict[str, Any]:
-    known = session.prior_memory.get("known_answers") if session.prior_memory else None
-    if isinstance(known, dict) and known:
-        out: dict[str, Any] = {}
-        for qid, a in known.items():
-            val = a.get("value") if isinstance(a, dict) else a
-            if val not in (None, "", "unknown"):
-                out[qid] = val
-        if out:
-            return out
-    if not session.prior_notes:
-        return {}
-    try:
-        from karma.notes import prior_known
-
-        return prior_known(session.prior_notes[0])
-    except Exception:
-        return {}
-
-
-async def extract_answers(client: AzureClient, session: Session, message: str) -> dict[str, Any]:
-    qid = session.current_qid
-    current_ask = f"{qid}: {spoken_text(qid)}" if qid else "(none)"
-    prompt = EXTRACT_PROMPT.format(
-        catalog=_catalog_snippet(session),
-        existing=json.dumps({k: v.get("value") for k, v in session.answers.items()}, ensure_ascii=False)[:2000],
-        prior_known=json.dumps(_prior_known_map(session), ensure_ascii=False)[:800],
-        current_ask=current_ask,
-        message=message,
-    )
-    data = await client.chat_json(
-        [
-            {"role": "system", "content": "Extract fields. JSON only."},
-            {"role": "user", "content": prompt},
-        ],
-        max_tokens=800,
-    )
-    _apply_extract(session, data, message)
-    return data
+    """Prior-session answers are unused — each Mood MVP intake is independent."""
+    return {}
 
 
 MIN_TURNS = 4
@@ -636,26 +483,89 @@ MAX_TURNS = 20
 
 
 def _blocking_gaps(session: Session) -> bool:
-    """Call cannot end while the spine, an opened gate, or a safety gate is open."""
-    if session.core_gaps():
-        return True
-    if safety_gate_open(session.answers, session.safety_flags):
-        return True
-    return False
+    """Call cannot end while any Mood MVP route question is still unanswered."""
+    return session.next_question_id() is not None
 
 
 def _maybe_complete(session: Session, msg: str) -> bool:
-    """End only when the spine and every opened gate are resolved.
-
-    Coverage percent and turn count must not skip unanswered CORE_REQUIRED
-    items, unanswered askable items on a positive gate, or an open safety gate.
-    """
+    """End only when the Mood MVP route has no remaining questions."""
     if not any(t.role == "user" for t in session.turns):
         return False
     if _blocking_gaps(session):
         return False
     session.complete = True
+    # Mood rules, or "Safety triggered" after an AI interrupt + SR ladder.
+    session.finalize_diagnosis()
     session.doctor_packet = build_doctor_packet(session)
+    return True
+
+
+def _flag(session: Session, name: str) -> None:
+    if name not in session.safety_flags:
+        session.safety_flags.append(name)
+
+
+def apply_safety_interrupt(
+    session: Session,
+    scan: dict[str, Any],
+    *,
+    raw_text: str = "",
+) -> None:
+    """
+    Stop the mood route and switch to the suicide-risk mini-assessment only.
+
+    Marks the session so completion labels as \"Safety triggered\".
+    """
+    if session.safety_triggered and session.safety_only:
+        return
+
+    session.safety_triggered = True
+    session.safety_only = True
+    session.safety_trigger_evidence = str(scan.get("evidence") or "")[:400]
+    session.safety_trigger_reason = str(scan.get("reason") or "")[:240]
+    _flag(session, "suicidality")
+    _flag(session, "safety_triggered")
+
+    if not is_answered(session.answers, "D18"):
+        session.store_normalized_answer(
+            "D18",
+            normalized="PRESENT",
+            evidence=session.safety_trigger_evidence or (raw_text or "")[:200],
+            raw=(raw_text or "")[:400],
+            feature="death_or_self_harm_thoughts",
+            source="safety_interrupt",
+        )
+    session.update_clinical_state()
+
+
+async def _maybe_interrupt_for_safety(
+    client: AzureClient,
+    session: Session,
+    text: str,
+) -> bool:
+    """AI scan every patient reply. On hit, divert into SR-only mode."""
+    if session.safety_only:
+        return False
+    qid = session.current_qid or ""
+    if qid.startswith("SR"):
+        return False
+    # D18 is the planned safety gate. Normalizing PRESENT/UNCERTAIN already
+    # splices the SR ladder into the mood route (then D19 → F07 → B01 → …).
+    # Diverting to safety_only here would end the interview after SR13 and
+    # drop the rest of the Mood MVP assessment.
+    if qid == "D18":
+        return False
+    # Already on the embedded SR path (D18 opened the gate without interrupt).
+    # Do not collapse the remaining mood / bipolar / rule-out route to SR-only.
+    d18 = (session.answers.get("D18") or {}).get("value")
+    d18_value = str(d18).strip().upper() if d18 is not None else None
+    if opens_safety_block(d18_value):
+        return False
+
+    scan = await scan_turn_for_safety(client, text)
+    if not scan.get("triggered"):
+        return False
+    apply_safety_interrupt(session, scan, raw_text=text)
     return True
 
 
@@ -685,57 +595,118 @@ async def suggest_chips(client: AzureClient, question: str, language_code: str) 
     return out[:6]
 
 
-def _credit_current(session: Session, text: str) -> None:
+def _mvp_ask_text(qid: str | None) -> str:
+    if not qid:
+        return ""
+    try:
+        return patient_facing_text(qid)
+    except KeyError:
+        return ""
+
+
+_CLOSE_THANKS = (
+    "Thanks for sharing that with me. I'll pass this to your clinician — you can rest for now."
+)
+_CLOSE_SAFETY = (
+    "Thank you for telling me. Your clinician will review this carefully, "
+    "and someone from the clinic will follow up."
+)
+_CLOSE_SAFETY_URGENT = (
+    "Thank you for being honest about that. Because safety is a concern right now, "
+    "your clinician will follow up urgently so you are not left on your own with this."
+)
+_INTERRUPT_PREFIX = "I hear you — that matters. "
+
+
+def _fixed_assistant_reply(session: Session, *, just_interrupted: bool = False) -> str:
+    """Patient-facing line from the approved bank only — no LLM paraphrase."""
+    qid = session.current_qid
+    ask = _mvp_ask_text(qid)
+    if ask:
+        if just_interrupted:
+            return f"{_INTERRUPT_PREFIX}{ask}"
+        return ask
+    if session.safety_disposition == "urgent_stop":
+        return _CLOSE_SAFETY_URGENT
+    if session.safety_triggered and session.safety_only:
+        return _CLOSE_SAFETY
+    if session.complete or session.next_question_id() is None:
+        return _CLOSE_THANKS
+    return "I'm still here. Take a second — what were you saying?"
+
+
+def _record_safety_from_normalized(session: Session, qid: str, normalized: Any) -> None:
+    """Light safety flags from the single current question — never from other IDs."""
+    val = str(normalized).strip().upper() if normalized is not None else ""
+
+    if qid == "SR13":
+        # Disposition handled in Session.apply_sr13_disposition via store.
+        if val == "ABSENT" or val in {"UNCERTAIN", "UNSURE"}:
+            _flag(session, "safety_urgent")
+            _flag(session, "suicidality")
+            _flag(session, "safety_triggered")
+        elif val == "PRESENT":
+            _flag(session, "safety_triggered")
+        return
+
+    if qid == "D18" and val in {"PRESENT", "UNCERTAIN"}:
+        _flag(session, "suicidality")
+        return
+
+    if val != "PRESENT":
+        return
+
+    if qid in {
+        "SR02",
+        "SR03",
+        "SR04",
+        "SR05",
+        "SR06",
+        "SR07",
+        "SR08",
+    }:
+        _flag(session, "suicidality")
+    if qid in {"B22", "SR10"}:
+        _flag(session, "psychosis")
+
+
+async def _normalize_current_only(
+    client: AzureClient,
+    session: Session,
+    text: str,
+) -> dict[str, Any] | None:
+    """
+    Normalize this turn against session.current_qid only.
+
+    Does not credit any other question, even if the reply mentions it.
+    """
     qid = session.current_qid
     if not qid:
-        return
-    a = session.answers.get(qid)
-    if a and a.get("value") not in (None, "", "unknown"):
-        return
+        return None
     line = (text or "").strip()
     if not line or _is_phatic(line):
-        return
-    if qid == "OPEN" and not _looks_like_problem(line):
-        return
-    session.answers[qid] = {
-        "value": line[:400],
-        "confidence": 0.55,
-        "raw": line[:400],
-        "source": "turn",
-        "asked": spoken_text(qid),
-    }
+        return None
+    try:
+        spec = get_question_spec(qid)
+    except KeyError:
+        return None
 
+    result = await normalize_answer(spec, line, client)
+    normalized = result.get("normalized")
+    if normalized in (None, ""):
+        return result
 
-def _spoken_messages(session: Session, user_text: str) -> list[dict[str, str]]:
-    nxt = next_question(session.answers, session.safety_flags)
-    known = {
-        k: v.get("value")
-        for k, v in session.answers.items()
-        if v and v.get("value") not in (None, "", "unknown")
-    }
-    history = "\n".join(f"{t.role}: {t.text}" for t in session.turns[-6:])
-    last_user = (user_text or "").strip()
-    if nxt:
-        ask = spoken_text(nxt)
-        hint = (
-            f"ASK THIS BANK QUESTION ONLY. ID {nxt}.\n"
-            f"Approved wording: {ask}\n"
-            "Say it like a person. Do not swap it for a different question. "
-            "Do not invent extras."
-        )
-    else:
-        hint = (
-            "CLOSE. Thanks, this goes to their clinician, they can rest. "
-            "No new question."
-        )
-    user = (
-        f"{hint}\n"
-        f"Known (never re-ask): {json.dumps(known, ensure_ascii=False)[:1500]}\n"
-        f"Recent:\n{history}\n"
-        f"Patient: {last_user}\n"
-        "Do not repeat the patient's last message. English only. One question or a close."
+    session.store_normalized_answer(
+        qid,
+        normalized=normalized,
+        evidence=result.get("evidence") or "",
+        raw=line,
+        feature=spec.feature,
+        asked=spec.text,
     )
-    return [{"role": "system", "content": VOICE_SYSTEM}, {"role": "user", "content": user}]
+    _record_safety_from_normalized(session, qid, normalized)
+    session.update_clinical_state()
+    return result
 
 
 async def stream_voice_turn(
@@ -743,7 +714,7 @@ async def stream_voice_turn(
     session: Session,
     text: str,
     *,
-    source: str = "voice",
+    source: str = "text",
     want_chips: bool = False,
     stream: bool = True,
 ) -> AsyncIterator[dict[str, Any]]:
@@ -754,53 +725,44 @@ async def stream_voice_turn(
     session.turns.append(Turn(role="user", text=text, source=source))
     yield {"type": "user", "text": text}
 
-    # Credit the question they were just asked before any model call. Extract
-    # used to run first, fill the whole spine from one utterance, then leave
-    # current_qid empty — which printed the "I'm still here" fallback.
     if not session.current_qid:
-        session.current_qid = next_question(session.answers, session.safety_flags) or "OPEN"
-    _credit_current(session, text)
+        session.current_qid = session.next_question_id() or "M00"
 
-    nxt = next_question(session.answers, session.safety_flags)
-    session.current_qid = nxt or session.current_qid or "OPEN"
-    messages = _spoken_messages(session, text)
-    full: list[str] = []
-    if stream:
-        try:
-            async for delta in client.chat_stream(messages, temperature=0.65, max_tokens=220):
-                full.append(delta)
-                yield {"type": "assistant_delta", "delta": delta}
-        except Exception as exc:  # noqa: BLE001
-            print(f"chat_stream failed: {exc}")
-
-    msg = "".join(full).strip()
-    if not msg:
-        try:
-            msg = (
-                await client.chat(
-                    messages,
-                    temperature=0.65,
-                    max_tokens=400,
-                    reasoning=False,
-                )
-            ).strip()
-            if msg:
-                yield {"type": "assistant_delta", "delta": msg}
-        except Exception as exc:  # noqa: BLE001
-            print(f"chat fallback failed: {exc}")
-            msg = ""
-    if not msg:
-        bank = spoken_text(session.current_qid) if session.current_qid else ""
-        msg = bank or "I'm still here. Take a second — what were you saying?"
-        yield {"type": "assistant_delta", "delta": msg}
+    just_interrupted = False
+    try:
+        just_interrupted = await _maybe_interrupt_for_safety(client, session, text)
+    except Exception as exc:  # noqa: BLE001
+        print(f"safety interrupt failed: {exc}")
 
     try:
-        await extract_answers(client, session, text)
-    except Exception:
-        pass
+        await _normalize_current_only(client, session, text)
+    except Exception as exc:  # noqa: BLE001
+        print(f"normalize_answer failed: {exc}")
+
+    nxt = session.next_question_id()
+    session.current_qid = nxt
+    # Fixed bank wording only — no LLM paraphrase call for the next question.
+    msg = _fixed_assistant_reply(session, just_interrupted=just_interrupted)
+    yield {"type": "assistant_delta", "delta": msg}
 
     session.turns.append(Turn(role="assistant", text=msg))
-    _maybe_complete(session, msg)
+    just_done = _maybe_complete(session, msg)
+    if just_done and not (session.patient_summary or "").strip():
+        try:
+            from karma.notes import write_patient_journal
+
+            await write_patient_journal(client, session)
+        except Exception as exc:  # noqa: BLE001
+            print(f"patient journal failed: {exc}")
+    if just_done:
+        try:
+            from karma.notes import _rationale_needs_refresh, write_cds_ai_rationale
+
+            if _rationale_needs_refresh(session.cds_ai_rationale):
+                await write_cds_ai_rationale(client, session)
+                session.doctor_packet = build_doctor_packet(session)
+        except Exception as exc:  # noqa: BLE001
+            print(f"cds ai rationale failed: {exc}")
     try:
         from karma.notes import refresh_and_save
 
@@ -810,15 +772,20 @@ async def stream_voice_turn(
 
     chips: list[str] = []
     if not session.complete:
-        chips = reply_chips(session.current_qid)
+        chips = mvp_reply_chips(session.current_qid)
 
-    # If model tried to wrap too early, strip goodbye vibe by not marking done
+    safety_done = bool(
+        session.complete and session.safety_disposition == "urgent_stop"
+    )
     yield {
         "type": "final",
         "assistant": msg,
         "session": session.to_patient(),
         "chips": chips,
-        "safety_gate": bool(set(session.safety_flags) & {"suicidality", "violence", "psychosis"}),
+        "safety_gate": safety_done,
+        "safety_interrupt": bool(session.safety_triggered and not session.complete),
+        "safety_disposition": session.safety_disposition,
+        "safety_sr13_detail": session.safety_sr13_detail,
         "done": session.complete,
     }
 
@@ -829,39 +796,27 @@ async def start_session(
     *,
     language_code: str | None = None,
 ) -> dict[str, Any]:
-    session.language_code = "en-IN"
-    opening = opening_for("en-IN") or OPENINGS["en-IN"]
-    mem = session.prior_memory or {}
-    if not mem and session.prior_notes:
-        last = session.prior_notes[0]
-        mem = {
-            "last_note": last.get("note"),
-            "last_quotes": last.get("recent_utterances") or [],
-            "not_asked": [{"id": i, "label": i} for i in (last.get("left_gates") or [])],
-            "follow_ups": [],
-        }
-    if mem:
-        try:
-            from karma.notes import memory_bits
+    """
+    Always open a fresh Mood MVP intake at M00 with the fixed opener.
 
-            bits = memory_bits(mem)
-        except Exception:
-            bits = {}
-        quote = bits.get("quote") or bits.get("note") or ""
-        left = bits.get("not_asked") or ""
-        follow = bits.get("follow") or ""
-        if quote or left or follow:
-            hook = quote or follow or left
-            opening = return_opening_for(session.language_code, str(hook))
+    Sessions are independent — prior intakes never change the question order,
+    wording, or greeting.
+    """
+    session.language_code = "en-IN"
+    session.prior_notes = []
+    session.prior_memory = {}
+    first_qid = "M00"
+    first_ask = _mvp_ask_text(first_qid)
+    opening = opening_for("en-IN") or OPENINGS["en-IN"]
+    if first_ask:
+        opening = f"Hi, I'm Karmaa. {first_ask}"
     session.turns.append(Turn(role="assistant", text=opening))
-    session.current_qid = "OPEN"
-    # Empty openings are not stored on the profile — first real turn writes.
+    session.current_qid = first_qid
     return {
         "session": session.to_patient(),
         "assistant": opening,
-        "chips": reply_chips("OPEN"),
+        "chips": mvp_reply_chips(first_qid),
         "done": False,
-        "tts_language": tts_language_for(session.language_code),
         "resumed": False,
         "turns": [{"role": t.role, "text": t.text} for t in session.turns],
     }
@@ -871,12 +826,13 @@ def resume_session(session: Session) -> dict[str, Any]:
     """Pick up an in-progress intake. Do not append a new opening."""
     session.language_code = "en-IN"
     last = next((t.text for t in reversed(session.turns) if t.role == "assistant"), "")
+    if not session.current_qid:
+        session.current_qid = session.next_question_id() or "M00"
     return {
         "session": session.to_patient(),
         "assistant": last,
-        "chips": reply_chips(session.current_qid),
+        "chips": mvp_reply_chips(session.current_qid),
         "done": session.complete,
-        "tts_language": tts_language_for(session.language_code),
         "resumed": True,
         "turns": [{"role": t.role, "text": t.text} for t in session.turns],
     }
@@ -902,5 +858,6 @@ async def handle_patient_message(
         "assistant": final["assistant"],
         "chips": final.get("chips") or [],
         "safety_gate": final.get("safety_gate", False),
+        "safety_interrupt": final.get("safety_interrupt", False),
         "done": final.get("done", False),
     }

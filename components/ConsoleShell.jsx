@@ -19,7 +19,10 @@ const FULL_TABS = [
   { href: "/sign-off", label: "Sign off" },
 ];
 
-const tabs = [{ href: "", label: "Record" }];
+const tabs = [
+  { href: "", label: "Record" },
+  { href: "/transcript", label: "Interview" },
+];
 void FULL_TABS;
 
 export default function ConsoleShell({
@@ -60,7 +63,11 @@ export default function ConsoleShell({
           </Link>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
-          {patient?.safety === "red" && <Tag tone="red">Safety gate</Tag>}
+          {(patient?.safety_triggered || patient?.safetyLabel === "Safety triggered") ? (
+            <Tag tone="red">Safety triggered</Tag>
+          ) : patient?.safety === "red" ? (
+            <Tag tone="red">{patient?.safetyLabel || "Safety gate"}</Tag>
+          ) : null}
           <span className="text-xs text-dim hidden md:inline">{user?.name || "Clinician"}</span>
           <span className="w-7 h-7 rounded-full bg-greendeep text-green grid place-items-center font-mono text-[10px] font-bold">
             {initialsFrom(user?.name)}

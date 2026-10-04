@@ -1,7 +1,8 @@
 """Dated notes, per-patient memory, and intake rows.
 
-Supabase Postgres is the real path (intakes / patient_memory / sign_offs).
-The local JSON file is a fallback so a DNS miss does not 502 the demo.
+Supabase Postgres is the store when DATABASE_URL is set (intakes /
+patient_memory / sign_offs). The local JSON file is only used when no
+database is configured.
 """
 
 from __future__ import annotations
@@ -11,10 +12,18 @@ import time
 from pathlib import Path
 from typing import Any
 
-from karma.questions import BY_ID, CORE_REQUIRED, GATES, required_now
+from karma.mood_mvp_questions import MVP_QUESTIONS, is_answered, mvp_required_ids
 from karma.session import Session
 
 STORE = Path(__file__).resolve().parent.parent / "data" / "notes.json"
+
+
+def _use_file_store() -> bool:
+    """Local JSON only when no Postgres URI is configured."""
+    from karma.config import get_settings
+
+    s = get_settings()
+    return not bool(s.database_url or s.database_pooler_url)
 
 SHORT = {
     "OPEN": "What's going on",
@@ -25,19 +34,33 @@ SHORT = {
     "D02": "Interest",
     "D04": "Energy",
     "D18": "Safety",
+    "SR02": "Active ideation",
+    "SR03": "Plan",
+    "SR04": "Intent",
+    "SR05": "Means",
+    "SR06": "Preparatory steps",
+    "SR07": "Recent attempt",
+    "SR08": "Past attempt",
+    "SR10": "Command voices",
+    "SR11": "Substances today",
+    "SR12": "Support now",
+    "SR13": "Keep self safe",
     "B01": "High energy spells",
     "F07": "Daily life",
 }
 
 _EMPTY = (None, "", "unknown")
 
+# MVP gate-style ids used for progress summaries.
+_MVP_GATE_IDS = {"B01", "D18", "SR03", "SR04", "SR13", "SUB01", "MED01", "MEDC01", "F07"}
+
 
 def _label(qid: str) -> str:
     if qid in SHORT:
         return SHORT[qid]
-    q = BY_ID.get(qid)
-    if q and q.section:
-        return q.section.replace("_", " ")
+    spec = MVP_QUESTIONS.get(qid)
+    if spec:
+        return spec.feature.replace("_", " ")
     return qid
 
 
@@ -46,7 +69,13 @@ def _answered(session: Session, qid: str) -> bool:
     return bool(a) and a.get("value") not in _EMPTY
 
 
+def _required(session: Session) -> list[str]:
+    """Mood MVP route only — not the legacy questions.py spine."""
+    return mvp_required_ids(session.answers)
+
+
 def _compact_answers(session: Session) -> dict[str, Any]:
+    """Persist structured answers with clinician-audit fields (evidence / raw)."""
     out: dict[str, Any] = {}
     for qid, a in session.answers.items():
         if not isinstance(a, dict):
@@ -54,7 +83,20 @@ def _compact_answers(session: Session) -> dict[str, Any]:
         val = a.get("value")
         if val in _EMPTY:
             continue
-        out[qid] = {"value": val, "confidence": a.get("confidence")}
+        row: dict[str, Any] = {"value": val}
+        if a.get("confidence") is not None:
+            row["confidence"] = a.get("confidence")
+        if a.get("feature"):
+            row["feature"] = a.get("feature")
+        if a.get("asked"):
+            row["asked"] = str(a.get("asked"))[:400]
+        if a.get("evidence"):
+            row["evidence"] = str(a.get("evidence"))[:400]
+        if a.get("raw"):
+            row["raw"] = str(a.get("raw"))[:400]
+        if a.get("source"):
+            row["source"] = a.get("source")
+        out[qid] = row
     return out
 
 
@@ -66,7 +108,7 @@ def _recent_utterances(session: Session, n: int = 4) -> list[str]:
 def _gate_lists(session: Session) -> tuple[list[str], list[str]]:
     covered: list[str] = []
     left: list[str] = []
-    for qid in required_now(session.answers):
+    for qid in _required(session):
         if _answered(session, qid):
             covered.append(qid)
         else:
@@ -77,7 +119,8 @@ def _gate_lists(session: Session) -> tuple[list[str], list[str]]:
 def progress_payload(session: Session) -> dict[str, Any]:
     covered: list[dict[str, str]] = []
     left: list[dict[str, str]] = []
-    for qid in required_now(session.answers):
+    required = _required(session)
+    for qid in required:
         row = {"id": qid, "label": _label(qid)}
         a = session.answers.get(qid)
         if a and a.get("value") not in _EMPTY:
@@ -87,16 +130,15 @@ def progress_payload(session: Session) -> dict[str, Any]:
     extra = [
         qid
         for qid, a in session.answers.items()
-        if qid not in required_now(session.answers) and a.get("value") not in _EMPTY
+        if qid not in required and a.get("value") not in _EMPTY
     ]
     for qid in extra[:6]:
         covered.append({"id": qid, "label": _label(qid), "value": str(session.answers[qid].get("value"))[:80]})
-    gate_ids = {qid for qid in list(GATES) + CORE_REQUIRED if qid in BY_ID}
     return {
         "covered": covered,
         "left": left,
-        "gates_covered": [r for r in covered if r["id"] in gate_ids],
-        "gates_left": [r for r in left if r["id"] in gate_ids],
+        "gates_covered": [r for r in covered if r["id"] in _MVP_GATE_IDS],
+        "gates_left": [r for r in left if r["id"] in _MVP_GATE_IDS],
         "answered_count": len(session.answers),
         "remaining_count": len(left),
         "coverage_pct": session.coverage_pct(),
@@ -110,7 +152,8 @@ def build_note(session: Session) -> str:
     bits: list[str] = []
     if session.safety_flags:
         bits.append("Safety: " + ", ".join(session.safety_flags))
-    for qid in CORE_REQUIRED:
+    # Prefer a short MVP summary spine for the note line.
+    for qid in ("M00", "M03", "D01", "D02", "B01", "F07", "D18"):
         a = session.answers.get(qid)
         if not a or a.get("value") in _EMPTY:
             continue
@@ -120,10 +163,1016 @@ def build_note(session: Session) -> str:
         if said:
             return f"Patient started talking: {said[:220]}"
         return "Intake opened; nothing useful captured yet."
-    left = [qid for qid in required_now(session.answers) if not _answered(session, qid)]
+    left = [qid for qid in _required(session) if not _answered(session, qid)]
     if left:
         bits.append("Still open: " + ", ".join(_label(q) for q in left[:4]))
     return "; ".join(bits)[:480]
+
+
+_VALUE_PLAIN = {
+    "PRESENT": "yes",
+    "ABSENT": "no",
+    "UNSURE": "not sure",
+    "YES": "yes",
+    "NO": "no",
+    "CLEAR_BUT_MANAGEABLE": "noticeable but manageable",
+    "MAJOR": "a major disruption",
+    "MINIMAL": "barely getting in the way",
+    "low": "low",
+    "ok": "okay",
+    "high": "high",
+}
+
+_JOURNAL_SPINE = ("M00", "M03", "D01", "D02", "D04", "D05", "B01", "F07", "D18")
+
+
+def _plain_value(raw: Any) -> str:
+    if raw is None:
+        return ""
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        days = int(raw)
+        if days >= 60:
+            return f"about {days // 30} months"
+        if days >= 14:
+            weeks = days // 7
+            return f"about {weeks} week{'s' if weeks != 1 else ''}"
+        return f"about {days} day{'s' if days != 1 else ''}"
+    text = str(raw).strip()
+    key = text.upper() if text.upper() in _VALUE_PLAIN else text
+    if key in _VALUE_PLAIN:
+        return _VALUE_PLAIN[key]
+    if text.upper() in _VALUE_PLAIN:
+        return _VALUE_PLAIN[text.upper()]
+    return text.replace("_", " ").lower()
+
+
+def _journal_facts(session: Session) -> list[dict[str, str]]:
+    facts: list[dict[str, str]] = []
+    for qid in _JOURNAL_SPINE:
+        a = session.answers.get(qid)
+        if not a or a.get("value") in _EMPTY:
+            continue
+        facts.append(
+            {
+                "id": qid,
+                "label": _label(qid),
+                "value": _plain_value(a.get("value")),
+                "evidence": str(a.get("evidence") or a.get("raw") or "")[:120],
+            }
+        )
+    return facts
+
+
+def build_patient_journal_fallback(session: Session) -> tuple[str, str]:
+    """Deterministic patient-facing topic + summary (no clinical tokens)."""
+    facts = {f["id"]: f for f in _journal_facts(session)}
+    themes: list[str] = []
+    if "D01" in facts or "D02" in facts or (facts.get("M00") or {}).get("value") == "low":
+        themes.append("mood")
+    if "D05" in facts or any(
+        "sleep" in str((session.answers.get(q) or {}).get("feature") or "").lower()
+        for q in session.answers
+    ):
+        themes.append("sleep")
+    if "D04" in facts:
+        themes.append("energy")
+    if "F07" in facts:
+        themes.append("daily life")
+    if not themes:
+        themes = ["how you've been feeling"]
+    topic = " · ".join(t.capitalize() if i == 0 else t for i, t in enumerate(themes[:3]))
+
+    sentences: list[str] = []
+    mood = facts.get("M00")
+    dur = facts.get("M03")
+    if mood:
+        line = f"You shared that your mood has been {mood['value']}"
+        if dur and dur["value"]:
+            line += f" for {dur['value']}"
+        sentences.append(line + ".")
+    low = facts.get("D01")
+    interest = facts.get("D02")
+    bits: list[str] = []
+    if low and low["value"] == "yes":
+        bits.append("low mood")
+    if interest and interest["value"] == "yes":
+        bits.append("less interest in things you usually enjoy")
+    if bits:
+        sentences.append("You also noticed " + " and ".join(bits) + ".")
+    sleep = facts.get("D05")
+    if sleep and sleep["value"] == "yes":
+        sentences.append("Sleep has been harder than usual.")
+    energy = facts.get("B01")
+    if energy:
+        if energy["value"] == "yes":
+            sentences.append("You mentioned periods of unusually high energy.")
+        elif energy["value"] == "no":
+            sentences.append("You did not describe high-energy spells.")
+    daily = facts.get("F07")
+    if daily and daily["value"]:
+        sentences.append(f"Day-to-day, the impact felt {daily['value']}.")
+    safety = facts.get("D18")
+    if safety:
+        if safety["value"] == "no":
+            sentences.append("You said you have been feeling safe with yourself.")
+        elif safety["value"] == "yes":
+            sentences.append(
+                "You shared some heavier safety concerns — your clinician will review these carefully."
+            )
+        else:
+            sentences.append("We touched on safety so your clinician has the full picture.")
+    if not sentences:
+        sentences.append(
+            "You finished a check-in about how you've been feeling. Your clinician can review the details with you."
+        )
+    sentences.append("This is a pre-consult summary for you and your clinician — not a diagnosis.")
+    return topic[:80], " ".join(sentences)[:720]
+
+
+_JOURNAL_PROMPT = """You write a short patient journal card after a mood pre-consult intake.
+Return JSON only: {"topic":"...","summary":"..."}
+Rules:
+- topic: 2–5 warm plain words (e.g. "Mood and sleep"), no clinical jargon
+- summary: 2–4 short sentences, second person ("you"), calm and professional
+- Use ONLY the facts provided — do not invent symptoms
+- Never write diagnoses, ICD codes, or tokens like PRESENT, ABSENT, CLEAR_BUT_MANAGEABLE
+- Never quote suicide methods; if safety is concerning, say a clinician will review carefully
+- End without asking a question
+Facts (JSON):
+{facts}
+"""
+
+
+async def write_patient_journal(client: Any, session: Session) -> tuple[str, str]:
+    """AI patient journal blurb; falls back to plain-English template."""
+    topic, summary = build_patient_journal_fallback(session)
+    facts = _journal_facts(session)
+    if not facts:
+        session.patient_topic = topic
+        session.patient_summary = summary
+        return topic, summary
+    try:
+        data = await client.chat_json(
+            [
+                {
+                    "role": "system",
+                    "content": "You write warm patient-facing journal text. JSON only. English only.",
+                },
+                {
+                    "role": "user",
+                    "content": _JOURNAL_PROMPT.format(
+                        facts=json.dumps(facts, ensure_ascii=False)[:1800]
+                    ),
+                },
+            ],
+            temperature=0.4,
+            max_tokens=280,
+        )
+        if isinstance(data, dict):
+            t = str(data.get("topic") or "").strip()
+            s = str(data.get("summary") or "").strip()
+            if t:
+                topic = t[:80]
+            if s and "PRESENT" not in s.upper() and "ABSENT" not in s.upper():
+                summary = s[:720]
+    except Exception as exc:  # noqa: BLE001
+        print(f"write_patient_journal failed: {exc}")
+    session.patient_topic = topic
+    session.patient_summary = summary
+    return topic, summary
+
+
+_CDS_RATIONALE_SCHEMA = 2
+
+_CDS_RATIONALE_PROMPT = """You are writing a clinician-facing rationale for a Mood MVP provisional screening result.
+
+The diagnostic LABEL itself was produced by a deterministic rule engine — you must EXPLAIN that result, not invent a different one.
+
+Return JSON only:
+{{
+  "headline": "Why <direction> — short, plain title (e.g. Why Major Depressive Disorder)",
+  "lead": "1–2 sentence opening: what the engine concluded and the one-line why",
+  "sections": [
+    {{
+      "title": "short section heading",
+      "body": "2–4 clear sentences for that topic only"
+    }}
+  ],
+  "key_factors": ["3–6 short decisive bullets"],
+  "still_missing": ["0–6 concrete gaps that still block finalization"],
+  "caveats": ["1–3 clinical caveats"]
+}}
+
+Section plan (use only what applies; omit empty topics):
+1. Depressive episode — domains, core symptoms, duration, same-period, impairment
+2. Patient reports — short paraphrases with brief quoted phrases when available
+3. Bipolar / activation — gate open/closed; mania/hypomania met or not
+4. Exclusions — substance / medication / medical
+5. Safety — clear vs flagged (no graphic detail)
+6. Completeness — only if route is incomplete or a hold/review label
+
+Hard rules:
+- Stay faithful to engine_result, primary, statuses, and criteria in the context
+- Write in calm clinical English: short sentences, no packed parenthetical lists
+- Prefer "seven of nine domains" over "7/9"; "about three weeks" over "~21 days"
+- Do NOT invent symptoms, diagnoses, or ICD/DSM codes beyond the engine label
+- Do NOT soften or upgrade the engine result
+- No emojis; no marketing tone
+- If safety signals exist, note them for clinician attention without graphic detail
+- End caveats by reminding this is provisional screening, not a diagnosis
+- For incomplete / hold / review results (Incomplete assessment, Complete bipolar assessment,
+  Criteria not established, Causality hold, Longitudinal review, Evaluate mania, None,
+  Safety triggered), still_missing MUST list the concrete gaps that block a primary mood label.
+  Prefer the provided still_missing_hints and unresolved lists when present.
+- For finalized MDD / Bipolar I / Bipolar II, still_missing may be an empty list.
+
+Context (JSON):
+{context}
+"""
+
+# Engine primaries where a "What is still missing?" list is clinically useful.
+_INCOMPLETE_RATIONALE_PRIMARIES = frozenset(
+    {
+        "Incomplete assessment",
+        "Complete bipolar assessment",
+        "Criteria not established",
+        "Causality hold",
+        "Longitudinal review",
+        "Evaluate mania",
+        "None",
+        "Safety triggered",
+    }
+)
+
+
+def _still_missing_items(ctx: dict[str, Any]) -> list[str]:
+    """
+    Deterministic 'what is still missing' bullets from CDS / engine context.
+
+    Used for incomplete / hold / review results so the clinician UI always has
+    concrete gaps even if the LLM omits them.
+    """
+    primary = str(ctx.get("primary") or ctx.get("engine_key") or "")
+    if primary not in _INCOMPLETE_RATIONALE_PRIMARIES and primary not in {
+        "Bipolar I longitudinal",
+    }:
+        # Finalized mood labels: no missing checklist required.
+        if primary in {"MDD", "Bipolar I", "Bipolar II"}:
+            return []
+
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add(text: str) -> None:
+        t = (text or "").strip()
+        if not t or t in seen:
+            return
+        seen.add(t)
+        out.append(t)
+
+    statuses = ctx.get("statuses") or {}
+    criteria = ctx.get("criteria") or {}
+    mde_c = criteria.get("major_depressive_episode") or {}
+    mania_c = criteria.get("manic_episode") or {}
+    hypo_c = criteria.get("hypomanic_episode") or {}
+    excl_c = criteria.get("exclusions") or {}
+    rule_outs = ctx.get("rule_outs") or {}
+    mde = ctx.get("mde") or {}
+
+    # --- Exclusions ---
+    excl_status = statuses.get("exclusions") or excl_c.get("status")
+    if excl_status == "unknown":
+        for feature, label in (
+            ("substance", "Substance causality screen (SUB01)"),
+            ("medication", "Medication causality screen (MED01)"),
+            ("medical", "Medical / neurological causality screen (MEDC01)"),
+        ):
+            line = str(rule_outs.get(feature) or "").lower()
+            raw = excl_c.get(feature)
+            if raw is None or line in {
+                "uncertain",
+                "not asked / not established",
+                "",
+            }:
+                if raw == "UNSURE" or "uncertain" in line:
+                    _add(f"{label}: still UNSURE — clarify before finalizing a primary mood label")
+                elif raw is None or "not asked" in line or "not established" in line:
+                    _add(f"{label}: not answered / not established")
+                else:
+                    _add(f"{label}: not cleared")
+        if not any("causality" in x.lower() or "SUB01" in x or "MED01" in x for x in out):
+            _add(
+                "Major exclusions not cleared (UNSURE or unanswered) — "
+                "blocks MDD finalization"
+            )
+    elif excl_status == "possible_causal":
+        for feature, label in (
+            ("substance", "Substance contribution (SUB01)"),
+            ("medication", "Medication contribution (MED01)"),
+            ("medical", "Medical / neurological contribution (MEDC01)"),
+        ):
+            if excl_c.get(feature) == "YES" or "possible" in str(
+                rule_outs.get(feature) or ""
+            ).lower():
+                _add(f"{label}: endorsed YES — clinician causality review required")
+        if not any("clinician causality" in x.lower() for x in out):
+            _add("Possible causal substance / medication / medical factor — hold primary label")
+
+    # --- MDE gaps ---
+    mde_status = statuses.get("mde") or mde.get("status") or mde_c.get("status")
+    if mde_status in {"unknown_incomplete", "subthreshold"} or primary in {
+        "Incomplete assessment",
+        "Criteria not established",
+        "Longitudinal review",
+    }:
+        if not mde_c.get("depressed_mood_or_anhedonia") and not mde.get(
+            "symptom_met"
+        ):
+            if mde.get("domain_count", mde_c.get("domain_count", 0)) < 1:
+                _add("Core depressive symptom (depressed mood or anhedonia) not established")
+        domain_count = int(mde.get("domain_count") or mde_c.get("domain_count") or 0)
+        if domain_count < 5 and primary != "Longitudinal review":
+            _add(f"Fewer than 5 depressive domains established ({domain_count}/9)")
+        if not mde_c.get("same_period"):
+            _add("Same-period clustering (D19) not established as YES")
+        if not mde_c.get("duration_two_weeks"):
+            _add("Episode duration ≥2 weeks (D20 / M03) not established")
+        if not mde_c.get("impairment"):
+            _add("Clinically significant functional impairment (F07) not established")
+        if mde_status == "subthreshold":
+            _add("MDE remains subthreshold — full episode criteria not met")
+
+    # --- Bipolar / activation gaps ---
+    mania_status = statuses.get("mania") or (ctx.get("activation") or {}).get(
+        "mania_status"
+    )
+    hypo_status = statuses.get("hypomania") or (ctx.get("activation") or {}).get(
+        "hypomania_status"
+    )
+    if (
+        mania_status == "unknown_incomplete"
+        or hypo_status == "unknown_incomplete"
+        or primary == "Complete bipolar assessment"
+    ):
+        _add("Bipolar / activation assessment incomplete — do not finalize MDD yet")
+        if not mania_c.get("core") and not hypo_c.get("core"):
+            _add(
+                "Activation core (elevated/irritable mood + increased energy) "
+                "not fully established"
+            )
+        if not (mania_c.get("duration_days") or hypo_c.get("duration_days")):
+            _add("Historical activation duration (B03) not established")
+        if hypo_c.get("observable_change") is False or (
+            hypo_status == "unknown_incomplete"
+            and not hypo_c.get("observable_change")
+        ):
+            # Only nudge if bipolar block was in play.
+            snap = ctx.get("snapshot") or {}
+            if snap.get("bipolar_gate") == "open" or primary == "Complete bipolar assessment":
+                _add("Observable baseline change (B04) not confirmed as YES")
+        severity_asked = any(
+            k in (mania_c or {})
+            for k in ("severity", "psychosis")
+        )
+        if primary == "Complete bipolar assessment" and severity_asked:
+            if not mania_c.get("severity") and hypo_status == "unknown_incomplete":
+                _add(
+                    "Mark impairment / hospitalization / psychosis items "
+                    "needed to separate mania vs hypomania"
+                )
+
+    if primary == "Evaluate mania":
+        _add(
+            "Psychosis during activated episode — complete mania evaluation "
+            "(duration, impairment, hospitalization); hypomania is rejected"
+        )
+        if not mania_c.get("duration_or_hospitalization"):
+            _add("Mania duration ≥7 days or hospitalization not yet established")
+
+    if primary == "Longitudinal review":
+        _add(
+            "Hypomania present without a concurrent MDE — "
+            "needs longitudinal history for Bipolar II"
+        )
+        _add("Prior major depressive episode history not captured in this MVP route")
+
+    if primary == "Safety triggered":
+        _add("Mood route abandoned after safety interrupt — full mood assessment incomplete")
+
+    # Prefer engine unresolved hints (already clinician-worded).
+    for tip in ctx.get("unresolved") or []:
+        tip_s = str(tip).strip()
+        # Skip generic boilerplate already covered by caveats.
+        if tip_s.startswith("Provisional direction not established"):
+            continue
+        _add(tip_s)
+
+    return out[:8]
+
+
+def _cds_rationale_context(session: Session) -> dict[str, Any]:
+    """Rich structured context for the clinician AI rationale."""
+    from karma.mood_rules import build_clinician_cds, build_diagnosis_report
+
+    report = session.diagnosis_report or build_diagnosis_report(session.answers)
+    cds = build_clinician_cds(session.answers)
+    if session.diagnosis:
+        from karma.mood_rules import _DIRECTION_LABELS, _ENGINE_RESULTS
+
+        cds["primary"] = session.diagnosis
+        engine_key = (report or {}).get("engine_key") or session.diagnosis
+        cds["engine_key"] = engine_key
+        cds["engine_result"] = (report or {}).get("engine_result") or _ENGINE_RESULTS.get(
+            engine_key, cds.get("engine_result")
+        )
+        cds["direction"] = _DIRECTION_LABELS.get(
+            engine_key, _DIRECTION_LABELS.get(session.diagnosis, session.diagnosis)
+        )
+
+    evidence = []
+    for e in (cds.get("evidence") or [])[:12]:
+        evidence.append(
+            {
+                "question_id": e.get("question_id"),
+                "label": e.get("label"),
+                "value": e.get("value"),
+                "quote": (e.get("quote") or "")[:180],
+            }
+        )
+
+    mde_domains = []
+    for d in ((cds.get("mde") or {}).get("domains") or []):
+        mde_domains.append(
+            {
+                "id": d.get("id"),
+                "label": d.get("label"),
+                "status": d.get("status"),
+                "quotes": (d.get("quotes") or [])[:1],
+            }
+        )
+
+    transcript_bits: list[str] = []
+    for t in session.turns[-12:]:
+        text = (t.text or "").strip()
+        if text:
+            transcript_bits.append(f"{t.role}: {text[:160]}")
+
+    return {
+        "primary": cds.get("primary") or session.diagnosis,
+        "direction": cds.get("direction"),
+        "engine_result": cds.get("engine_result") or (report or {}).get("engine_result"),
+        "engine_key": cds.get("engine_key") or (report or {}).get("engine_key"),
+        "current_state": cds.get("current_state"),
+        "confidence": cds.get("confidence"),
+        "completeness_pct": cds.get("completeness_pct"),
+        "answered_count": cds.get("answered_count"),
+        "required_count": cds.get("required_count"),
+        "statuses": cds.get("statuses") or (report or {}).get("statuses"),
+        "rule_result": cds.get("rule_result"),
+        "criteria": (report or {}).get("criteria") or cds.get("criteria"),
+        "mde": {
+            "met": (cds.get("mde") or {}).get("met"),
+            "symptom_met": (cds.get("mde") or {}).get("symptom_met"),
+            "status": (cds.get("mde") or {}).get("status"),
+            "domain_count": (cds.get("mde") or {}).get("domain_count"),
+            "domains": mde_domains,
+            "items": [
+                {"ok": i.get("ok"), "text": i.get("text")}
+                for i in ((cds.get("mde") or {}).get("items") or [])
+            ],
+        },
+        "activation": {
+            "shown": (cds.get("activation") or {}).get("shown"),
+            "mania_status": (cds.get("activation") or {}).get("mania_status"),
+            "hypomania_status": (cds.get("activation") or {}).get("hypomania_status"),
+            "items": [
+                {"ok": i.get("ok"), "text": i.get("text")}
+                for i in ((cds.get("activation") or {}).get("items") or [])
+                if i.get("ok")
+            ][:10],
+        },
+        "safety": cds.get("safety"),
+        "rule_outs": cds.get("rule_outs"),
+        "unresolved": cds.get("unresolved") or [],
+        "evidence": evidence,
+        "safety_triggered": bool(session.safety_triggered),
+        "snapshot": cds.get("snapshot"),
+        "recent_transcript": transcript_bits,
+    }
+
+
+def _enrich_rationale_context(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Attach deterministic still_missing hints for the LLM / fallback."""
+    missing = _still_missing_items(ctx)
+    ctx = dict(ctx)
+    ctx["still_missing_hints"] = missing
+    return ctx
+
+
+def _days_phrase(days: Any) -> str:
+    try:
+        n = int(float(days))
+    except (TypeError, ValueError):
+        return ""
+    if n <= 0:
+        return ""
+    if n < 10:
+        return f"about {n} days"
+    if n < 20:
+        return "about two weeks"
+    if n < 35:
+        return "about three weeks"
+    if n < 50:
+        return "about a month"
+    if n < 80:
+        return "about two months"
+    return f"about {n} days"
+
+
+def _domain_count_phrase(count: Any) -> str:
+    try:
+        n = int(count)
+    except (TypeError, ValueError):
+        return ""
+    words = {
+        0: "none",
+        1: "one",
+        2: "two",
+        3: "three",
+        4: "four",
+        5: "five",
+        6: "six",
+        7: "seven",
+        8: "eight",
+        9: "nine",
+    }
+    word = words.get(n, str(n))
+    return f"{word} of nine symptom domains"
+
+
+def _quote_list(evidence: list[dict[str, Any]], limit: int = 4) -> list[str]:
+    out: list[str] = []
+    for e in evidence or []:
+        quote = str(e.get("quote") or "").strip()
+        if not quote:
+            continue
+        label = str(e.get("label") or e.get("question_id") or "Report").strip()
+        out.append(f"{label}: “{quote}”")
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _compose_summary(lead: str, sections: list[dict[str, str]]) -> str:
+    """Flat summary for packet/search; UI prefers sections."""
+    parts: list[str] = []
+    lead_s = (lead or "").strip()
+    if lead_s:
+        parts.append(lead_s)
+    for sec in sections or []:
+        title = str(sec.get("title") or "").strip()
+        body = str(sec.get("body") or "").strip()
+        if not body:
+            continue
+        parts.append(f"{title}. {body}" if title else body)
+    return "\n\n".join(parts)[:2400]
+
+
+def build_cds_ai_rationale_fallback(session: Session) -> dict[str, Any]:
+    """Deterministic clinician rationale when the LLM is unavailable."""
+    ctx = _enrich_rationale_context(_cds_rationale_context(session))
+    primary = ctx.get("primary") or "None"
+    direction = ctx.get("direction") or primary
+    engine_result = ctx.get("engine_result") or direction
+    statuses = ctx.get("statuses") or {}
+    mde = ctx.get("mde") or {}
+    criteria = ctx.get("criteria") or {}
+    mde_c = criteria.get("major_depressive_episode") or {}
+    rule = ctx.get("rule_result") or {}
+    safety = ctx.get("safety") or {}
+    snap = ctx.get("snapshot") or {}
+    still_missing = list(ctx.get("still_missing_hints") or [])
+    evidence = list(ctx.get("evidence") or [])
+
+    domain_count = mde.get("domain_count")
+    if domain_count is None:
+        domain_count = mde_c.get("domain_count")
+    domain_phrase = _domain_count_phrase(domain_count)
+    features = {}
+    try:
+        features = dict(session.features or {})
+    except Exception:
+        features = {}
+    duration_days = features.get("current_mood_duration_days")
+    duration_phrase = _days_phrase(duration_days)
+
+    headline = f"Why {direction}" if direction and direction != "None" else "Provisional screening rationale"
+
+    lead = (
+        f"The Mood MVP rule engine supports a provisional result of {direction}. "
+        f"That label comes from fixed episode and exclusion rules — not free-form AI diagnosis."
+    )
+
+    sections: list[dict[str, str]] = []
+
+    # Depressive episode
+    dep_bits: list[str] = []
+    mde_status = statuses.get("mde") or mde.get("status") or mde_c.get("status")
+    if mde_c.get("met") or mde.get("met") or str(rule.get("current_mde") or "").upper() == "MET":
+        dep_bits.append("A current major depressive episode meets screening criteria.")
+    elif mde_status:
+        dep_bits.append(f"The depressive pathway is currently marked “{mde_status}”.")
+    if domain_phrase:
+        dep_bits.append(f"The interview endorsed {domain_phrase}.")
+    core = []
+    if mde_c.get("depressed_mood_or_anhedonia") or mde.get("symptom_met"):
+        core.append("core low mood and/or anhedonia")
+    if mde_c.get("same_period"):
+        core.append("same-period clustering")
+    if mde_c.get("duration_two_weeks"):
+        if duration_phrase:
+            core.append(f"duration of {duration_phrase}")
+        else:
+            core.append("duration of at least two weeks")
+    if mde_c.get("impairment"):
+        core.append("clinically significant functional impairment")
+    if core:
+        dep_bits.append("Supporting gates include " + ", ".join(core) + ".")
+    if dep_bits:
+        sections.append({"title": "Depressive episode", "body": " ".join(dep_bits)})
+
+    quotes = _quote_list(evidence, limit=4)
+    if quotes:
+        sections.append(
+            {
+                "title": "Patient reports",
+                "body": "Key reports from this intake include "
+                + "; ".join(quotes)
+                + ".",
+            }
+        )
+
+    # Bipolar / activation
+    act_bits: list[str] = []
+    gate = snap.get("bipolar_gate") or (
+        "open" if ctx.get("bipolar_block_open") else "closed"
+    )
+    if gate == "closed":
+        act_bits.append("The lifetime activation gate is closed, so the bipolar block was not opened.")
+    else:
+        act_bits.append("The lifetime activation gate is open, so bipolar features were reviewed.")
+    mania_s = statuses.get("mania")
+    hypo_s = statuses.get("hypomania")
+    if mania_s:
+        act_bits.append(f"Mania screening status: {mania_s}.")
+    if hypo_s:
+        act_bits.append(f"Hypomania screening status: {hypo_s}.")
+    if rule.get("lifetime_mania"):
+        act_bits.append(f"Lifetime mania is recorded as {rule.get('lifetime_mania')}.")
+    if act_bits:
+        sections.append({"title": "Bipolar / activation", "body": " ".join(act_bits)})
+
+    # Exclusions
+    excl_status = statuses.get("exclusions")
+    ro = ctx.get("rule_outs") or {}
+    excl_bits: list[str] = []
+    if excl_status == "cleared" or (
+        isinstance(ro, dict)
+        and all(
+            "no " in str(ro.get(k) or "").lower()
+            or str(ro.get(k) or "").lower() in {"no", "none", "negative", "cleared"}
+            for k in ("substance", "medication", "medical")
+            if ro.get(k)
+        )
+    ):
+        excl_bits.append(
+            "Substance, medication, and medical causality screens do not currently "
+            "suggest a primary non-mood cause."
+        )
+    elif excl_status:
+        excl_bits.append(f"Major exclusion status is “{excl_status}”.")
+    if isinstance(ro, dict) and any(ro.get(k) for k in ("substance", "medication", "medical")):
+        excl_bits.append(
+            f"Screens — substance: {ro.get('substance') or 'not established'}; "
+            f"medication: {ro.get('medication') or 'not established'}; "
+            f"medical: {ro.get('medical') or 'not established'}."
+        )
+    if excl_bits:
+        sections.append({"title": "Exclusions", "body": " ".join(excl_bits)})
+
+    # Safety
+    level = str(safety.get("level") or "clear").lower()
+    if level == "clear":
+        sections.append(
+            {
+                "title": "Safety",
+                "body": (
+                    "The safety screen is clear on this intake. "
+                    f"Ideation: {safety.get('ideation') or 'not flagged'}; "
+                    f"escalation: {safety.get('escalation') or 'not triggered'}."
+                ),
+            }
+        )
+    else:
+        sections.append(
+            {
+                "title": "Safety",
+                "body": (
+                    f"Safety needs clinician attention"
+                    f"{(': ' + safety.get('headline')) if safety.get('headline') else ''}. "
+                    f"Ideation: {safety.get('ideation') or 'review'}; "
+                    f"escalation: {safety.get('escalation') or 'review'}."
+                ),
+            }
+        )
+
+    # Completeness / gaps
+    pct = ctx.get("completeness_pct")
+    answered = ctx.get("answered_count")
+    required = ctx.get("required_count")
+    if still_missing:
+        sections.append(
+            {
+                "title": "What still blocks finalization",
+                "body": " ".join(still_missing[:4]),
+            }
+        )
+    elif pct is not None and required:
+        sections.append(
+            {
+                "title": "Completeness",
+                "body": (
+                    f"The Mood MVP route is complete "
+                    f"({answered or required} of {required} required items answered"
+                    f"{f', {pct}% covered' if pct is not None else ''})."
+                ),
+            }
+        )
+
+    key_factors: list[str] = []
+    if domain_phrase and (mde_c.get("met") or mde.get("met")):
+        key_factors.append(
+            f"Major depressive episode met ({domain_phrase}"
+            + (f", {duration_phrase}" if duration_phrase else "")
+            + ")"
+        )
+    for item in (mde.get("items") or []):
+        if item.get("ok") and item.get("text"):
+            key_factors.append(str(item["text"]))
+    for item in ((ctx.get("activation") or {}).get("items") or []):
+        if item.get("ok") and item.get("text"):
+            key_factors.append(str(item["text"]))
+    if gate == "closed":
+        key_factors.append("Lifetime activation gate closed — bipolar block not opened")
+    if excl_status == "cleared" or (
+        isinstance(ro, dict)
+        and "no" in str(ro.get("substance") or "").lower()
+    ):
+        key_factors.append("Causality exclusions cleared")
+    if level == "clear":
+        key_factors.append("Safety screen clear")
+    # Deduplicate while preserving order
+    seen_f: set[str] = set()
+    uniq_factors: list[str] = []
+    for f in key_factors:
+        k = f.lower()
+        if k in seen_f:
+            continue
+        seen_f.add(k)
+        uniq_factors.append(f)
+
+    missing_set = set(still_missing)
+    caveats = [
+        str(u).strip()
+        for u in (ctx.get("unresolved") or [])
+        if str(u).strip() and str(u).strip() not in missing_set
+    ][:2]
+    caveats.append(
+        "Provisional screening result from the Mood MVP rule engine — clinician verification required."
+    )
+
+    return {
+        "schema_version": _CDS_RATIONALE_SCHEMA,
+        "headline": headline[:120],
+        "lead": lead,
+        "sections": sections,
+        "summary": _compose_summary(lead, sections),
+        "key_factors": uniq_factors[:6],
+        "still_missing": still_missing[:8],
+        "caveats": caveats[:4],
+        "source": "fallback",
+        "primary": primary,
+        "engine_result": engine_result,
+    }
+
+
+def _normalize_rationale_sections(raw: Any) -> list[dict[str, str]]:
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, str]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()[:80]
+        body = str(item.get("body") or "").strip()[:900]
+        if not body:
+            continue
+        out.append({"title": title or "Notes", "body": body})
+        if len(out) >= 8:
+            break
+    return out
+
+
+def _merge_still_missing(
+    deterministic: list[str],
+    from_llm: Any,
+    *,
+    primary: str,
+) -> list[str]:
+    """Prefer LLM wording, but always keep deterministic gaps for incomplete results."""
+    llm_items: list[str] = []
+    if isinstance(from_llm, list):
+        llm_items = [str(x).strip()[:220] for x in from_llm if str(x).strip()][:8]
+
+    if primary not in _INCOMPLETE_RATIONALE_PRIMARIES:
+        return llm_items
+
+    if not deterministic:
+        return llm_items
+
+    if not llm_items:
+        return list(deterministic)[:8]
+
+    out: list[str] = []
+    seen_lower: set[str] = set()
+    for item in llm_items + list(deterministic):
+        key = item.lower()
+        if key in seen_lower:
+            continue
+        skip = False
+        for prior in seen_lower:
+            if len(key) > 24 and (key in prior or prior in key):
+                skip = True
+                break
+        if skip:
+            continue
+        seen_lower.add(key)
+        out.append(item)
+        if len(out) >= 8:
+            break
+    return out
+
+
+def _rationale_needs_refresh(payload: dict[str, Any] | None) -> bool:
+    """True when stored rationale is missing the structured v2 layout."""
+    if not isinstance(payload, dict) or not payload.get("summary"):
+        return True
+    if int(payload.get("schema_version") or 0) < _CDS_RATIONALE_SCHEMA:
+        return True
+    if not payload.get("sections") and not payload.get("lead"):
+        return True
+    return False
+
+
+async def write_cds_ai_rationale(
+    client: Any,
+    session: Session,
+    *,
+    force: bool = False,
+) -> dict[str, Any] | None:
+    """
+    Clinician-facing AI explanation of why the rule engine showed this result.
+
+    Generated once when the Mood MVP route is complete, then stored on the
+    session and persisted in clinician_meta so clinician reloads reuse it.
+    """
+    if session.cds_ai_rationale and not force and not _rationale_needs_refresh(
+        session.cds_ai_rationale
+    ):
+        return session.cds_ai_rationale
+
+    if not session.complete and not session.mvp_complete():
+        return None
+
+    try:
+        pct = float(session.coverage_pct())
+    except Exception:
+        pct = 0.0
+    if pct < 100.0 and not session.mvp_complete():
+        return None
+
+    rationale = build_cds_ai_rationale_fallback(session)
+    ctx = _enrich_rationale_context(_cds_rationale_context(session))
+    try:
+        data = await client.chat_json(
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "You write clear, structured clinician-facing rationales for a "
+                        "deterministic mood screening engine. Prefer short sentences and "
+                        "separate sections. JSON only. English only."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": _CDS_RATIONALE_PROMPT.format(
+                        context=json.dumps(ctx, ensure_ascii=False, default=str)[:7000]
+                    ),
+                },
+            ],
+            temperature=0.2,
+            max_tokens=900,
+        )
+        if isinstance(data, dict):
+            headline = str(data.get("headline") or "").strip() or rationale["headline"]
+            lead = str(data.get("lead") or data.get("summary") or "").strip()
+            sections = _normalize_rationale_sections(data.get("sections"))
+            # If the model returned only a dense summary, split on blank lines.
+            if not sections:
+                blob = str(data.get("summary") or lead or "").strip()
+                paras = [p.strip() for p in blob.split("\n\n") if p.strip()]
+                if len(paras) >= 2:
+                    lead = paras[0]
+                    sections = [
+                        {"title": f"Note {i}", "body": p}
+                        for i, p in enumerate(paras[1:], start=1)
+                    ]
+            factors = data.get("key_factors")
+            caveats = data.get("caveats")
+            still_missing = _merge_still_missing(
+                list(rationale.get("still_missing") or []),
+                data.get("still_missing"),
+                primary=str(rationale.get("primary") or ""),
+            )
+            if lead or sections:
+                if not sections:
+                    sections = list(rationale.get("sections") or [])
+                if not lead:
+                    lead = str(rationale.get("lead") or "")
+                rationale = {
+                    "schema_version": _CDS_RATIONALE_SCHEMA,
+                    "headline": headline[:120],
+                    "lead": lead[:600],
+                    "sections": sections or rationale.get("sections") or [],
+                    "summary": _compose_summary(
+                        lead, sections or rationale.get("sections") or []
+                    ),
+                    "key_factors": (
+                        [str(x).strip()[:220] for x in factors if str(x).strip()][:6]
+                        if isinstance(factors, list)
+                        else rationale["key_factors"]
+                    ),
+                    "still_missing": still_missing,
+                    "caveats": (
+                        [str(x).strip()[:220] for x in caveats if str(x).strip()][:4]
+                        if isinstance(caveats, list)
+                        else rationale["caveats"]
+                    ),
+                    "source": "ai",
+                    "primary": rationale.get("primary"),
+                    "engine_result": rationale.get("engine_result"),
+                }
+    except Exception as exc:  # noqa: BLE001
+        print(f"write_cds_ai_rationale failed: {exc}")
+
+    session.cds_ai_rationale = rationale
+    return rationale
+
+
+def patient_journal_fields(session: Session | None = None, row: dict[str, Any] | None = None) -> tuple[str, str]:
+    """Topic + body for the patient Journal UI."""
+    if session is not None:
+        if (session.patient_summary or "").strip():
+            return (
+                (session.patient_topic or "How you've been feeling").strip()[:80],
+                session.patient_summary.strip()[:720],
+            )
+        if session.answers:
+            return build_patient_journal_fallback(session)
+        note = (session.note or "").strip()
+        return ("How you've been feeling", note[:480] if note else "")
+
+    row = row or {}
+    topic = str(row.get("patient_topic") or "").strip()
+    summary = str(row.get("patient_summary") or "").strip()
+    if summary:
+        return (topic or "How you've been feeling")[:80], summary[:720]
+    answers = row.get("answers") or {}
+    if answers:
+        try:
+            return build_patient_journal_fallback(session_from_record(row))
+        except Exception:
+            pass
+    note = str(row.get("note") or "").strip()
+    # Hide raw clinical dumps in the patient UI.
+    if any(tok in note for tok in ("PRESENT", "ABSENT", "CLEAR_BUT_MANAGEABLE", "UNSURE")):
+        return (
+            "How you've been feeling",
+            "You completed a check-in about your mood. Open the details with your clinician for a full review.",
+        )
+    first = note.split(";")[0].strip()[:80] if note else "How you've been feeling"
+    return first or "How you've been feeling", note[:480]
 
 
 def prior_brief(row: dict[str, Any] | None) -> str:
@@ -221,6 +1270,8 @@ def build_memory(session: Session) -> dict[str, Any]:
 
 
 def _file_write_record(rec: dict[str, Any], *, dropped: bool = False) -> None:
+    if not _use_file_store():
+        return
     data = _load()
     rec = {**rec, "dropped": dropped}
     data["by_session"][rec["session_id"]] = rec
@@ -235,9 +1286,73 @@ def _file_write_record(rec: dict[str, Any], *, dropped: bool = False) -> None:
 
 
 def _file_write_memory(patient_id: str, mem: dict[str, Any]) -> None:
+    if not _use_file_store():
+        return
     data = _load()
     data["memory"][patient_id] = {**mem, "patient_id": patient_id, "updated_at": time.time()}
     _save(data)
+
+
+def clear_patient_memory(patient_id: str | None) -> None:
+    """Wipe return-visit memory so a fresh intake does not open with 'Last time…'."""
+    if not patient_id:
+        return
+    try:
+        from karma.db import clear_memory, db_available
+
+        if db_available():
+            clear_memory(patient_id)
+            return
+    except Exception:
+        if not _use_file_store():
+            return
+    if not _use_file_store():
+        return
+    data = _load()
+    if patient_id in data.get("memory", {}):
+        del data["memory"][patient_id]
+        _save(data)
+
+
+def refresh_patient_memory(patient_id: str | None) -> None:
+    """
+    After a discard: rebuild memory from the newest remaining useful intake,
+    or clear it entirely when nothing is left.
+    """
+    if not patient_id:
+        return
+    remaining = for_patient(patient_id, useful_only=True)
+    if not remaining:
+        clear_patient_memory(patient_id)
+        return
+    latest = remaining[0]
+    sid = latest.get("session_id")
+    live = None
+    try:
+        from karma.session import SESSIONS
+
+        live = SESSIONS.get(sid) if sid else None
+    except Exception:
+        live = None
+    if live is None and sid:
+        try:
+            live = session_from_record(latest)
+        except Exception:
+            live = None
+    if live is None:
+        clear_patient_memory(patient_id)
+        return
+    mem = build_memory(live)
+    try:
+        from karma.db import db_available, upsert_memory
+
+        if db_available():
+            upsert_memory(patient_id, mem)
+            return
+    except Exception:
+        if not _use_file_store():
+            return
+    _file_write_memory(patient_id, mem)
 
 
 def _record(session: Session) -> dict[str, Any]:
@@ -245,11 +1360,17 @@ def _record(session: Session) -> dict[str, Any]:
     from karma.clinical import simple_impression
 
     dx, findings = simple_impression(session)
+    # Prefer Mood MVP rule-engine label when the interview has finalized.
+    if session.diagnosis:
+        dx = session.diagnosis
     return {
         "session_id": session.id,
         "created_at": session.created_at,
         "updated_at": time.time(),
         "note": session.note or build_note(session),
+        "patient_topic": session.patient_topic or "",
+        "patient_summary": session.patient_summary or "",
+        "cds_ai_rationale": session.cds_ai_rationale,
         "complete": session.complete,
         "assigned_to": session.assigned_to,
         "assigned_name": session.assigned_name,
@@ -271,6 +1392,29 @@ def _record(session: Session) -> dict[str, Any]:
         "answered_count": len(session.answers),
         "impression": dx,
         "findings": findings,
+        "diagnosis": session.diagnosis,
+        "diagnosis_report": session.diagnosis_report,
+        "bipolar_block_open": session.bipolar_block_open,
+        "safety_block_open": session.safety_block_open,
+        "safety_triggered": session.safety_triggered,
+        "safety_only": session.safety_only,
+        "safety_disposition": session.safety_disposition,
+        "safety_sr13_detail": session.safety_sr13_detail,
+        "safety_trigger_evidence": session.safety_trigger_evidence,
+        "safety_trigger_reason": session.safety_trigger_reason,
+        "features": dict(session.features),
+        "pathway": list(session.pathway),
+        "clinician_meta": {
+            "current_qid": session.current_qid,
+            "safety_triggered": session.safety_triggered,
+            "safety_only": session.safety_only,
+            "safety_disposition": session.safety_disposition,
+            "safety_sr13_detail": session.safety_sr13_detail,
+            "safety_trigger_evidence": session.safety_trigger_evidence,
+            "safety_trigger_reason": session.safety_trigger_reason,
+            "diagnosis": session.diagnosis,
+            "cds_ai_rationale": session.cds_ai_rationale,
+        },
     }
 
 
@@ -289,8 +1433,10 @@ def refresh_and_save(session: Session) -> dict[str, Any]:
             upsert_intake(rec)
             if session.patient_user_id:
                 upsert_memory(session.patient_user_id, build_memory(session))
+            return rec
     except Exception:
-        pass
+        if not _use_file_store():
+            return rec
     _file_write_record(rec, dropped=False)
     if session.patient_user_id:
         _file_write_memory(session.patient_user_id, build_memory(session))
@@ -305,8 +1451,12 @@ def drop_session(session_id: str | None) -> None:
 
         if db_available():
             mark_intake_dropped(session_id)
+            return
     except Exception:
-        pass
+        if not _use_file_store():
+            return
+    if not _use_file_store():
+        return
     data = _load()
     rec = data["by_session"].get(session_id)
     if rec:
@@ -318,6 +1468,43 @@ def drop_session(session_id: str | None) -> None:
                 r for r in data["by_patient"].get(key, []) if r.get("session_id") != session_id
             ]
         _save(data)
+
+
+def discard_patient_session(patient_id: str | None, session_id: str | None) -> bool:
+    """Patient-initiated discard: hide the intake from journal + clinician caseload."""
+    from karma.session import SESSIONS
+
+    if not patient_id or not session_id:
+        return False
+    sid = str(session_id).strip()
+    if not sid:
+        return False
+
+    live = SESSIONS.get(sid)
+    if live is not None:
+        if live.patient_user_id and live.patient_user_id != patient_id:
+            return False
+        if not live.patient_user_id:
+            # Anonymous / unowned live session — only allow if nothing else claims it.
+            row = for_session(sid)
+            if row and row.get("patient_user_id") and row.get("patient_user_id") != patient_id:
+                return False
+        SESSIONS.pop(sid, None)
+        drop_session(sid)
+        refresh_patient_memory(patient_id)
+        return True
+
+    row = for_session(sid)
+    if not row:
+        # Already gone — still scrub stale return-visit memory.
+        refresh_patient_memory(patient_id)
+        return True
+    owner = row.get("patient_user_id") or row.get("patient_id")
+    if owner and owner != patient_id:
+        return False
+    drop_session(sid)
+    refresh_patient_memory(patient_id)
+    return True
 
 
 def drop_empty_for_patient(patient_id: str | None) -> None:
@@ -342,9 +1529,13 @@ def for_patient(
 
         if db_available():
             rows = intakes_for_patient(patient_id, include_dropped=not useful_only)
+        elif not _use_file_store():
+            rows = []
     except Exception:
         rows = []
-    if not rows:
+        if not _use_file_store():
+            return []
+    if not rows and _use_file_store():
         rows = list(_load()["by_patient"].get(patient_id, []))
         rows.extend(
             r
@@ -367,11 +1558,12 @@ def for_session(session_id: str | None) -> dict[str, Any] | None:
         from karma.db import db_available, get_intake
 
         if db_available():
-            row = get_intake(session_id)
-            if row:
-                return row
+            return get_intake(session_id)
+        if not _use_file_store():
+            return None
     except Exception:
-        pass
+        if not _use_file_store():
+            return None
     return _load()["by_session"].get(session_id)
 
 
@@ -382,11 +1574,12 @@ def memory_for(patient_id: str | None) -> dict[str, Any]:
         from karma.db import db_available, get_memory
 
         if db_available():
-            row = get_memory(patient_id)
-            if row:
-                return row
+            return get_memory(patient_id) or {}
+        if not _use_file_store():
+            return {}
     except Exception:
-        pass
+        if not _use_file_store():
+            return {}
     return dict(_load()["memory"].get(patient_id) or {})
 
 
@@ -400,9 +1593,13 @@ def list_useful_intakes(*, clinician_id: str | None = None, staff: bool = False)
                 clinician_id=None if staff else clinician_id,
                 include_dropped=False,
             )
+        elif not _use_file_store():
+            return []
     except Exception:
         rows = []
-    if not rows:
+        if not _use_file_store():
+            return []
+    if not rows and _use_file_store():
         rows = [r for r in _load()["by_session"].values() if is_useful(rec=r)]
         if clinician_id and not staff:
             rows = [r for r in rows if r.get("assigned_to") == clinician_id]
@@ -422,6 +1619,30 @@ def group_patient_profiles(records: list[dict[str, Any]]) -> list[dict[str, Any]
     for key, rows in buckets.items():
         rows.sort(key=lambda r: r.get("created_at") or 0, reverse=True)
         latest = rows[0]
+        triggered_rows = [
+            r
+            for r in rows
+            if r.get("safety_triggered")
+            or r.get("safetyLabel") == "Safety triggered"
+            or "safety_triggered" in {str(x).lower() for x in (r.get("safety_flags") or [])}
+        ]
+        if triggered_rows:
+            # Open the newest safety-triggered intake; keep them pinned red.
+            pick = triggered_rows[0]
+            latest = {
+                **latest,
+                **pick,
+                "safety": "red",
+                "safetyLabel": "Safety triggered",
+                "safety_triggered": True,
+                "immediate_attention": True,
+                "impression": pick.get("impression") or "Safety triggered",
+                "direction": pick.get("direction") or "Safety triggered",
+            }
+        elif any(r.get("immediate_attention") or r.get("safety") == "red" for r in rows):
+            latest = {**latest, "safety": "red", "immediate_attention": True}
+            if not latest.get("safetyLabel") or latest.get("safetyLabel") == "Clear":
+                latest["safetyLabel"] = "Flagged"
         latest_id = latest.get("session_id") or latest.get("id")
         calls = [
             {
@@ -447,27 +1668,45 @@ def group_patient_profiles(records: list[dict[str, Any]]) -> list[dict[str, Any]
                 or f"Intake {(latest_id or key)[:6]}",
             }
         )
-    profiles.sort(key=lambda r: r.get("created_at") or 0, reverse=True)
+    # Safety-triggered patients first, then newest.
+    profiles.sort(
+        key=lambda r: (
+            0 if (r.get("safety_triggered") or r.get("safetyLabel") == "Safety triggered") else 1,
+            0 if r.get("immediate_attention") or r.get("safety") == "red" else 1,
+            -(r.get("created_at") or 0),
+        )
+    )
     return profiles
 
-
 def save_signoff(payload: dict[str, Any]) -> dict[str, Any]:
+    final_dx = (payload.get("final_diagnosis") or "").strip()
+    comment = payload.get("comment") or ""
+    if final_dx and "Final diagnosis:" not in comment:
+        comment = f"{comment}\nFinal diagnosis: {final_dx}".strip() if comment else f"Final diagnosis: {final_dx}"
     rec = {
         "session_id": payload["session_id"],
         "clinician_id": payload.get("clinician_id"),
         "clinician_name": payload.get("clinician_name"),
         "decision": payload.get("decision"),
-        "comment": payload.get("comment") or "",
+        "comment": comment,
+        "final_diagnosis": final_dx,
         "checklist": payload.get("checklist") or [],
         "signed_at": time.time(),
     }
+    db_payload = {**payload, "comment": comment}
     try:
         from karma.db import db_available, upsert_signoff
 
         if db_available():
-            rec = upsert_signoff(payload)
+            stored = upsert_signoff(db_payload)
+            stored["final_diagnosis"] = final_dx
+            rec = {**rec, **{k: stored.get(k, rec.get(k)) for k in rec}}
+            return rec
     except Exception:
-        pass
+        if not _use_file_store():
+            return rec
+    if not _use_file_store():
+        return rec
     data = _load()
     data["sign_offs"][rec["session_id"]] = rec
     _save(data)
@@ -481,11 +1720,12 @@ def signoff_for(session_id: str | None) -> dict[str, Any] | None:
         from karma.db import db_available, get_signoff
 
         if db_available():
-            row = get_signoff(session_id)
-            if row:
-                return row
+            return get_signoff(session_id)
+        if not _use_file_store():
+            return None
     except Exception:
-        pass
+        if not _use_file_store():
+            return None
     return _load()["sign_offs"].get(session_id)
 
 
@@ -498,8 +1738,12 @@ def save_annotation(session_id: str, meta: dict[str, Any]) -> dict[str, Any]:
             row = patch_intake_meta(session_id, meta)
             if row:
                 return row.get("clinician_meta") or merged
+            return merged
     except Exception:
-        pass
+        if not _use_file_store():
+            return merged
+    if not _use_file_store():
+        return merged
     data = _load()
     rec = data["by_session"].get(session_id) or {"session_id": session_id}
     current = dict(rec.get("clinician_meta") or {})
@@ -520,6 +1764,13 @@ def session_from_record(row: dict[str, Any]) -> Session:
     s.answers = {k: (v if isinstance(v, dict) else {"value": v}) for k, v in raw.items()}
     s.safety_flags = list(row.get("safety_flags") or [])
     s.note = row.get("note") or ""
+    s.patient_topic = str(row.get("patient_topic") or "")
+    s.patient_summary = str(row.get("patient_summary") or "")
+    raw_rationale = row.get("cds_ai_rationale")
+    if not isinstance(raw_rationale, dict):
+        meta0 = row.get("clinician_meta") if isinstance(row.get("clinician_meta"), dict) else {}
+        raw_rationale = meta0.get("cds_ai_rationale")
+    s.cds_ai_rationale = raw_rationale if isinstance(raw_rationale, dict) else None
     s.complete = bool(row.get("complete"))
     s.language_code = row.get("language_code") or "hi-IN"
     s.assigned_to = row.get("assigned_to")
@@ -527,6 +1778,49 @@ def session_from_record(row: dict[str, Any]) -> Session:
     s.patient_user_id = row.get("patient_user_id")
     s.patient_name = row.get("patient_name")
     s.current_qid = row.get("current_qid")
+    s.diagnosis = row.get("diagnosis")
+    s.diagnosis_report = row.get("diagnosis_report")
+    s.bipolar_block_open = bool(row.get("bipolar_block_open"))
+    s.features = dict(row.get("features") or {})
+    s.pathway = list(row.get("pathway") or [])
+    meta = row.get("clinician_meta") if isinstance(row.get("clinician_meta"), dict) else {}
+    s.safety_triggered = bool(
+        row.get("safety_triggered")
+        or meta.get("safety_triggered")
+        or "safety_triggered" in {str(x).lower() for x in (row.get("safety_flags") or [])}
+    )
+    s.safety_disposition = (
+        row.get("safety_disposition")
+        or meta.get("safety_disposition")
+        or None
+    )
+    s.safety_sr13_detail = (
+        row.get("safety_sr13_detail")
+        or meta.get("safety_sr13_detail")
+        or None
+    )
+    # Do NOT force safety_only from safety_triggered — SR13 PRESENT clears
+    # safety_only so the mood route can resume after an interrupt.
+    s.safety_only = bool(row.get("safety_only") or meta.get("safety_only"))
+    if s.safety_disposition == "urgent_stop":
+        s.safety_only = True
+    s.safety_trigger_evidence = str(
+        row.get("safety_trigger_evidence") or meta.get("safety_trigger_evidence") or ""
+    )
+    s.safety_trigger_reason = str(
+        row.get("safety_trigger_reason") or meta.get("safety_trigger_reason") or ""
+    )
+    s.safety_block_open = bool(row.get("safety_block_open") or s.safety_triggered)
+    if is_answered(s.answers, "SR13") and not s.safety_disposition:
+        try:
+            s.apply_sr13_disposition()
+        except Exception:
+            pass
+    if s.answers and not s.features:
+        try:
+            s.update_clinical_state()
+        except Exception:
+            pass
     transcript = row.get("transcript") or []
     if transcript:
         for turn in transcript:
@@ -564,6 +1858,40 @@ def latest_open_for_patient(patient_id: str | None):
         if stored and stored.turns and not stored.complete and stored.patient_user_id == patient_id:
             return stored
     return None
+
+
+def latest_complete_for_patient(patient_id: str | None):
+    """Newest finished intake for this patient, if any."""
+    from karma.session import SESSIONS
+
+    if not patient_id:
+        return None
+    live = [
+        s
+        for s in SESSIONS.values()
+        if s.patient_user_id == patient_id and s.complete and is_useful(s)
+    ]
+    live.sort(key=lambda s: s.created_at, reverse=True)
+    if live:
+        return live[0]
+    for row in for_patient(patient_id):
+        if not row.get("complete"):
+            continue
+        stored = resolve_session(row.get("session_id"))
+        if stored and stored.complete and is_useful(stored) and stored.patient_user_id == patient_id:
+            return stored
+    return None
+
+
+def patient_intake_status(patient_id: str | None) -> dict[str, Any]:
+    open_s = latest_open_for_patient(patient_id)
+    complete_s = latest_complete_for_patient(patient_id)
+    return {
+        "open_session_id": open_s.id if open_s else None,
+        "latest_complete_session_id": complete_s.id if complete_s else None,
+        "has_open_intake": open_s is not None,
+        "has_complete_intake": complete_s is not None,
+    }
 
 
 def resolve_session(session_id: str | None):

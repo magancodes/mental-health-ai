@@ -92,6 +92,12 @@ def _epoch(value: Any) -> float | None:
 
 
 def _intake_row(row: dict[str, Any]) -> dict[str, Any]:
+    meta = row.get("clinician_meta") or {}
+    journal = meta.get("patient_journal") if isinstance(meta, dict) else None
+    journal = journal if isinstance(journal, dict) else {}
+    rationale = None
+    if isinstance(meta, dict) and isinstance(meta.get("cds_ai_rationale"), dict):
+        rationale = meta.get("cds_ai_rationale")
     return {
         "session_id": row.get("id") or row.get("session_id"),
         "patient_user_id": row.get("patient_id") or row.get("patient_user_id"),
@@ -105,14 +111,17 @@ def _intake_row(row: dict[str, Any]) -> dict[str, Any]:
         "answers": row.get("answers") or {},
         "safety_flags": row.get("safety_flags") or [],
         "note": row.get("note") or "",
+        "patient_topic": journal.get("topic") or row.get("patient_topic") or "",
+        "patient_summary": journal.get("summary") or row.get("patient_summary") or "",
+        "cds_ai_rationale": rationale,
         "coverage_pct": row.get("coverage") if row.get("coverage") is not None else row.get("coverage_pct") or 0,
         "answered_count": row.get("answered_count") or 0,
         "recent_utterances": row.get("recent_utterances") or [],
         "covered_gates": row.get("covered_gates") or [],
         "left_gates": row.get("left_gates") or [],
-        "clinician_meta": row.get("clinician_meta") or {},
+        "clinician_meta": meta,
         "transcript": row.get("transcript") or [],
-        "current_qid": (row.get("clinician_meta") or {}).get("current_qid")
+        "current_qid": (meta if isinstance(meta, dict) else {}).get("current_qid")
         or row.get("current_qid"),
     }
 
@@ -246,6 +255,14 @@ def set_patient_clinician(patient_id: str, clinician_id: str) -> None:
 
 def upsert_intake(rec: dict[str, Any]) -> None:
     created = rec.get("created_at") or time.time()
+    meta = dict(rec.get("clinician_meta") or {})
+    if rec.get("patient_topic") or rec.get("patient_summary"):
+        meta["patient_journal"] = {
+            "topic": rec.get("patient_topic") or "",
+            "summary": rec.get("patient_summary") or "",
+        }
+    if rec.get("cds_ai_rationale"):
+        meta["cds_ai_rationale"] = rec.get("cds_ai_rationale")
     with connect() as conn:
         conn.execute(
             """
@@ -276,7 +293,8 @@ def upsert_intake(rec: dict[str, Any]) -> None:
               recent_utterances = excluded.recent_utterances,
               covered_gates = excluded.covered_gates,
               left_gates = excluded.left_gates,
-              clinician_meta = coalesce(public.intakes.clinician_meta, '{}'::jsonb),
+              clinician_meta = coalesce(public.intakes.clinician_meta, '{}'::jsonb)
+                                 || excluded.clinician_meta,
               transcript = excluded.transcript
             """,
             (
@@ -296,7 +314,7 @@ def upsert_intake(rec: dict[str, Any]) -> None:
                 Json(rec.get("recent_utterances") or []),
                 Json(rec.get("covered_gates") or []),
                 Json(rec.get("left_gates") or []),
-                Json(rec.get("clinician_meta") or {}),
+                Json(meta),
                 Json(rec.get("transcript") or []),
             ),
         )
@@ -396,6 +414,17 @@ def get_memory(patient_id: str | None) -> dict[str, Any] | None:
     d = dict(row)
     d["updated_at"] = _epoch(d.get("updated_at"))
     return d
+
+
+def clear_memory(patient_id: str | None) -> None:
+    if not patient_id:
+        return
+    with connect() as conn:
+        conn.execute(
+            "delete from public.patient_memory where patient_id = %s",
+            (patient_id,),
+        )
+        conn.commit()
 
 
 def upsert_signoff(payload: dict[str, Any]) -> dict[str, Any]:

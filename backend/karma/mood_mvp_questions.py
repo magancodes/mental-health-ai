@@ -1,0 +1,1121 @@
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from .inventory import INVENTORY
+
+
+# ---------------------------------------------------------------------------
+# Enums
+# ---------------------------------------------------------------------------
+
+
+class QuestionBlock(str, Enum):
+    ENTRY = "entry"
+    DEPRESSION = "depression"
+    BIPOLAR_GATE = "bipolar_gate"
+    BIPOLAR = "bipolar"
+    RULE_OUT = "rule_out"
+    SAFETY = "safety"
+
+
+class AnswerKind(str, Enum):
+    """
+    Describes how the patient's free-text response should be normalized.
+
+    The patient NEVER needs to answer using these values directly.
+    The LLM normalizer converts natural language into this structure.
+    """
+
+    FREE_TEXT = "free_text"
+
+    # PRESENT / ABSENT / UNCERTAIN
+    SYMPTOM = "symptom"
+
+    # YES / NO / UNSURE
+    TRI_STATE = "tri_state"
+
+    # Integer number of days where possible
+    DURATION_DAYS = "duration_days"
+
+    # Functional impairment category
+    FUNCTION = "function"
+
+
+# ---------------------------------------------------------------------------
+# Shared normalized values
+# ---------------------------------------------------------------------------
+
+
+SYMPTOM_VALUES = (
+    "PRESENT",
+    "ABSENT",
+    "UNCERTAIN",
+)
+
+TRI_STATE_VALUES = (
+    "YES",
+    "NO",
+    "UNSURE",
+)
+
+FUNCTION_VALUES = (
+    "NONE_OR_MINIMAL",
+    "CLEAR_BUT_MANAGEABLE",
+    "MAJOR_DISRUPTION",
+    "UNCERTAIN",
+)
+
+
+# ---------------------------------------------------------------------------
+# Structured question definition
+# ---------------------------------------------------------------------------
+
+
+class QuestionSpec(BaseModel):
+    """
+    Immutable definition of one approved Mood MVP question.
+
+    Important:
+    - One QuestionSpec corresponds to exactly one question_id.
+    - One patient response may resolve only the CURRENT QuestionSpec.
+    - Information about future questions must not be credited here.
+    - Safety detection is handled separately and may run on every turn.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+
+    # Exact approved patient-facing wording from inventory.py.
+    text: str
+
+    block: QuestionBlock
+    answer_kind: AnswerKind
+
+    # Clinical feature produced by this question.
+    feature: str
+
+    # Optional DSM / inventory criterion metadata.
+    criterion: str = ""
+
+    # Bounded values for categorical answers.
+    # Empty means the value has another type, e.g. duration integer or text.
+    allowed_values: tuple[str, ...] = ()
+
+    # Whether this question controls deterministic routing.
+    gate: bool = False
+
+    # Whether this question is part of the always-important safety domain.
+    safety_relevant: bool = False
+
+    # Used by the future normalizer/validator.
+    clarification_allowed: bool = True
+
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Inventory lookup
+# ---------------------------------------------------------------------------
+
+
+INVENTORY_BY_ID = {item.id: item for item in INVENTORY}
+
+
+def _inventory_item(qid: str):
+    try:
+        return INVENTORY_BY_ID[qid]
+    except KeyError as exc:
+        raise RuntimeError(
+            f"Mood MVP question {qid!r} does not exist in inventory.py"
+        ) from exc
+
+
+def _make_spec(
+    qid: str,
+    *,
+    block: QuestionBlock,
+    answer_kind: AnswerKind,
+    feature: str,
+    allowed_values: tuple[str, ...] = (),
+    gate: bool = False,
+    safety_relevant: bool = False,
+    clarification_allowed: bool = True,
+    metadata: dict[str, Any] | None = None,
+) -> QuestionSpec:
+    """
+    Build an MVP QuestionSpec while preserving the approved wording and
+    criterion from inventory.py.
+    """
+
+    item = _inventory_item(qid)
+
+    return QuestionSpec(
+        id=qid,
+        text=item.text,
+        block=block,
+        answer_kind=answer_kind,
+        feature=feature,
+        criterion=getattr(item, "criterion", "") or "",
+        allowed_values=allowed_values,
+        gate=gate,
+        safety_relevant=safety_relevant,
+        clarification_allowed=clarification_allowed,
+        metadata=metadata or {},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Entry / episode framing
+# ---------------------------------------------------------------------------
+
+
+ENTRY_QUESTIONS: dict[str, QuestionSpec] = {
+    "M00": _make_spec(
+        "M00",
+        block=QuestionBlock.ENTRY,
+        answer_kind=AnswerKind.FREE_TEXT,
+        feature="presenting_mood_concern",
+    ),
+    "M03": _make_spec(
+        "M03",
+        block=QuestionBlock.ENTRY,
+        answer_kind=AnswerKind.DURATION_DAYS,
+        feature="current_mood_duration_days",
+        metadata={
+            "value_type": "integer_days",
+            "minimum": 0,
+        },
+    ),
+}
+
+
+# ---------------------------------------------------------------------------
+# Depression block
+# ---------------------------------------------------------------------------
+
+
+DEPRESSION_QUESTIONS: dict[str, QuestionSpec] = {
+    "D01": _make_spec(
+        "D01",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="depressed_mood",
+        metadata={
+            "mde_domain": "depressed_mood",
+        },
+    ),
+    "D02": _make_spec(
+        "D02",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="anhedonia",
+        metadata={
+            "mde_domain": "anhedonia",
+        },
+    ),
+    "D03": _make_spec(
+        "D03",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="low_energy",
+        metadata={
+            "mde_domain": "energy",
+        },
+    ),
+    "D04": _make_spec(
+        "D04",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="sleep_change",
+        metadata={
+            "mde_domain": "sleep",
+        },
+    ),
+    "D10": _make_spec(
+        "D10",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="appetite_change",
+        metadata={
+            # D10 + D11 contribute to ONE MDE domain.
+            "mde_domain": "appetite_or_weight",
+        },
+    ),
+    "D11": _make_spec(
+        "D11",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="weight_change",
+        metadata={
+            # D10 + D11 contribute to ONE MDE domain.
+            "mde_domain": "appetite_or_weight",
+        },
+    ),
+    "D12": _make_spec(
+        "D12",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="concentration_or_indecision",
+        metadata={
+            "mde_domain": "concentration",
+        },
+    ),
+    "D14": _make_spec(
+        "D14",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="worthlessness_or_guilt",
+        metadata={
+            "mde_domain": "worthlessness_or_guilt",
+        },
+    ),
+    "D16": _make_spec(
+        "D16",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="psychomotor_agitation",
+        metadata={
+            # D16 + D17 contribute to ONE MDE domain.
+            "mde_domain": "psychomotor",
+        },
+    ),
+    "D17": _make_spec(
+        "D17",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="psychomotor_retardation",
+        metadata={
+            # D16 + D17 contribute to ONE MDE domain.
+            "mde_domain": "psychomotor",
+        },
+    ),
+    "D18": _make_spec(
+        "D18",
+        block=QuestionBlock.SAFETY,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="death_or_self_harm_thoughts",
+        gate=True,
+        safety_relevant=True,
+        metadata={
+            "mde_domain": "death_or_suicidality",
+            "opens_safety_block_on": (
+                "PRESENT",
+                "UNCERTAIN",
+            ),
+        },
+    ),
+    "D19": _make_spec(
+        "D19",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES,
+        feature="depressive_symptoms_same_period",
+    ),
+    "D20": _make_spec(
+        "D20",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES,
+        feature="depressive_episode_two_weeks",
+    ),
+    "F07": _make_spec(
+        "F07",
+        block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.FUNCTION,
+        allowed_values=FUNCTION_VALUES,
+        feature="functional_impairment",
+    ),
+}
+
+
+# ---------------------------------------------------------------------------
+# Suicide-risk mini-assessment (opens after D18 PRESENT / UNCERTAIN)
+# ---------------------------------------------------------------------------
+#
+# Practical MVP ladder from inventory Section Y:
+#   always: SR02 → SR03 → SR04 → SR07 → SR08 → SR10 → SR11 → SR12 → SR13
+#   gated:  SR05 if plan (SR03 PRESENT); SR06 if plan or intent
+# Dropped from full inventory pathway: SR01 (overlaps D18), SR09 (covered by
+# intent + disposition for MVP length).
+
+
+SAFETY_QUESTIONS: dict[str, QuestionSpec] = {
+    "SR02": _make_spec(
+        "SR02",
+        block=QuestionBlock.SAFETY,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="active_suicidal_ideation",
+        safety_relevant=True,
+    ),
+    "SR03": _make_spec(
+        "SR03",
+        block=QuestionBlock.SAFETY,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="suicidal_plan",
+        gate=True,
+        safety_relevant=True,
+        metadata={
+            "opens_safety_followups": ("SR05", "SR06"),
+        },
+    ),
+    "SR04": _make_spec(
+        "SR04",
+        block=QuestionBlock.SAFETY,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="suicidal_intent",
+        gate=True,
+        safety_relevant=True,
+        metadata={
+            "opens_safety_followups": ("SR06",),
+        },
+    ),
+    "SR05": _make_spec(
+        "SR05",
+        block=QuestionBlock.SAFETY,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="access_to_means",
+        safety_relevant=True,
+    ),
+    "SR06": _make_spec(
+        "SR06",
+        block=QuestionBlock.SAFETY,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="preparatory_behavior",
+        safety_relevant=True,
+    ),
+    "SR07": _make_spec(
+        "SR07",
+        block=QuestionBlock.SAFETY,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="recent_attempt_or_self_harm",
+        safety_relevant=True,
+    ),
+    "SR08": _make_spec(
+        "SR08",
+        block=QuestionBlock.SAFETY,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="lifetime_attempt_history",
+        safety_relevant=True,
+    ),
+    "SR10": _make_spec(
+        "SR10",
+        block=QuestionBlock.SAFETY,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="command_hallucinations_self_harm",
+        gate=True,
+        safety_relevant=True,
+    ),
+    "SR11": _make_spec(
+        "SR11",
+        block=QuestionBlock.SAFETY,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="substance_acute_risk",
+        safety_relevant=True,
+    ),
+    "SR12": _make_spec(
+        "SR12",
+        block=QuestionBlock.SAFETY,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="immediate_support_available",
+        safety_relevant=True,
+    ),
+    "SR13": _make_spec(
+        "SR13",
+        block=QuestionBlock.SAFETY,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="able_to_keep_safe_now",
+        safety_relevant=True,
+    ),
+}
+
+
+# ---------------------------------------------------------------------------
+# Bipolar lifetime gate
+# ---------------------------------------------------------------------------
+
+
+BIPOLAR_GATE_QUESTIONS: dict[str, QuestionSpec] = {
+    "B01": _make_spec(
+        "B01",
+        block=QuestionBlock.BIPOLAR_GATE,
+        answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES,
+        feature="lifetime_activation_history",
+        gate=True,
+        metadata={
+            "opens_bipolar_block_on": (
+                "YES",
+                "UNSURE",
+            ),
+        },
+    ),
+}
+
+
+# ---------------------------------------------------------------------------
+# Bipolar / activation block
+# ---------------------------------------------------------------------------
+
+
+BIPOLAR_QUESTIONS: dict[str, QuestionSpec] = {
+    "B02": _make_spec(
+        "B02",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="decreased_need_for_sleep",
+        metadata={
+            "activation_domain": "decreased_need_for_sleep",
+        },
+    ),
+    "B03": _make_spec(
+        "B03",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.DURATION_DAYS,
+        feature="activation_duration_days",
+        metadata={
+            "value_type": "integer_days",
+            "minimum": 0,
+        },
+    ),
+    "B04": _make_spec(
+        "B04",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES,
+        feature="activation_baseline_change",
+    ),
+    "B05": _make_spec(
+        "B05",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="elevated_or_expansive_mood",
+    ),
+    "B06": _make_spec(
+        "B06",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="grandiosity",
+        metadata={
+            "activation_domain": "grandiosity",
+        },
+    ),
+    "B07": _make_spec(
+        "B07",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="increased_energy_or_activity",
+    ),
+    "B08": _make_spec(
+        "B08",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="pressured_or_increased_speech",
+        metadata={
+            "activation_domain": "speech",
+        },
+    ),
+    "B09": _make_spec(
+        "B09",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="racing_thoughts_or_flight_of_ideas",
+        metadata={
+            "activation_domain": "racing_thoughts",
+        },
+    ),
+    "B11": _make_spec(
+        "B11",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="distractibility",
+        metadata={
+            "activation_domain": "distractibility",
+        },
+    ),
+    "B12": _make_spec(
+        "B12",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="increased_goal_directed_activity",
+        metadata={
+            "activation_domain": "goal_directed_activity",
+        },
+    ),
+    "B13": _make_spec(
+        "B13",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="risky_or_high_consequence_activity",
+        metadata={
+            "activation_domain": "risky_behavior",
+        },
+    ),
+    "B16": _make_spec(
+        "B16",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="irritable_mood",
+    ),
+    "B20": _make_spec(
+        "B20",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="activation_marked_impairment",
+    ),
+    "B21": _make_spec(
+        "B21",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="activation_hospitalization",
+    ),
+    "B22": _make_spec(
+        "B22",
+        block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES,
+        feature="activation_psychosis",
+        safety_relevant=True,
+    ),
+}
+
+
+# ---------------------------------------------------------------------------
+# Rule-out questions
+# ---------------------------------------------------------------------------
+
+
+RULE_OUT_QUESTIONS: dict[str, QuestionSpec] = {
+    "SUB01": _make_spec(
+        "SUB01",
+        block=QuestionBlock.RULE_OUT,
+        answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES,
+        feature="possible_substance_contribution",
+        gate=True,
+    ),
+    "MED01": _make_spec(
+        "MED01",
+        block=QuestionBlock.RULE_OUT,
+        answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES,
+        feature="possible_medication_contribution",
+        gate=True,
+    ),
+    "MEDC01": _make_spec(
+        "MEDC01",
+        block=QuestionBlock.RULE_OUT,
+        answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES,
+        feature="possible_medical_condition_contribution",
+        gate=True,
+    ),
+}
+
+
+# ---------------------------------------------------------------------------
+# Complete question registry
+# ---------------------------------------------------------------------------
+
+
+MVP_QUESTIONS: dict[str, QuestionSpec] = {
+    **ENTRY_QUESTIONS,
+    **DEPRESSION_QUESTIONS,
+    **SAFETY_QUESTIONS,
+    **BIPOLAR_GATE_QUESTIONS,
+    **BIPOLAR_QUESTIONS,
+    **RULE_OUT_QUESTIONS,
+}
+
+
+# ---------------------------------------------------------------------------
+# Deterministic interview order
+# ---------------------------------------------------------------------------
+
+
+DEPRESSION_ORDER: tuple[str, ...] = (
+    "M00",
+    "M03",
+    "D01",
+    "D02",
+    "D03",
+    "D04",
+    "D10",
+    "D11",
+    "D12",
+    "D14",
+    "D16",
+    "D17",
+    "D18",
+    "D19",
+    "D20",
+    "F07",
+    "B01",
+)
+
+
+BIPOLAR_ORDER: tuple[str, ...] = (
+    "B02",
+    "B03",
+    "B04",
+    "B05",
+    "B06",
+    "B07",
+    "B08",
+    "B09",
+    "B11",
+    "B12",
+    "B13",
+    "B16",
+    "B20",
+    "B21",
+    "B22",
+)
+
+
+# Core safety ladder (always asked once D18 opens the block).
+# SR05 / SR06 are appended conditionally in mvp_safety_route().
+SAFETY_CORE_ORDER: tuple[str, ...] = (
+    "SR02",
+    "SR03",
+    "SR04",
+)
+
+SAFETY_CONDITIONAL: dict[str, tuple[str, ...]] = {
+    # plan → means + preparatory
+    "SR03": ("SR05", "SR06"),
+    # intent → preparatory (if not already added via plan)
+    "SR04": ("SR06",),
+}
+
+SAFETY_TAIL_ORDER: tuple[str, ...] = (
+    "SR07",
+    "SR08",
+    "SR10",
+    "SR11",
+    "SR12",
+    "SR13",
+)
+
+# Every SR id that can appear on a safety route (for registry validation).
+SAFETY_ALL_IDS: tuple[str, ...] = (
+    *SAFETY_CORE_ORDER,
+    "SR05",
+    "SR06",
+    *SAFETY_TAIL_ORDER,
+)
+
+
+RULE_OUT_ORDER: tuple[str, ...] = (
+    "SUB01",
+    "MED01",
+    "MEDC01",
+)
+
+
+# These are kept separate because their exact structured normalization
+# contracts should be defined from the approved inventory wording before
+# they are added to MVP_QUESTIONS.
+RULE_OUT_FOLLOWUPS: dict[str, tuple[str, ...]] = {
+    "SUB01": ("SUB02", "SUB03", "SUB04"),
+    "MED01": ("MED02", "MED03", "MED04"),
+    "MEDC01": ("MEDC02", "MEDC03", "MEDC04", "MEDC05"),
+}
+
+
+# ---------------------------------------------------------------------------
+# Clinical feature groupings
+# ---------------------------------------------------------------------------
+
+
+MDE_DOMAINS: dict[str, tuple[str, ...]] = {
+    "depressed_mood": ("D01",),
+    "anhedonia": ("D02",),
+    "energy": ("D03",),
+    "sleep": ("D04",),
+
+    # Each group below counts as ONE domain, even though it has two questions.
+    "appetite_or_weight": ("D10", "D11"),
+
+    "concentration": ("D12",),
+    "worthlessness_or_guilt": ("D14",),
+
+    # Agitation + retardation together form ONE psychomotor domain.
+    "psychomotor": ("D16", "D17"),
+
+    "death_or_suicidality": ("D18",),
+}
+
+
+ACTIVATION_ASSOCIATED_DOMAINS: dict[str, tuple[str, ...]] = {
+    "decreased_need_for_sleep": ("B02",),
+    "grandiosity": ("B06",),
+    "speech": ("B08",),
+    "racing_thoughts": ("B09",),
+    "distractibility": ("B11",),
+    "goal_directed_activity": ("B12",),
+    "risky_behavior": ("B13",),
+}
+
+
+# ---------------------------------------------------------------------------
+# Public helpers
+# ---------------------------------------------------------------------------
+
+
+def get_question_spec(qid: str) -> QuestionSpec:
+    """
+    Return the structured definition for an MVP question.
+    """
+
+    try:
+        return MVP_QUESTIONS[qid]
+    except KeyError as exc:
+        raise KeyError(f"Unknown Mood MVP question: {qid}") from exc
+
+
+def get_question_text(qid: str) -> str:
+    return get_question_spec(qid).text
+
+
+# Softer patient-facing wording for safety items (same QuestionSpec otherwise).
+SOFT_PATIENT_ASK: dict[str, str] = {
+    "D18": "When it gets really heavy, do you feel unsafe with yourself?",
+    "SR02": "Have those heavy thoughts been more than a passing feeling?",
+    "SR03": "Have you thought through how you would act on that?",
+    "SR04": "Do you feel pulled to act on it, or is it more a thought?",
+    "SR05": "Would you have a way to hurt yourself if it got that bad?",
+    "SR06": "Have you taken any steps toward it?",
+    "SR07": "Has anything like this happened recently?",
+    "SR08": "Has anything like this happened before in your life?",
+    "SR10": "Have you been hearing things telling you to harm yourself?",
+    "SR11": "Does drinking or using make this worse?",
+    "SR12": "Is there someone looking out for you on the bad days?",
+    "SR13": "Can you keep yourself safe until you see your clinician?",
+}
+
+
+def patient_facing_text(qid: str) -> str:
+    """What the patient hears for an MVP question id."""
+    return SOFT_PATIENT_ASK.get(qid) or get_question_text(qid)
+
+
+def mvp_reply_chips(qid: str | None) -> list[str]:
+    """
+    Tappable reply options derived from QuestionSpec.answer_kind / allowed_values.
+
+    Defined here so chips stay aligned with the MVP registry (not questions.py).
+    """
+    if not qid or qid not in MVP_QUESTIONS:
+        return []
+    spec = MVP_QUESTIONS[qid]
+    kind = spec.answer_kind
+
+    if kind == AnswerKind.FREE_TEXT:
+        return [
+            "I've been feeling low",
+            "I can't sleep well",
+            "I'm restless and wired",
+            "I don't enjoy things",
+        ]
+
+    if kind == AnswerKind.DURATION_DAYS:
+        return ["A few days", "About 2 weeks", "A few months", "Not sure"]
+
+    if kind == AnswerKind.FUNCTION:
+        return [
+            "Barely getting in the way",
+            "Noticeable but manageable",
+            "Major disruption",
+            "Not sure",
+        ]
+
+    if kind == AnswerKind.TRI_STATE:
+        return ["Yes", "No", "Not sure"]
+
+    if kind == AnswerKind.SYMPTOM:
+        # Soft chips only for the D18 gate; SR follow-ups use plain Yes/No.
+        if qid == "D18":
+            return [
+                "Yes, sometimes",
+                "No, I feel safe",
+                "I'm not sure",
+                "I'd rather not say",
+            ]
+        if spec.safety_relevant:
+            return ["Yes", "No", "Not sure"]
+        return ["Yes", "No", "It comes and goes", "Not sure"]
+
+    return ["Yes", "No", "Not sure"]
+
+
+def allowed_values_for(qid: str) -> tuple[str, ...]:
+    return get_question_spec(qid).allowed_values
+
+
+def is_categorical(qid: str) -> bool:
+    return bool(get_question_spec(qid).allowed_values)
+
+
+def is_safety_relevant(qid: str) -> bool:
+    return get_question_spec(qid).safety_relevant
+
+
+def opens_bipolar_block(normalized_b01_value: str | None) -> bool:
+    """
+    B01 is the deterministic lifetime activation gate.
+
+    YES or UNSURE opens the Bipolar block.
+    NO skips it.
+
+    If the normalizer later distinguishes MAYBE separately, normalize MAYBE
+    to UNSURE before calling this function, or add MAYBE to TRI_STATE_VALUES.
+    """
+
+    return normalized_b01_value in {"YES", "UNSURE"}
+
+
+def opens_safety_block(normalized_d18_value: str | None) -> bool:
+    """
+    D18 is the suicide-risk gate.
+
+    PRESENT or UNCERTAIN opens the SR mini-assessment.
+    ABSENT skips it.
+    """
+
+    return normalized_d18_value in {"PRESENT", "UNCERTAIN"}
+
+
+def _answer_value(answers: dict[str, Any], qid: str) -> Any:
+    payload = answers.get(qid)
+    if isinstance(payload, dict):
+        return payload.get("value")
+    return None
+
+
+def _symptom_present(answers: dict[str, Any], qid: str) -> bool:
+    raw = _answer_value(answers, qid)
+    if raw is None:
+        return False
+    return str(raw).strip().upper() == "PRESENT"
+
+
+def mvp_safety_route(
+    answers: dict[str, Any],
+    *,
+    force: bool = False,
+) -> tuple[str, ...]:
+    """
+    Suicide-risk ladder once D18 has opened the safety block.
+
+    SR05 (means) only if plan endorsed.
+    SR06 (preparatory) if plan or intent endorsed.
+
+    force=True: open the ladder even if D18 is unanswered (AI interrupt path).
+    """
+
+    if not force:
+        d18 = _answer_value(answers, "D18")
+        d18_value = str(d18).strip().upper() if d18 is not None else None
+        if not opens_safety_block(d18_value):
+            return ()
+
+    route: list[str] = list(SAFETY_CORE_ORDER)
+    if _symptom_present(answers, "SR03"):
+        route.append("SR05")
+    if _symptom_present(answers, "SR03") or _symptom_present(answers, "SR04"):
+        route.append("SR06")
+    route.extend(SAFETY_TAIL_ORDER)
+    return tuple(route)
+
+
+# ---------------------------------------------------------------------------
+# Deterministic one-question-at-a-time routing
+# ---------------------------------------------------------------------------
+
+
+_EMPTY_ANSWER_VALUES = (None, "", "unknown")
+
+
+def is_answered(answers: dict[str, Any], qid: str) -> bool:
+    """
+    True once this question has a stored normalized value.
+
+    UNCERTAIN / UNSURE / 0 still count as answered — the turn was spent on it.
+    Empty free-text or null duration do not, so the same question is re-asked.
+    """
+
+    a = answers.get(qid)
+    if not a or not isinstance(a, dict):
+        return False
+    return a.get("value") not in _EMPTY_ANSWER_VALUES
+
+
+def mvp_route(
+    answers: dict[str, Any],
+    *,
+    safety_only: bool = False,
+) -> tuple[str, ...]:
+    """
+    Fixed interview sequence for the current answer set.
+
+    Depression block with safety ladder spliced in immediately after D18 when
+    the safety gate opens, then bipolar only if B01 opens it, then rule-outs.
+
+    safety_only=True (AI interrupt): ask only the SR ladder, then end.
+    """
+
+    if safety_only:
+        return mvp_safety_route(answers, force=True)
+
+    route: list[str] = []
+    for qid in DEPRESSION_ORDER:
+        route.append(qid)
+        if qid == "D18":
+            route.extend(mvp_safety_route(answers))
+
+    b01 = _answer_value(answers, "B01")
+    b01_value = str(b01).strip().upper() if b01 is not None else None
+    if opens_bipolar_block(b01_value):
+        route.extend(BIPOLAR_ORDER)
+    route.extend(RULE_OUT_ORDER)
+    return tuple(route)
+
+
+def mvp_required_ids(
+    answers: dict[str, Any],
+    *,
+    safety_only: bool = False,
+) -> list[str]:
+    return list(mvp_route(answers, safety_only=safety_only))
+
+
+def next_mvp_question(
+    answers: dict[str, Any],
+    *,
+    safety_only: bool = False,
+) -> str | None:
+    """
+    Exactly one next QuestionSpec id. None means the MVP route is complete.
+    """
+
+    for qid in mvp_route(answers, safety_only=safety_only):
+        if not is_answered(answers, qid):
+            return qid
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Import-time integrity checks
+# ---------------------------------------------------------------------------
+
+
+def _validate_registry() -> None:
+    """
+    Fail fast during development if the fixed MVP route and question registry
+    become inconsistent.
+    """
+
+    routed_ids = (
+        *DEPRESSION_ORDER,
+        *BIPOLAR_ORDER,
+        *SAFETY_ALL_IDS,
+        *RULE_OUT_ORDER,
+    )
+
+    duplicates = {
+        qid
+        for qid in routed_ids
+        if routed_ids.count(qid) > 1
+    }
+
+    if duplicates:
+        raise RuntimeError(
+            "Duplicate question IDs in Mood MVP routing: "
+            + ", ".join(sorted(duplicates))
+        )
+
+    missing = [
+        qid
+        for qid in routed_ids
+        if qid not in MVP_QUESTIONS
+    ]
+
+    if missing:
+        raise RuntimeError(
+            "Mood MVP routing references undefined QuestionSpecs: "
+            + ", ".join(missing)
+        )
+
+    inventory_missing = [
+        qid
+        for qid in MVP_QUESTIONS
+        if qid not in INVENTORY_BY_ID
+    ]
+
+    if inventory_missing:
+        raise RuntimeError(
+            "Mood MVP questions missing from inventory.py: "
+            + ", ".join(inventory_missing)
+        )
+
+    for qid, spec in MVP_QUESTIONS.items():
+        if spec.id != qid:
+            raise RuntimeError(
+                f"Question registry mismatch: key={qid!r}, spec.id={spec.id!r}"
+            )
+
+        if (
+            spec.answer_kind
+            in {
+                AnswerKind.SYMPTOM,
+                AnswerKind.TRI_STATE,
+                AnswerKind.FUNCTION,
+            }
+            and not spec.allowed_values
+        ):
+            raise RuntimeError(
+                f"{qid} requires allowed_values for "
+                f"answer_kind={spec.answer_kind.value}"
+            )
+
+
+_validate_registry()

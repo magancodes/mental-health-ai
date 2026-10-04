@@ -61,11 +61,8 @@ class Settings(BaseSettings):
 
     @property
     def voice_provider(self) -> str:
-        if self.elevenlabs_api_key:
-            return "elevenlabs"
-        if self.sarvam_api_key:
-            return "sarvam"
-        return "browser"
+        # Mood MVP is text-only; STT/TTS providers are not used.
+        return "disabled"
 
     @property
     def uses_openrouter(self) -> bool:

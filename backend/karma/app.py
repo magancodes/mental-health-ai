@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from karma.auth import (
@@ -19,12 +18,11 @@ from karma.auth import (
     user_from_token,
 )
 from karma.azure_client import AzureClient
-from karma.clinical import build_clinical_record, journal_topic, patient_header
+from karma.clinical import build_clinical_record, patient_header
 from karma.config import get_settings
-from karma.interviewer import ask_record, handle_patient_message, resume_session, start_session, stream_voice_turn
+from karma.interviewer import ask_record, handle_patient_message, resume_session, start_session
+from karma.notes import patient_journal_fields
 from karma.packet import build_doctor_packet, packet_markdown_for_role
-from karma.elevenlabs import ElevenLabsClient
-from karma.sarvam import SarvamClient, language_catalog, tts_language_for
 from karma.session import SESSIONS, get_or_create
 
 STATIC = Path(__file__).with_name("static")
@@ -33,6 +31,12 @@ STATIC = Path(__file__).with_name("static")
 # call, so we only rebuild it when the conversation has actually moved on.
 RECORD_CACHE: dict[str, tuple[int, dict]] = {}
 
+# Mood MVP interview is text-only. STT/TTS providers stay unused.
+VOICE_DISABLED_DETAIL = (
+    "Voice is disabled for the Mood MVP text interview. "
+    "Use /api/session/message with plain text."
+)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -40,20 +44,9 @@ async def lifespan(app: FastAPI):
     app.state.settings = settings
     app.state.http = httpx.AsyncClient(timeout=120.0)
     app.state.azure = AzureClient(settings, app.state.http)
-    app.state.sarvam = SarvamClient(
-        api_key=settings.sarvam_api_key or "",
-        http=app.state.http,
-        stt_model=settings.sarvam_stt_model,
-        tts_model=settings.sarvam_tts_model,
-        speaker=settings.sarvam_tts_speaker,
-    )
-    app.state.eleven = ElevenLabsClient(
-        api_key=settings.elevenlabs_api_key or "",
-        http=app.state.http,
-        voice_id=settings.elevenlabs_voice_id,
-        tts_model=settings.elevenlabs_tts_model,
-        stt_model=settings.elevenlabs_stt_model,
-    )
+    # Do not construct ElevenLabs / Sarvam clients — no STT/TTS calls.
+    app.state.sarvam = None
+    app.state.eleven = None
     if settings.database_url:
         try:
             from karma.db import apply_schema
@@ -145,9 +138,9 @@ async def health():
         "chat_model": s.chat_model,
         "chat_provider": "openrouter" if s.uses_openrouter else "azure",
         "endpoint": s.openai_base,
-        "sarvam": bool(s.sarvam_api_key),
-        "elevenlabs": bool(s.elevenlabs_api_key),
-        "voice": s.voice_provider,
+        "sarvam": False,
+        "elevenlabs": False,
+        "voice": "disabled",
         "supabase": bool(s.supabase_url and s.database_url),
         "database": db_ok,
         "database_error": db_err or None,
@@ -215,7 +208,7 @@ async def auth_me(
 
 @app.get("/api/voice/languages")
 async def voice_languages():
-    return {"languages": language_catalog()}
+    raise HTTPException(410, VOICE_DISABLED_DETAIL)
 
 
 @app.post("/api/voice/stt")
@@ -224,63 +217,12 @@ async def voice_stt(
     language_code: str = Form("unknown"),
     mode: str = Form("transcribe"),
 ):
-    settings = app.state.settings
-    if not settings.elevenlabs_api_key and not settings.sarvam_api_key:
-        raise HTTPException(503, "Voice API key not configured")
-    audio = await file.read()
-    if not audio:
-        raise HTTPException(400, "empty audio")
-    name = file.filename or "audio.wav"
-    ctype = file.content_type or "audio/wav"
-    use_mode = mode or "transcribe"
-    if language_code == "hi-IN" and use_mode == "transcribe":
-        use_mode = "codemix"
-    try:
-        if settings.elevenlabs_api_key:
-            data = await app.state.eleven.transcribe(
-                audio,
-                filename=name,
-                content_type=ctype,
-                language_code=language_code or "en-IN",
-            )
-            use_mode = "elevenlabs"
-        else:
-            data = await app.state.sarvam.transcribe(
-                audio,
-                filename=name,
-                content_type=ctype,
-                language_code=language_code or "unknown",
-                mode=use_mode,
-            )
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(502, str(exc)) from exc
-    detected = data.get("language_code") or language_code
-    return {
-        "transcript": (data.get("transcript") or "").strip(),
-        "language_code": detected,
-        "tts_language": tts_language_for(detected if detected != "unknown" else language_code),
-        "request_id": data.get("request_id"),
-        "mode": use_mode,
-    }
+    raise HTTPException(410, VOICE_DISABLED_DETAIL)
 
 
 @app.post("/api/voice/tts")
 async def voice_tts(payload: dict):
-    settings = app.state.settings
-    if not settings.elevenlabs_api_key and not settings.sarvam_api_key:
-        raise HTTPException(503, "Voice API key not configured")
-    text = (payload.get("text") or "").strip()
-    if not text:
-        raise HTTPException(400, "text required")
-    lang = payload.get("language_code") or "en-IN"
-    try:
-        if settings.elevenlabs_api_key:
-            audio, media = await app.state.eleven.synthesize(text)
-            return Response(content=audio, media_type=media)
-        wav = await app.state.sarvam.synthesize(text, language_code=lang)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(502, str(exc)) from exc
-    return Response(content=wav, media_type="audio/wav")
+    raise HTTPException(410, VOICE_DISABLED_DETAIL)
 
 
 @app.get("/api/clinicians")
@@ -330,12 +272,13 @@ async def patient_journal(
         if not linked and s.assigned_to:
             linked = {"id": s.assigned_to, "name": s.assigned_name}
         seen.add(s.id)
+        topic, note = patient_journal_fields(session=s)
         entries.append(
             {
                 "id": s.id,
                 "created_at": s.created_at,
-                "topic": journal_topic(s),
-                "note": s.note or "",
+                "topic": topic,
+                "note": note,
                 "complete": s.complete,
                 "answered_count": len(s.answers),
                 "assigned_to": s.assigned_to,
@@ -353,12 +296,13 @@ async def patient_journal(
             if not linked and row.get("assigned_to"):
                 linked = {"id": row["assigned_to"], "name": row.get("assigned_name")}
             note = row.get("note") or ""
+            topic, body = patient_journal_fields(row=row)
             entries.append(
                 {
                     "id": sid,
                     "created_at": row.get("created_at"),
-                    "topic": note.split(";")[0].strip()[:80] or "How you have been feeling",
-                    "note": note,
+                    "topic": topic,
+                    "note": body or note,
                     "complete": bool(row.get("complete")),
                     "answered_count": row.get("answered_count") or 0,
                     "assigned_to": row.get("assigned_to"),
@@ -380,6 +324,37 @@ async def patient_journal(
         except Exception:
             pass
     return {"entries": entries, "clinician": linked}
+
+
+@app.post("/api/patient/session/{session_id}/discard")
+async def patient_discard_session(
+    session_id: str,
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
+    user = require_user(authorization, x_karma_token)
+    if user.role != "patient":
+        raise HTTPException(403, "patients only")
+    from karma.notes import discard_patient_session, patient_intake_status
+
+    ok = discard_patient_session(user.id, session_id)
+    if not ok:
+        raise HTTPException(404, "session not found")
+    RECORD_CACHE.pop(session_id, None)
+    return {"ok": True, "session_id": session_id, **patient_intake_status(user.id)}
+
+
+@app.get("/api/patient/intake-status")
+async def patient_intake_status_route(
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
+    user = require_user(authorization, x_karma_token)
+    if user.role != "patient":
+        raise HTTPException(403, "patients only")
+    from karma.notes import patient_intake_status
+
+    return patient_intake_status(user.id)
 
 
 @app.get("/api/patient/progress")
@@ -418,9 +393,14 @@ async def session_start(
 ):
     payload = payload or {}
     user = _optional_user(authorization, x_karma_token)
+    force_new = bool(payload.get("force_new"))
     if user and user.role == "patient":
         try:
-            from karma.notes import latest_open_for_patient, resolve_session
+            from karma.notes import (
+                latest_complete_for_patient,
+                latest_open_for_patient,
+                resolve_session,
+            )
 
             found = None
             existing = (payload.get("session_id") or "").strip()
@@ -432,6 +412,12 @@ async def session_start(
                 found = latest_open_for_patient(user.id)
             if found and found.turns and not found.complete:
                 return resume_session(found)
+            if not force_new and not existing and not found:
+                complete = latest_complete_for_patient(user.id)
+                if complete:
+                    out = resume_session(complete)
+                    out["already_complete"] = True
+                    return out
         except Exception:
             pass
 
@@ -454,11 +440,12 @@ async def session_start(
             except Exception:
                 pass
         try:
-            from karma.notes import drop_empty_for_patient, for_patient, memory_for
+            from karma.notes import drop_empty_for_patient
 
             drop_empty_for_patient(user.id)
-            session.prior_notes = for_patient(user.id, exclude=session.id)
-            session.prior_memory = memory_for(user.id) or {}
+            # Mood MVP intakes are independent — never seed from prior sessions.
+            session.prior_notes = []
+            session.prior_memory = {}
         except Exception:
             session.prior_notes = []
             session.prior_memory = {}
@@ -483,7 +470,7 @@ async def session_start(
     return await start_session(
         app.state.azure,
         session,
-        language_code=payload.get("language_code"),
+        language_code=None,
     )
 
 
@@ -501,6 +488,7 @@ async def session_message(
     authorization: str | None = Header(default=None),
     x_karma_token: str | None = Header(default=None),
 ):
+    """Text-only patient turn. Voice/audio fields in the payload are ignored."""
     session = get_or_create(payload.get("session_id"))
     session.language_code = "en-IN"
     _bind_patient(session, authorization, x_karma_token)
@@ -508,15 +496,20 @@ async def session_message(
     if not text:
         raise HTTPException(400, "text required")
     try:
-        return await handle_patient_message(
+        result = await handle_patient_message(
             app.state.azure,
             session,
             text,
-            source=payload.get("source") or "text",
-            want_chips=payload.get("want_chips", True),
+            source="text",
+            want_chips=bool(payload.get("want_chips", True)),
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(502, str(exc)) from exc
+    # Strip any leftover voice-oriented fields from the public response.
+    result.pop("tts_language", None)
+    result.pop("audio", None)
+    result.pop("audio_url", None)
+    return result
 
 
 @app.post("/api/session/voice_stream")
@@ -525,31 +518,7 @@ async def session_voice_stream(
     authorization: str | None = Header(default=None),
     x_karma_token: str | None = Header(default=None),
 ):
-    session = get_or_create(payload.get("session_id"))
-    session.language_code = "en-IN"
-    _bind_patient(session, authorization, x_karma_token)
-    text = (payload.get("text") or "").strip()
-    if not text:
-        raise HTTPException(400, "text required")
-
-    async def gen():
-        try:
-            async for event in stream_voice_turn(
-                app.state.azure,
-                session,
-                text,
-                source=payload.get("source") or "voice",
-                want_chips=bool(payload.get("want_chips")),
-            ):
-                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-        except Exception as exc:  # noqa: BLE001
-            yield f"data: {json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
-
-    return StreamingResponse(
-        gen(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
-    )
+    raise HTTPException(410, VOICE_DISABLED_DETAIL)
 
 
 @app.post("/api/clinician/session/{session_id}/assign")
@@ -595,6 +564,14 @@ async def clinician_sessions(
         cached = RECORD_CACHE.get(s.id)
         record = cached[1] if cached else None
         row = patient_header(s, record)
+        triggered = bool(
+            getattr(s, "safety_triggered", False)
+            or "safety_triggered" in {str(x).lower() for x in (s.safety_flags or [])}
+        )
+        urgent = bool(
+            triggered
+            or set(s.safety_flags) & {"suicidality", "violence", "psychosis"}
+        )
         row.update(
             {
                 "session_id": s.id,
@@ -603,13 +580,17 @@ async def clinician_sessions(
                 "answered_count": len(s.answers),
                 "language_code": s.language_code,
                 "safety_flags": s.safety_flags,
+                "safety_triggered": triggered,
                 "assigned_to": s.assigned_to,
-                "immediate_attention": bool(
-                    set(s.safety_flags) & {"suicidality", "violence", "psychosis"}
-                ),
+                "immediate_attention": urgent,
                 "has_formulation": record is not None,
             }
         )
+        if triggered:
+            row["safety"] = "red"
+            row["safetyLabel"] = "Safety triggered"
+            row["impression"] = row.get("impression") or "Safety triggered"
+            row["direction"] = row.get("direction") or "Safety triggered"
         records.append(row)
 
     stored = list_useful_intakes(clinician_id=user.id, staff=user.role != "clinician")
@@ -625,6 +606,16 @@ async def clinician_sessions(
             from karma.clinical import impression_from_stored
 
             dx, _ = impression_from_stored(rec.get("answers"), rec.get("safety_flags"))
+        flags = set(rec.get("safety_flags") or [])
+        meta = rec.get("clinician_meta") if isinstance(rec.get("clinician_meta"), dict) else {}
+        triggered = bool(
+            rec.get("safety_triggered")
+            or meta.get("safety_triggered")
+            or "safety_triggered" in {str(x).lower() for x in flags}
+        )
+        urgent = bool(triggered or flags & {"suicidality", "violence", "psychosis"})
+        if triggered:
+            dx = "Safety triggered"
         records.append(
             {
                 "id": sid,
@@ -635,11 +626,14 @@ async def clinician_sessions(
                 "latest_note": rec.get("note") or "",
                 "complete": rec.get("complete"),
                 "coverage_pct": rec.get("coverage_pct") or 0,
-                "safety_flags": rec.get("safety_flags") or [],
-                "safety": "red"
-                if set(rec.get("safety_flags") or []) & {"suicidality", "violence", "psychosis"}
-                else "clear",
-                "safetyLabel": "Flagged" if rec.get("safety_flags") else "Clear",
+                "safety_flags": list(flags),
+                "safety_triggered": triggered,
+                "safety": "red" if urgent else "clear",
+                "safetyLabel": (
+                    "Safety triggered"
+                    if triggered
+                    else ("Flagged" if flags else "Clear")
+                ),
                 "direction": dx,
                 "impression": dx,
                 "intake": {
@@ -649,9 +643,7 @@ async def clinician_sessions(
                 "created_at": rec.get("created_at"),
                 "assigned_to": rec.get("assigned_to"),
                 "answered_count": rec.get("answered_count") or 0,
-                "immediate_attention": bool(
-                    set(rec.get("safety_flags") or []) & {"suicidality", "violence", "psychosis"}
-                ),
+                "immediate_attention": urgent,
                 "has_formulation": False,
                 "appointment": "unscheduled",
                 "scales": [],
@@ -768,8 +760,16 @@ async def clinician_record(
     user = require_staff(authorization, x_karma_token)
     session = _load_session(session_id)
     _clinician_owns(user, session)
-    if session.id in RECORD_CACHE and RECORD_CACHE[session.id][0] == len(session.turns):
-        record = RECORD_CACHE[session.id][1]
+    cached = RECORD_CACHE.get(session.id)
+    use_cache = bool(cached and cached[0] == len(session.turns))
+    if use_cache:
+        # Older compact saves left findings without quotes — rebuild once so
+        # transcript backfill can restore evidence for the clinician UI.
+        findings = ((cached[1].get("mvp_cds") or {}).get("findings") or [])
+        if findings and all(not (f.get("evidence") or f.get("raw")) for f in findings):
+            use_cache = False
+    if use_cache:
+        record = cached[1]
     else:
         record = await build_clinical_record(app.state.azure, session)
         # Only cache a formulation that actually built. Caching a degraded one
@@ -841,6 +841,7 @@ async def clinician_signoff(
             "clinician_name": user.name,
             "decision": decision,
             "comment": comment,
+            "final_diagnosis": (payload.get("final_diagnosis") or "").strip(),
             "checklist": [str(x) for x in checklist][:12],
         }
     )

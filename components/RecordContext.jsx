@@ -16,6 +16,7 @@ const EMPTY = {
   impression: "",
   findings: "",
   direction: "",
+  diagnosis: null,
   safety: null,
   differential: [],
   ruledOut: [],
@@ -25,6 +26,9 @@ const EMPTY = {
   timeline: { episodes: [], onsetOrder: [] },
   unresolved: [],
   transcript: [],
+  interview_trail: [],
+  chat_log: [],
+  mvp_cds: null,
   degraded: false,
 };
 
@@ -43,6 +47,13 @@ function normalise(record) {
     ymrsHeld: Array.isArray(r.ymrsHeld) ? r.ymrsHeld : [],
     unresolved: Array.isArray(r.unresolved) ? r.unresolved : [],
     transcript: Array.isArray(r.transcript) ? r.transcript : [],
+    interview_trail: Array.isArray(r.interview_trail)
+      ? r.interview_trail
+      : Array.isArray(r.mvp_cds?.interview_trail)
+        ? r.mvp_cds.interview_trail
+        : [],
+    chat_log: Array.isArray(r.chat_log) ? r.chat_log : [],
+    mvp_cds: r.mvp_cds && typeof r.mvp_cds === "object" ? r.mvp_cds : null,
     qids: {
       total: qids.total ?? null,
       band: qids.band || "Not scorable",
