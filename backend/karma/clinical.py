@@ -18,6 +18,7 @@ import time
 from typing import Any
 
 from karma.azure_client import AzureClient
+from karma.mood_rules import build_clinician_cds
 from karma.session import Session
 
 try:  # the expanded PDF-derived bank, when present
@@ -31,8 +32,6 @@ except Exception:  # noqa: BLE001
 from karma.questions import BY_ID as CORE_BY_ID, is_positive
 
 # Flip this to restore the full differential / evidence / scales formulation.
-SIMPLE_CLINICIAN_VIEW = True
-
 
 def _item_text(qid: str) -> str:
     if _HAS_INVENTORY:
@@ -654,19 +653,18 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
 
 async def build_clinical_record(client: AzureClient, session: Session) -> dict[str, Any]:
     """The full provisional formulation for one session."""
-    if SIMPLE_CLINICIAN_VIEW:
-        rec = _fallback_record(session)
-        rec["degraded"] = False
-        rec["degraded_reason"] = ""
-        rec["transcript"] = build_transcript_rows(session)
-        return rec
-
     user_turns = sum(1 for t in session.turns if t.role == "user")
     if user_turns == 0:
         rec = _fallback_record(session, "no patient turns yet")
         rec["degraded"] = False
         rec["degraded_reason"] = ""
         rec["transcript"] = build_transcript_rows(session)
+        try:
+            cds = build_clinician_cds(session.answers)
+            rec["mvp_cds"] = cds
+            rec["interview_trail"] = cds.get("interview_trail") or []
+        except Exception:
+            rec["mvp_cds"] = None
         return rec
 
     prompt = (

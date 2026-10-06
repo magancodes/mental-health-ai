@@ -26,6 +26,23 @@ class HeuristicNormalizeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(hit)
         self.assertIn("feeling low", hit["normalized"].lower())
 
+    def test_long_narrative_maps_duration_and_symptoms(self):
+        m03 = _heuristic_normalize(
+            get_question_spec("M03"),
+            "This stretch has been going on for roughly three weeks, maybe a little over.",
+        )
+        self.assertEqual(m03["normalized"], 21)
+        d01 = _heuristic_normalize(
+            get_question_spec("D01"),
+            "Yes. I'm sad and empty most of the day, and it's different from my usual self.",
+        )
+        self.assertEqual(d01["normalized"], "PRESENT")
+        d02 = _heuristic_normalize(
+            get_question_spec("D02"),
+            "Now I open Netflix and feel nothing. Nothing is enjoyable the way it used to be.",
+        )
+        self.assertEqual(d02["normalized"], "PRESENT")
+
     async def test_normalize_works_when_llm_down(self):
         spec = get_question_spec("M00")
         result = await normalize_answer(spec, "I've been feeling low", BoomClient())

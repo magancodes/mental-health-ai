@@ -281,6 +281,98 @@ _DURATION_HEURISTICS: dict[str, Any] = {
     "unsure": "UNSURE",
 }
 
+_WORD_AMOUNTS: dict[str, int] = {
+    "a": 1,
+    "an": 1,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "few": 3,
+    "several": 4,
+    "couple": 2,
+}
+
+# Feature → phrases that endorse PRESENT / ABSENT in free-text replies.
+_FEATURE_PRESENT: dict[str, tuple[str, ...]] = {
+    "depressed_mood": (
+        "sad",
+        "low",
+        "empty",
+        "hopeless",
+        "cry",
+        "crying",
+        "depressed",
+        "down",
+        "flat",
+    ),
+    "anhedonia": (
+        "less enjoyable",
+        "less interesting",
+        "no interest",
+        "feel nothing",
+        "nothing is enjoyable",
+        "don't enjoy",
+        "do not enjoy",
+        "used to look forward",
+        "feels like work",
+    ),
+    "low_energy": (
+        "lower than usual",
+        "low energy",
+        "no energy",
+        "exhausted",
+        "drained",
+        "fatigue",
+        "tired all",
+        "no stamina",
+    ),
+    "sleep_change": (
+        "sleep badly",
+        "sleeping less",
+        "sleeping more",
+        "can't sleep",
+        "cannot sleep",
+        "insomnia",
+        "wake",
+        "broken sleep",
+    ),
+    "appetite_change": ("eating less", "eating more", "no appetite", "appetite"),
+    "weight_change": ("weight", "gained", "lost weight", "heavier", "lighter"),
+    "concentration_or_indecision": (
+        "hard to focus",
+        "can't focus",
+        "cannot focus",
+        "concentrate",
+        "distracted",
+        "indecisive",
+    ),
+    "worthlessness_or_guilt": (
+        "worthless",
+        "failure",
+        "guilt",
+        "disappointed in myself",
+        "blame myself",
+    ),
+}
+
+_FEATURE_ABSENT: dict[str, tuple[str, ...]] = {
+    "depressed_mood": ("not sad", "not low", "mood is fine", "feeling okay", "feeling fine"),
+    "anhedonia": ("still enjoy", "i still enjoy", "still look forward"),
+    "low_energy": ("about normal", "energy is fine", "energy is normal", "unusually high"),
+    "sleep_change": ("sleep is about the same", "sleep is fine", "sleeping normally"),
+    "appetite_change": ("appetite is the same", "appetite is fine"),
+    "weight_change": ("weight is stable", "weight is the same", "no weight"),
+}
+
 _SYMPTOM_HEURISTICS: dict[str, str] = {
     "yes": "PRESENT",
     "yeah": "PRESENT",
@@ -364,8 +456,70 @@ _FUNCTION_HEURISTICS: dict[str, str] = {
 }
 
 
+def _duration_from_text(key: str, text: str) -> dict[str, Any] | None:
+    if key in _DURATION_HEURISTICS:
+        return {"normalized": _DURATION_HEURISTICS[key], "evidence": text[:320]}
+    if any(p in key for p in ("not sure", "don't know", "do not know", "unsure", "no idea")):
+        return {"normalized": "UNSURE", "evidence": text[:80]}
+    m = re.search(
+        r"\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|several|couple)\s*"
+        r"(days?|weeks?|months?|years?)\b",
+        key,
+    )
+    if not m:
+        return None
+    raw_n, unit = m.group(1), m.group(2)
+    n = int(raw_n) if raw_n.isdigit() else _WORD_AMOUNTS.get(raw_n, 0)
+    if n <= 0:
+        return None
+    if unit.startswith("day"):
+        days = n
+    elif unit.startswith("week"):
+        days = n * 7
+    elif unit.startswith("month"):
+        days = n * 30
+    else:
+        days = n * 365
+    return {"normalized": days, "evidence": text[:320]}
+
+
+def _symptom_from_text(spec: QuestionSpec, key: str, text: str) -> dict[str, Any] | None:
+    mapped = _SYMPTOM_HEURISTICS.get(key)
+    if mapped and (not spec.allowed_values or mapped in spec.allowed_values):
+        return {"normalized": mapped, "evidence": text[:320]}
+
+    # Chip phrase as prefix / contained phrase (long narrative after a Yes chip).
+    for phrase, val in sorted(_SYMPTOM_HEURISTICS.items(), key=lambda kv: -len(kv[0])):
+        if len(phrase) < 3:
+            continue
+        if key.startswith(phrase + " ") or key.startswith(phrase + ",") or key.startswith(phrase + "."):
+            if not spec.allowed_values or val in spec.allowed_values:
+                return {"normalized": val, "evidence": text[:320]}
+        if len(phrase) >= 10 and phrase in key:
+            if not spec.allowed_values or val in spec.allowed_values:
+                return {"normalized": val, "evidence": text[:320]}
+
+    if key.startswith("yes") or key.startswith("yeah") or key.startswith("yep"):
+        return {"normalized": "PRESENT", "evidence": text[:320]}
+    if re.match(r"^(no|nope|not really)\b", key):
+        return {"normalized": "ABSENT", "evidence": text[:320]}
+
+    def _has(phrase: str) -> bool:
+        if " " in phrase or len(phrase) >= 5:
+            return phrase in key
+        return re.search(rf"\b{re.escape(phrase)}\b", key) is not None
+
+    feature = spec.feature or ""
+    for phrase in _FEATURE_ABSENT.get(feature, ()):
+        if _has(phrase):
+            return {"normalized": "ABSENT", "evidence": text[:320]}
+    if any(_has(p) for p in _FEATURE_PRESENT.get(feature, ())):
+        return {"normalized": "PRESENT", "evidence": text[:320]}
+    return None
+
+
 def _heuristic_normalize(spec: QuestionSpec, reply: str) -> dict[str, Any] | None:
-    """Deterministic capture for chips / free text when the LLM is unavailable."""
+    """Deterministic capture for chips and clear free-text when the LLM is weak."""
     text = (reply or "").strip()
     if not text:
         return None
@@ -376,45 +530,39 @@ def _heuristic_normalize(spec: QuestionSpec, reply: str) -> dict[str, Any] | Non
         return {"normalized": text[:400], "evidence": text[:320]}
 
     if kind == AnswerKind.DURATION_DAYS:
-        if key in _DURATION_HEURISTICS:
-            return {"normalized": _DURATION_HEURISTICS[key], "evidence": text}
-        m = re.search(
-            r"\b(\d+)\s*(days?|weeks?|months?|years?)\b",
-            key,
-        )
-        if m:
-            n = int(m.group(1))
-            unit = m.group(2)
-            if unit.startswith("day"):
-                days = n
-            elif unit.startswith("week"):
-                days = n * 7
-            elif unit.startswith("month"):
-                days = n * 30
-            else:
-                days = n * 365
-            return {"normalized": days, "evidence": text}
-        return None
+        return _duration_from_text(key, text)
 
     if kind == AnswerKind.SYMPTOM:
-        mapped = _SYMPTOM_HEURISTICS.get(key)
-        if mapped and (not spec.allowed_values or mapped in spec.allowed_values):
-            return {"normalized": mapped, "evidence": text}
-        return None
+        return _symptom_from_text(spec, key, text)
 
     if kind == AnswerKind.TRI_STATE:
         mapped = _TRI_STATE_HEURISTICS.get(key)
         if mapped and (not spec.allowed_values or mapped in spec.allowed_values):
-            return {"normalized": mapped, "evidence": text}
+            return {"normalized": mapped, "evidence": text[:320]}
+        if key.startswith("yes"):
+            return {"normalized": "YES", "evidence": text[:320]}
+        if re.match(r"^(no|nope|not really)\b", key):
+            return {"normalized": "NO", "evidence": text[:320]}
         return None
 
     if kind == AnswerKind.FUNCTION:
         mapped = _FUNCTION_HEURISTICS.get(key)
         if mapped and (not spec.allowed_values or mapped in spec.allowed_values):
-            return {"normalized": mapped, "evidence": text}
+            return {"normalized": mapped, "evidence": text[:320]}
         return None
 
     return None
+
+
+def _heuristic_is_strong(spec: QuestionSpec, heuristic: dict[str, Any] | None) -> bool:
+    if not heuristic:
+        return False
+    value = heuristic.get("normalized")
+    if value in (None, "", "UNCERTAIN", "UNSURE"):
+        return False
+    if spec.answer_kind == AnswerKind.DURATION_DAYS:
+        return value != "UNSURE"
+    return True
 
 
 def _coerce_normalized(spec: QuestionSpec, raw: Any) -> Any:
@@ -629,13 +777,16 @@ async def normalize_answer(
             "evidence": "",
         }
 
-    # Chip / free-text answers must advance without an LLM call. A failed model
-    # previously left FREE_TEXT empty and the interview re-asked forever.
+    # Prefer clear chip / keyword capture over a flaky LLM (long Meera-style
+    # narratives were landing as UNCERTAIN/UNSURE and emptying the CDS).
     heuristic = _heuristic_normalize(question_spec, reply)
-    if heuristic and (
-        question_spec.answer_kind == AnswerKind.FREE_TEXT
-        or len(reply) <= 80
-    ):
+    if question_spec.answer_kind == AnswerKind.FREE_TEXT and heuristic:
+        return {
+            "question_id": question_spec.id,
+            "normalized": heuristic["normalized"],
+            "evidence": heuristic["evidence"],
+        }
+    if _heuristic_is_strong(question_spec, heuristic):
         return {
             "question_id": question_spec.id,
             "normalized": heuristic["normalized"],
@@ -680,7 +831,12 @@ async def normalize_answer(
         evidence = _fallback_span_for_long_reply(reply, str(raw_evidence or ""))
 
     if _requires_evidence(question_spec, normalized) and not evidence:
-        normalized = _fallback_normalized(question_spec)
+        # Do not downgrade a clear keyword hit to UNCERTAIN for missing quotes.
+        if _heuristic_is_strong(question_spec, heuristic):
+            normalized = heuristic["normalized"]
+            evidence = heuristic["evidence"] or reply[:320]
+        else:
+            normalized = _fallback_normalized(question_spec)
 
     if (
         question_spec.answer_kind == AnswerKind.FREE_TEXT
@@ -690,8 +846,12 @@ async def normalize_answer(
         evidence = reply[:240]
         normalized = reply[:400]
 
-    # LLM returned nothing useful — still credit the turn so routing advances.
-    if normalized in (None, "") and heuristic:
+    # LLM returned weak/empty — prefer heuristic so Progress shows real values.
+    weak = normalized in (None, "", "UNCERTAIN", "UNSURE")
+    if weak and _heuristic_is_strong(question_spec, heuristic):
+        normalized = heuristic["normalized"]
+        evidence = heuristic["evidence"] or evidence or reply[:320]
+    elif normalized in (None, "") and heuristic:
         normalized = heuristic["normalized"]
         evidence = heuristic["evidence"] or evidence
 
