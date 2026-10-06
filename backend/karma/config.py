@@ -34,8 +34,8 @@ class Settings(BaseSettings):
     # OpenRouter — interview, extraction, formulation, ask-the-record
     openrouter_api_key: str = ""
     openrouter_chat_model: str = "thinkingmachines/inkling-small:free"
-    openrouter_site_url: str = "https://cursor.com"
-    openrouter_app_title: str = "Cursor"
+    openrouter_site_url: str = "https://mental-health-ai-henna.vercel.app"
+    openrouter_app_title: str = "Karma AI"
 
     karma_host: str = "127.0.0.1"
     karma_port: int = 8790

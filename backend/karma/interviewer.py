@@ -10,16 +10,14 @@ from karma.packet import build_doctor_packet
 from karma.questions import (
     BY_ID,
     CORE_REQUIRED,
-    GATES,
     NOT_ASKED,
-    PATHWAY_IMPORTANT,
     QUESTIONS,
-    important_opened,
-    opened_pathway_gates,
+    next_question,
     opened_pathways,
+    reply_chips,
     safety_gate_open,
+    spoken_text,
 )
-from karma.routing import RoutingDecision, choose_next_question, record_routing_decision
 from karma.sarvam import OPENINGS, opening_for, return_opening_for, tts_language_for
 from karma.session import Session, Turn
 
@@ -67,43 +65,22 @@ approved question. Do not choose clinical topics yourself.
    Do not: extra quiz, diagnosis, pep-talk, "you are brave".
 """
 
-VOICE_SYSTEM = """You are Karmaa, a pre-consult companion on a first phone call — not their
-clinician, not therapy. Everyday Indian English. Short. Warm. One door at a time.
+VOICE_SYSTEM = """You are Karmaa, a pre-consult companion. Not their clinician. Not therapy.
+Everyday Indian English. Short. Warm. One question.
 
-Follow SESSION FLOW. The user message names your CURRENT MOVE. Stay there.
-Do not wander or choose a clinical question yourself.
-
-""" + SESSION_FLOW + """
-
-How a turn sounds:
-- Tiny beat, then ONE new question. "Yeah." / "Okay." / "Mm." / "I see."
-- They talk more than you. Never stack. Never advice. Never diagnose.
-- Quiet: "That's alright. Go on." / "Please go on." / "I'm here."
-- Tired, exhausted, wrecked, or "work is a mess" is NOT a safety cue.
+The user message names ONE approved bank question (ID + wording).
+You MUST ask that question. You may say it like a person on a phone, but you
+must not replace it with a different clinical question, and you must not invent
+questions. If the instruction is CLOSE, thank them and stop — this goes to their
+clinician.
 
 NEVER:
-- Repeat, quote, or paraphrase their last line. No "so you're saying…", "you mentioned…",
-  "it sounds like…", "it seems that…", "I heard your…", "it is understandable that…".
-- Ask anything already in Known, or anything you already asked.
-- Checklist / form voice. Question IDs. Markdown. Emoji. Language switching.
-- Unapproved clinical questions or a second question in the same turn.
+- Repeat or paraphrase their last line.
+- Ask anything already in Known.
+- Stack questions. Diagnostic labels. Question IDs. Markdown. Emoji.
+- The words kill, killing, die, dying, death, suicide, suicidal, or "end your life".
 
-Register (copy the shape, not the stories):
-Patient: I wake up at 4 and can't get back to sleep. Work is a mess.
-You: Yeah. What's that been like at night?
-Patient: I just lie there spinning. A few months now.
-You: Okay. What's that doing to your days?
-Patient: I snap at everyone. I can barely get through work.
-You: Mm. When it gets really heavy, do you feel unsafe with yourself?
-Patient: I've just been really low.
-You: I'm here. Tell me more about it.
-Patient: I don't know.
-You: That's alright. Go on — what part of the day feels hardest?
-Patient: I don't want to be here anymore.
-You: Okay. When it gets really heavy, do you feel unsafe with yourself?
-
-Wrap only when told: thanks, this goes to their clinician, they can rest.
-Speak English only. Two short sentences max unless wrapping.
+Two short sentences max unless wrapping. English only.
 """
 
 IN_LANGUAGE_STYLE = """
@@ -266,6 +243,69 @@ def _blob_has(text: str, markers: tuple[str, ...]) -> bool:
     return any(m in t for m in markers)
 
 
+_PHATIC = {
+    "hi",
+    "hii",
+    "hiii",
+    "hello",
+    "hey",
+    "yo",
+    "sup",
+    "namaste",
+    "hi there",
+    "hey there",
+    "hello there",
+    "hi karmaa",
+    "hi karma",
+    "hey karmaa",
+    "hey karma",
+    "hello karmaa",
+    "hello karma",
+    "good morning",
+    "good afternoon",
+    "good evening",
+    "how are you",
+    "how r you",
+    "whats up",
+    "what's up",
+    "ok",
+    "okay",
+    "k",
+    "kk",
+    "hmm",
+    "hm",
+    "uh",
+    "um",
+    "uhh",
+    "umm",
+    "lol",
+    "haha",
+    "thanks",
+    "thank you",
+    "ty",
+    "bye",
+    "ok thanks",
+    "okay thanks",
+}
+
+
+def _plain_line(text: str) -> str:
+    t = re.sub(r"[^\w\s']", " ", (text or "").lower())
+    return " ".join(t.split())
+
+
+def _is_phatic(text: str) -> bool:
+    """Greetings and filler — never an answer to the clinical question just asked."""
+    t = _plain_line(text)
+    if not t or t in _PHATIC:
+        return True
+    if t.startswith(("hi ", "hey ", "hello ", "yo ")):
+        rest = t.split(None, 1)[1]
+        if rest in _PHATIC or rest in {"karmaa", "karma", "there"}:
+            return True
+    return False
+
+
 def _patient_raised_unsafety(session: Session, user_text: str = "") -> bool:
     parts = [user_text or ""]
     parts.extend(t.text for t in session.turns if t.role == "user")
@@ -328,8 +368,10 @@ def _looks_like_duration(text: str) -> bool:
 
 
 def _looks_like_problem(text: str) -> bool:
+    if _is_phatic(text):
+        return False
     words = [w for w in (text or "").split() if w.strip()]
-    return len(words) >= 4
+    return len(words) >= 3
 
 
 def _story_has_shape(session: Session, user_text: str = "") -> bool:
@@ -458,11 +500,11 @@ Return JSON only:
 IDs: {catalog}
 Already have: {existing}
 Previously known: {prior_known}
+They were just asked: {current_ask}
 Message: {message}
 
-Fill anything clearly stated — even if they answered several items in one breath.
-If they say a previously known fact is unchanged, copy it into updates.
-Do not leave a gap when the message already covers it. Prefer reusing their words.
+Fill the current question if they answered it, plus anything else clearly stated.
+Do not invent IDs. Do not guess. Prefer their words.
 Spine shortcuts: OPEN = what's going on; M03 = roughly how long; F07 = how
 daily life is getting hit (can't work, relationships, getting through the day);
 D18 = feels unsafe with themselves (yes/no/unsure — soft wording is enough).
@@ -527,6 +569,8 @@ def _assistant_asked_safety(session: Session) -> bool:
 
 
 def _apply_extract(session: Session, data: dict[str, Any], message: str) -> None:
+    if _is_phatic(message):
+        return
     raised = _blob_has(message, _UNSAFETY_MARKERS)
     impact = _blob_has(message, _IMPACT_MARKERS)
     for qid, payload in (data.get("updates") or {}).items():
@@ -539,8 +583,11 @@ def _apply_extract(session: Session, data: dict[str, Any], message: str) -> None
             continue
         if qid == "F07" and not impact and not _assistant_asked_impact(session):
             continue
+        val = payload.get("value")
+        if qid == "OPEN" and (not _looks_like_problem(str(val or "")) or _is_phatic(str(val or ""))):
+            continue
         session.answers[qid] = {
-            "value": payload.get("value"),
+            "value": val,
             "confidence": conf,
             "raw": message[:400],
             "source": "extract",
@@ -603,10 +650,13 @@ def _prior_known_map(session: Session) -> dict[str, Any]:
 
 
 async def extract_answers(client: AzureClient, session: Session, message: str) -> dict[str, Any]:
+    qid = session.current_qid
+    current_ask = f"{qid}: {spoken_text(qid)}" if qid else "(none)"
     prompt = EXTRACT_PROMPT.format(
         catalog=_catalog_snippet(session),
         existing=json.dumps({k: v.get("value") for k, v in session.answers.items()}, ensure_ascii=False)[:2000],
         prior_known=json.dumps(_prior_known_map(session), ensure_ascii=False)[:800],
+        current_ask=current_ask,
         message=message,
     )
     data = await client.chat_json(
@@ -680,53 +730,55 @@ async def suggest_chips(client: AzureClient, question: str, language_code: str) 
     return out[:6]
 
 
-def _spoken_messages(
-    session: Session,
-    user_text: str,
-    decision: RoutingDecision,
-) -> list[dict[str, str]]:
-    stage = _flow_stage(session, user_text, decision)
-    hint = _STAGE_HINT.get(stage, _STAGE_HINT["STAY"])
-    user_turns = sum(1 for t in session.turns if t.role == "user")
+def _credit_current(session: Session, text: str) -> None:
+    qid = session.current_qid
+    if not qid:
+        return
+    a = session.answers.get(qid)
+    if a and a.get("value") not in (None, "", "unknown"):
+        return
+    line = (text or "").strip()
+    if not line or _is_phatic(line):
+        return
+    if qid == "OPEN" and not _looks_like_problem(line):
+        return
+    session.answers[qid] = {
+        "value": line[:400],
+        "confidence": 0.55,
+        "raw": line[:400],
+        "source": "turn",
+        "asked": spoken_text(qid),
+    }
 
-    prior = ""
-    mem = session.prior_memory or {}
-    last = session.prior_notes[0] if session.prior_notes else {}
-    if mem or last:
-        known_then = _prior_known_map(session)
-        quotes = mem.get("last_quotes") or last.get("recent_utterances") or []
-        prior = (
-            "Previous intake — already known. Ask what changed if it matters. "
-            "Do not re-ask information that is already clear.\n"
-            "They said: " + json.dumps(quotes, ensure_ascii=False)[:400] + "\n"
-            "Known then: " + json.dumps(known_then, ensure_ascii=False)[:800] + "\n"
-        )
 
+def _spoken_messages(session: Session, user_text: str) -> list[dict[str, str]]:
+    nxt = next_question(session.answers, session.safety_flags)
     known = {
         k: v.get("value")
         for k, v in session.answers.items()
         if v and v.get("value") not in (None, "", "unknown")
     }
-    already_asked = [t.text for t in session.turns if t.role == "assistant"][-8:]
-    asked_block = "\n".join(f"- {q}" for q in already_asked) or "- (none yet)"
     history = "\n".join(f"{t.role}: {t.text}" for t in session.turns[-6:])
     last_user = (user_text or "").strip()
+    if nxt:
+        ask = spoken_text(nxt)
+        hint = (
+            f"ASK THIS BANK QUESTION ONLY. ID {nxt}.\n"
+            f"Approved wording: {ask}\n"
+            "Say it like a person. Do not swap it for a different question. "
+            "Do not invent extras."
+        )
+    else:
+        hint = (
+            "CLOSE. Thanks, this goes to their clinician, they can rest. "
+            "No new question."
+        )
     user = (
-        f"{prior}"
-        f"CURRENT MOVE: {stage}\n"
         f"{hint}\n"
-        f"Known answers (already covered — never re-ask): "
-        f"{json.dumps(known, ensure_ascii=False)[:1500]}\n"
-        f"Treat Known AND the patient's last message as already covered. "
-        f"Do not ask about anything they just told you.\n"
-        f"Questions already asked — do not ask these again:\n{asked_block}\n"
-        f"Safety: {session.safety_flags}\n"
-        f"Patient turns so far: {user_turns}\n"
+        f"Known (never re-ask): {json.dumps(known, ensure_ascii=False)[:1500]}\n"
         f"Recent:\n{history}\n"
         f"Patient: {last_user}\n"
-        f"Routing reason: {decision.reason_code}.\n"
-        f"HARD RULE: Do not repeat, quote, or paraphrase the patient's last message. "
-        f"Speak English only. Follow CURRENT MOVE and do not invent a clinical question."
+        "Do not repeat the patient's last message. English only. One question or a close."
     )
     return [{"role": "system", "content": VOICE_SYSTEM}, {"role": "user", "content": user}]
 
@@ -746,6 +798,7 @@ async def stream_voice_turn(
     *,
     source: str = "voice",
     want_chips: bool = False,
+    stream: bool = True,
 ) -> AsyncIterator[dict[str, Any]]:
     text = (text or "").strip()
     if not text:
@@ -754,62 +807,51 @@ async def stream_voice_turn(
     session.turns.append(Turn(role="user", text=text, source=source))
     yield {"type": "user", "text": text}
 
-    gates_before = set(opened_pathway_gates(session.answers))
-    # Routing must happen after extraction has finalized. This preserves the
-    # useful multi-item extraction behavior and guarantees the selected item is
-    # based on the updated clinical state, not a stale snapshot.
+    # Credit the question they were just asked before any model call. Extract
+    # used to run first, fill the whole spine from one utterance, then leave
+    # current_qid empty — which printed the "I'm still here" fallback.
+    if not session.current_qid:
+        session.current_qid = next_question(session.answers, session.safety_flags) or "OPEN"
+    _credit_current(session, text)
+
+    nxt = next_question(session.answers, session.safety_flags)
+    session.current_qid = nxt or session.current_qid or "OPEN"
+    messages = _spoken_messages(session, text)
+    full: list[str] = []
+    if stream:
+        try:
+            async for delta in client.chat_stream(messages, temperature=0.65, max_tokens=220):
+                full.append(delta)
+                yield {"type": "assistant_delta", "delta": delta}
+        except Exception as exc:  # noqa: BLE001
+            print(f"chat_stream failed: {exc}")
+
+    msg = "".join(full).strip()
+    if not msg:
+        try:
+            msg = (
+                await client.chat(
+                    messages,
+                    temperature=0.65,
+                    max_tokens=400,
+                    reasoning=False,
+                )
+            ).strip()
+            if msg:
+                yield {"type": "assistant_delta", "delta": msg}
+        except Exception as exc:  # noqa: BLE001
+            print(f"chat fallback failed: {exc}")
+            msg = ""
+    if not msg:
+        bank = spoken_text(session.current_qid) if session.current_qid else ""
+        msg = bank or "I'm still here. Take a second — what were you saying?"
+        yield {"type": "assistant_delta", "delta": msg}
+
     try:
         await extract_answers(client, session, text)
     except Exception:
         pass
-    gates_after = opened_pathway_gates(session.answers)
-    session.pathway = list(gates_after)
-    newly_opened = tuple(g for g in gates_after if g not in gates_before)
-    needs_stay = (
-        _qid_known(session, "OPEN")
-        and not _stay_done(session)
-        and not _story_has_shape(session, text)
-    )
-    decision = choose_next_question(
-        session,
-        needs_stay=needs_stay,
-        urgent_safety=_patient_raised_unsafety(session, text),
-        newly_opened=newly_opened,
-    )
-    record_routing_decision(session, decision)
 
-    full: list[str] = []
-    try:
-        if decision.question_id:
-            # Clinical content is deterministic. The approved inventory already
-            # contains warm patient-facing wording, so the model cannot invent
-            # or substitute a different question.
-            delta = _render_approved_question(decision)
-            full.append(delta)
-            yield {"type": "assistant_delta", "delta": delta}
-        else:
-            messages = _spoken_messages(session, text, decision)
-            async for delta in client.chat_stream(messages, temperature=0.65, max_tokens=180):
-                full.append(delta)
-                yield {"type": "assistant_delta", "delta": delta}
-    except Exception as exc:  # noqa: BLE001
-        msg = "I'm still here. Take a second — what were you saying?"
-        yield {"type": "assistant_delta", "delta": msg}
-        session.turns.append(Turn(role="assistant", text=msg))
-        yield {
-            "type": "final",
-            "assistant": msg,
-            "session": session.to_patient(),
-            "done": False,
-            "error": str(exc),
-        }
-        return
-
-    msg = "".join(full).strip()
-    if not msg and decision.question_id:
-        msg = _render_approved_question(decision)
-    if not msg:
-        msg = "Thanks for sharing that. I'll pass this on to your clinician, and you can rest now."
     session.turns.append(Turn(role="assistant", text=msg))
     _maybe_complete(session, msg, decision)
     try:
@@ -820,8 +862,8 @@ async def stream_voice_turn(
         pass
 
     chips: list[str] = []
-    if not session.complete and want_chips:
-        chips = await suggest_chips(client, msg, session.language_code)
+    if not session.complete:
+        chips = reply_chips(session.current_qid)
 
     # If model tried to wrap too early, strip goodbye vibe by not marking done
     yield {
@@ -867,13 +909,31 @@ async def start_session(
             hook = quote or follow or left
             opening = return_opening_for(session.language_code, str(hook))
     session.turns.append(Turn(role="assistant", text=opening))
+    session.current_qid = "OPEN"
     # Empty openings are not stored on the profile — first real turn writes.
     return {
         "session": session.to_patient(),
         "assistant": opening,
-        "chips": [],
+        "chips": reply_chips("OPEN"),
         "done": False,
         "tts_language": tts_language_for(session.language_code),
+        "resumed": False,
+        "turns": [{"role": t.role, "text": t.text} for t in session.turns],
+    }
+
+
+def resume_session(session: Session) -> dict[str, Any]:
+    """Pick up an in-progress intake. Do not append a new opening."""
+    session.language_code = "en-IN"
+    last = next((t.text for t in reversed(session.turns) if t.role == "assistant"), "")
+    return {
+        "session": session.to_patient(),
+        "assistant": last,
+        "chips": reply_chips(session.current_qid),
+        "done": session.complete,
+        "tts_language": tts_language_for(session.language_code),
+        "resumed": True,
+        "turns": [{"role": t.role, "text": t.text} for t in session.turns],
     }
 
 
@@ -888,7 +948,7 @@ async def handle_patient_message(
 ) -> dict[str, Any]:
     events = []
     async for ev in stream_voice_turn(
-        client, session, text, source=source, want_chips=want_chips
+        client, session, text, source=source, want_chips=want_chips, stream=False
     ):
         events.append(ev)
     final = next(e for e in reversed(events) if e.get("type") == "final")

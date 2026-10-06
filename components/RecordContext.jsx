@@ -13,6 +13,8 @@ export function useRecord() {
 }
 
 const EMPTY = {
+  impression: "",
+  findings: "",
   direction: "",
   safety: null,
   differential: [],

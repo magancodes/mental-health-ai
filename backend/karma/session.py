@@ -39,11 +39,7 @@ class Session:
     note: str = ""
     prior_notes: list[dict[str, Any]] = field(default_factory=list)
     prior_memory: dict[str, Any] = field(default_factory=dict)
-    # Deterministic question-selection audit trail. This is persisted inside
-    # the intake's existing clinician_meta JSON, so no schema migration is
-    # required and patient-facing payloads remain unchanged.
-    routing_log: list[dict[str, Any]] = field(default_factory=list)
-    last_question_id: str | None = None
+    current_qid: str | None = None
 
 
     def unanswered(self, ids: list[str] | None = None) -> list[str]:
@@ -114,8 +110,27 @@ SESSIONS: dict[str, Session] = {}
 
 
 def get_or_create(session_id: str | None) -> Session:
-    if session_id and session_id in SESSIONS:
-        return SESSIONS[session_id]
+    """Reuse the client's session id. Never mint a new id for an existing one.
+
+    Railway restarts wipe SESSIONS. If we ignored the posted id, every turn
+    became a blank intake — same bank question, 0% coverage.
+    """
+    sid = (session_id or "").strip()
+    if sid:
+        live = SESSIONS.get(sid)
+        if live:
+            return live
+        try:
+            from karma.notes import resolve_session
+
+            found = resolve_session(sid)
+            if found:
+                return found
+        except Exception:
+            pass
+        s = Session(id=sid)
+        SESSIONS[s.id] = s
+        return s
     s = Session()
     SESSIONS[s.id] = s
     return s

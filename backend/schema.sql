@@ -105,8 +105,11 @@ create table if not exists public.intakes (
   recent_utterances jsonb not null default '[]'::jsonb,
   covered_gates jsonb not null default '[]'::jsonb,
   left_gates jsonb not null default '[]'::jsonb,
-  clinician_meta jsonb not null default '{}'::jsonb
+  clinician_meta jsonb not null default '{}'::jsonb,
+  transcript jsonb not null default '[]'::jsonb
 );
+
+alter table public.intakes add column if not exists transcript jsonb not null default '[]'::jsonb;
 
 create index if not exists intakes_patient_idx on public.intakes (patient_id);
 create index if not exists intakes_clinician_idx on public.intakes (clinician_id);

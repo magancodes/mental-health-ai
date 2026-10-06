@@ -1,7 +1,26 @@
-﻿import Link from "next/link";
+﻿"use client";
+
+import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
+import { activeSession } from "@/lib/api";
+
+const SAFETY_ACK = "karma_safety_ack";
 
 export default function SafetyPage() {
+  const router = useRouter();
+
+  function continueChat() {
+    const id = activeSession.get();
+    if (id) {
+      try {
+        sessionStorage.setItem(SAFETY_ACK, id);
+      } catch {
+        /* ignore */
+      }
+    }
+    router.push("/patient/session");
+  }
+
   return (
     <PatientShell className="bg-alarmink">
       <div className="flex-1 flex flex-col justify-between px-5 pt-12 pb-8 bg-alarmink">
@@ -16,9 +35,8 @@ export default function SafetyPage() {
             questions here.
           </h1>
           <p className="text-[14px] leading-relaxed text-fg/80">
-            What you just told me matters more than finishing this session. It is
-            flagged at the top of your clinician&rsquo;s list, and someone from the
-            clinic will call you.
+            What you just told me matters more than finishing this session. It is flagged at the top
+            of your clinician&rsquo;s list, and someone from the clinic will call you.
           </p>
         </div>
 
@@ -32,12 +50,12 @@ export default function SafetyPage() {
           <a href="tel:14416" className="block mb-2.5">
             <button className="pill w-full bg-white text-ink hover:bg-white/90">Call 14416 now</button>
           </a>
-          <Link href="/patient/session" className="block">
-            <button className="pill pill-ghost w-full">I am safe, I want to keep going</button>
-          </Link>
+          <button type="button" onClick={continueChat} className="pill pill-ghost w-full">
+            I am sure I want to continue
+          </button>
 
           <p className="text-[11px] text-center text-fg/50 leading-relaxed mt-4">
-            Karma will ask a few short questions about your safety before the ordinary session continues.
+            Your chat and progress stay saved. You can pick up the evaluation where you left off.
           </p>
         </div>
       </div>
