@@ -5,6 +5,14 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from karma.mood_mvp_questions import (
+    MVP_QUESTIONS,
+    is_answered,
+    next_mvp_question,
+    opens_bipolar_block,
+    opens_safety_block,
+)
+from karma.mood_rules import bipolar_block_should_open, features_from_answers
 from karma.questions import QUESTIONS, required_now, safety_gate_open, safety_required_now
 
 

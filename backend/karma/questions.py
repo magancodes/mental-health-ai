@@ -233,6 +233,30 @@ def _empty(answers: dict, qid: str) -> bool:
     return not a or a.get("value") in (None, "", "unknown")
 
 
+def pathway_is_open(gate: str, answers: dict) -> bool:
+    """True when a gate (or OPEN→M00) has a positive / filled answer."""
+    if gate == "M00":
+        if not _empty(answers, "OPEN"):
+            return True
+        a = answers.get("M00")
+        return bool(a) and is_positive(a.get("value"))
+    a = answers.get(gate)
+    return bool(a) and is_positive(a.get("value"))
+
+
+def opened_pathway_gates(answers: dict) -> list[str]:
+    """Gate IDs whose pathways are currently open (for routing / packets)."""
+    out: list[str] = []
+    if pathway_is_open("M00", answers) and "M00" in GATES:
+        out.append("M00")
+    for gate in GATES:
+        if gate == "M00":
+            continue
+        if pathway_is_open(gate, answers) and gate not in out:
+            out.append(gate)
+    return out
+
+
 def opened_pathways(answers: dict) -> list[str]:
     """Items pulled in by a positive gate. A filled OPEN counts as the M00 entry."""
     out: list[str] = []
@@ -350,6 +374,23 @@ def safety_gate_open(answers: dict, safety_flags: list | None = None) -> bool:
             if qid not in NOT_ASKED and _empty(answers, qid):
                 return True
     return False
+
+
+def safety_required_now(answers: dict, safety_flags: list | None = None) -> list[str]:
+    """Safety ladder IDs that must resolve before routine routing continues."""
+    flags = {str(s).lower() for s in (safety_flags or [])}
+    out: list[str] = []
+    if _empty(answers, "D18") or "suicidality" in flags:
+        if "D18" in BY_ID and "D18" not in NOT_ASKED:
+            out.append("D18")
+    d18_positive = (not _empty(answers, "D18")) and is_positive(
+        (answers.get("D18") or {}).get("value")
+    )
+    if d18_positive or ("suicidality" in flags and not _empty(answers, "D18")):
+        for qid in _important_for_gate("D18", answers):
+            if qid in BY_ID and qid not in NOT_ASKED and qid not in out:
+                out.append(qid)
+    return out
 
 
 def bank_text(qid: str) -> str:
