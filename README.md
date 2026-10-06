@@ -1,11 +1,15 @@
 # Karma AI
 
-UI only MVP for the Karma AI mood module. Two products in one Next.js app:
+Karma AI mood pre-consultation app: a Next.js patient/clinician UI backed by a
+FastAPI service in `backend/`.
 
 - **Patient app** at `/` — role select, language, consent, then a session screen with a Call and Chat toggle at the top. Includes the safety interrupt, session complete and journal screens.
 - **Clinician console** at `/doctor/login` — caseload sorted by safety, then a per patient record with Summary, Timeline, Evidence, Scales, Transcript and Sign off, plus a persistent Ask the record panel.
 
-No backend, no clinical logic. All content lives in `lib/data.js`, so swapping in a real API means replacing that one file and the fetch calls around it.
+The backend handles authentication, voice-provider integration, structured
+clinical extraction, adaptive approved-question routing, persistence and the
+provisional clinician formulation. `lib/data.js` remains fallback/demo data for
+parts of the UI.
 
 ## Run it
 

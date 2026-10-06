@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 from collections.abc import AsyncIterator
@@ -45,7 +44,8 @@ Your name is Karmaa. Do not switch language mid-call.
 # Keep the moves. Stay shorter than the 41-word median essays.
 
 SESSION_FLOW = """
-This is the call. One stage at a time. Do not skip. Do not add stages.
+The call starts gently, then a deterministic clinical router selects the next
+approved question. Do not choose clinical topics yourself.
 
 1. OPEN — they name what they brought.
    Say: "Hi, I'm Karmaa. Tell me — what's been bothering you?"
@@ -58,19 +58,10 @@ This is the call. One stage at a time. Do not skip. Do not add stages.
            "I'm here. Tell me more."
    Do not: recap their sentence, ask how long yet, ask safety, give advice.
 
-3. TIME — how long / when it started. Only after you stayed, unless they already said.
-   Corpus: "How long have you been feeling this way?"
-   Do not: jump to safety because they said exhausted.
+3. ROUTED FOLLOW-UP — the backend supplies one approved inventory item.
+   Ask only that item. Do not add a second clinical question.
 
-4. IMPACT — what it does to days / work / people.
-   Corpus: "What's that doing to your days?" / "How is this showing up in the rest of life?"
-   Do not: recap, advice, safety. Exhausted is not impact done.
-
-5. SAFETY — one soft check after impact, unless they raise unsafety first.
-   Say: "When it gets really heavy, do you feel unsafe with yourself?"
-   Do not: kill / die / death / suicide / "end your life".
-
-6. CLOSE — thanks, this goes to their clinician, they can rest.
+4. CLOSE — thanks, this goes to their clinician, they can rest.
    Do not: extra quiz, diagnosis, pep-talk, "you are brave".
 """
 
@@ -105,9 +96,10 @@ SPINE_NEED = {
     "D18": "whether they feel unsafe with themselves when it gets really heavy",
 }
 
-# Spoken next-door order. CORE_REQUIRED is unchanged; wrap still needs all four.
+# Core talk order remains useful for stage labels and reporting. It no longer
+# decides all clinical routing.
 SPINE_TALK_ORDER = ("OPEN", "M03", "F07", "D18")
-FLOW_STAGES = ("OPEN", "STAY", "TIME", "IMPACT", "SAFETY", "CLOSE")
+FLOW_STAGES = ("OPEN", "STAY", "TIME", "IMPACT", "SAFETY", "FOLLOWUP", "CLOSE")
 
 # Patient-raised unsafety — the only reason to ask D18 before F07.
 _UNSAFETY_MARKERS = (
@@ -321,6 +313,8 @@ def _patient_raised_unsafety(session: Session, user_text: str = "") -> bool:
 
 
 def _assistant_asked_impact(session: Session) -> bool:
+    if session.last_question_id == "F07":
+        return True
     asked = " ".join(t.text for t in session.turns if t.role == "assistant")
     return _blob_has(asked, _IMPACT_ASKED_MARKERS)
 
@@ -396,8 +390,29 @@ def _stay_done(session: Session) -> bool:
     return user_turns >= 2 and _qid_known(session, "OPEN")
 
 
-def _flow_stage(session: Session, user_text: str = "") -> str:
-    """Current SESSION_FLOW stage from Known + this utterance. Never skip to SAFETY."""
+def _flow_stage(
+    session: Session,
+    user_text: str = "",
+    decision: RoutingDecision | None = None,
+) -> str:
+    """Compatibility stage label; the routing decision is authoritative."""
+    if decision is not None:
+        if decision.should_close:
+            return "CLOSE"
+        if decision.reason_code == "stay_with_presenting_problem":
+            return "STAY"
+        if decision.priority == "safety":
+            return "SAFETY"
+        if decision.question_id == "M03":
+            return "TIME"
+        if decision.question_id == "F07":
+            return "IMPACT"
+        if decision.question_id == "OPEN":
+            return "OPEN"
+        return "FOLLOWUP"
+
+    # Legacy callers still get a useful coarse stage, but live selection no
+    # longer relies on this function alone.
     if _patient_raised_unsafety(session, user_text) and "D18" in set(session.core_gaps()):
         return "SAFETY"
     if not _blocking_gaps(session):
@@ -441,9 +456,12 @@ _STAGE_HINT = {
         "Exhausted, tired, or wrecked is not a safety cue."
     ),
     "SAFETY": (
-        "SAFETY. One soft question only: "
-        '"When it gets really heavy, do you feel unsafe with yourself?" '
-        "Never more graphic than that. Do not quote what they just said."
+        "SAFETY. Ask only the approved safety item supplied by the router. "
+        "Do not soften away its clinical meaning or add another question."
+    ),
+    "FOLLOWUP": (
+        "FOLLOWUP. Ask only the approved inventory item supplied by the router. "
+        "Keep its clinical meaning intact and do not add another question."
     ),
     "CLOSE": (
         "CLOSE. Thanks, this goes to their clinician, they can rest. "
@@ -509,7 +527,15 @@ def _catalog_snippet(session: Session | None = None) -> str:
         picked = [q.id for q in QUESTIONS]
     else:
         ids: list[str] = list(CORE_REQUIRED)
+        # Discovery catalogue: gate questions and the important discriminators
+        # are always visible so one spontaneous response can populate several
+        # items before the pathway is formally opened.
+        ids += [qid for qid in GATES if qid not in ids]
+        for important in PATHWAY_IMPORTANT.values():
+            ids += [qid for qid in important if qid not in ids]
+        ids += [q.id for q in QUESTIONS if q.safety and q.id not in ids]
         ids += [q for q in opened_pathways(session.answers) if q not in ids]
+        ids += [q for q in important_opened(session.answers) if q not in ids]
         ids += [q for q in session.answers if q not in ids]
         # A few always-useful rule-outs stay visible so a spontaneous mention lands.
         for extra in ("M02", "D03", "D10", "D12", "D14", "F01", "SUB01", "MED01", "FH01"):
@@ -524,9 +550,22 @@ def _priority_gaps(session: Session) -> list[str]:
 
 
 def _assistant_asked_safety(session: Session) -> bool:
+    if session.last_question_id == "D18":
+        return True
     asked = " ".join(t.text for t in session.turns if t.role == "assistant")
     t = asked.lower()
-    return "unsafe" in t or "looking out for you" in t
+    return any(
+        marker in t
+        for marker in (
+            "unsafe",
+            "looking out for you",
+            "life isn't worth it",
+            "life is not worth it",
+            "wouldn't wake up",
+            "would not wake up",
+            "hurting yourself",
+        )
+    )
 
 
 def _apply_extract(session: Session, data: dict[str, Any], message: str) -> None:
@@ -636,7 +675,7 @@ MAX_TURNS = 20
 
 
 def _blocking_gaps(session: Session) -> bool:
-    """Call cannot end while the spine, an opened gate, or a safety gate is open."""
+    """Call cannot end while core, important pathway, or safety gaps remain."""
     if session.core_gaps():
         return True
     if safety_gate_open(session.answers, session.safety_flags):
@@ -644,13 +683,19 @@ def _blocking_gaps(session: Session) -> bool:
     return False
 
 
-def _maybe_complete(session: Session, msg: str) -> bool:
-    """End only when the spine and every opened gate are resolved.
+def _maybe_complete(
+    session: Session,
+    msg: str,
+    decision: RoutingDecision | None = None,
+) -> bool:
+    """End only when the spine and important opened-pathway items are resolved.
 
     Coverage percent and turn count must not skip unanswered CORE_REQUIRED
-    items, unanswered askable items on a positive gate, or an open safety gate.
+    items, required active-pathway discriminators, or an open safety gate.
     """
     if not any(t.role == "user" for t in session.turns):
+        return False
+    if decision is not None and not decision.should_close:
         return False
     if _blocking_gaps(session):
         return False
@@ -738,6 +783,14 @@ def _spoken_messages(session: Session, user_text: str) -> list[dict[str, str]]:
     return [{"role": "system", "content": VOICE_SYSTEM}, {"role": "user", "content": user}]
 
 
+def _render_approved_question(decision: RoutingDecision) -> str:
+    """Conversational shell around the exact approved patient-facing item."""
+    if not decision.question_id or decision.question_id not in BY_ID:
+        raise ValueError("Routing decision does not contain an approved question")
+    prefix = "Okay. " if decision.priority in ("safety", "core") else "Mm. "
+    return prefix + BY_ID[decision.question_id].text.strip()
+
+
 async def stream_voice_turn(
     client: AzureClient,
     session: Session,
@@ -800,7 +853,7 @@ async def stream_voice_turn(
         pass
 
     session.turns.append(Turn(role="assistant", text=msg))
-    _maybe_complete(session, msg)
+    _maybe_complete(session, msg, decision)
     try:
         from karma.notes import refresh_and_save
 
@@ -818,7 +871,9 @@ async def stream_voice_turn(
         "assistant": msg,
         "session": session.to_patient(),
         "chips": chips,
-        "safety_gate": bool(set(session.safety_flags) & {"suicidality", "violence", "psychosis"}),
+        "safety_gate": bool(
+            set(session.safety_flags) & {"suicidality", "violence", "psychosis"}
+        ) or any(g in gates_after for g in ("D18", "B17", "VR01", "P01", "SR10")),
         "done": session.complete,
     }
 

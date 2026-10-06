@@ -1,9 +1,9 @@
-"""Question router.
+"""Approved question catalogue and pathway rules.
 
 The full item bank lives in `inventory.py`, extracted from the Karma AI Mood
-Complete Question Inventory. This module is the router on top of it: which item
-to reach for next, which pathways a gate opens, and what counts as "enough" for
-a pre-consult that is allowed to finish incomplete.
+Complete Question Inventory. This module describes which pathways a gate opens
+and the small, clinically important subset that must be resolved before an
+intake can close. The turn-by-turn selection algorithm lives in `routing.py`.
 
 Design notes:
 - A pre-consult is NOT the whole inventory. `CORE_REQUIRED` is a short spine.
@@ -15,6 +15,7 @@ Design notes:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 try:
@@ -162,6 +163,50 @@ GATES: dict[str, list[str]] = {
     for gate, ids in (PATHWAYS or {}).items()
 }
 
+# A positive gate does not make every question in its pathway mandatory. These
+# are the minimum discriminators needed for a useful pre-consult. Some pathways
+# (sleep, suicide/violence risk) are refined dynamically below.
+PATHWAY_IMPORTANT: dict[str, tuple[str, ...]] = {
+    "M00": ("M02", "D01", "D02", "D03", "B01"),
+    "D01": ("D02", "D03", "D04", "D12", "D14", "D19", "D20"),
+    "D02": ("D19", "D20"),
+    "D03": ("B01",),
+    "D04": ("D09",),
+    "D09": ("B01", "B02"),
+    "D18": (),  # dynamic risk escalation in _important_for_gate()
+    "SR10": ("P01",),
+    "B01": ("B02", "B03", "B04", "B07", "B09", "B20", "B21", "B22"),
+    "B17": (),  # dynamic violence escalation in _important_for_gate()
+    "VR01": (),  # dynamic violence escalation in _important_for_gate()
+    "B22": ("P01",),
+    "P01": ("P02", "P03"),
+    "MX01": ("B01", "B02", "B07", "B09", "B16"),
+    "SEA01": ("SEA02", "SEA03"),
+    "PM01": ("PM02", "PM03", "PM04"),
+    "CAT01": ("CAT02", "CAT03", "CAT04"),
+    "SUB01": ("SUB02", "SUB03", "SUB04"),
+    "MED01": ("MED02", "MED04", "AD01"),
+    "AD01": ("AD02", "B03", "B04", "B20"),
+    "MEDC01": ("MEDC02", "MEDC03", "MEDC05"),
+    "TR01": ("D04", "B17", "A01"),
+    "FH01": ("FH03", "FH05", "FH07", "FH08", "FH09"),
+}
+
+# At most a small sample of these non-blocking details is asked. They are kept
+# separate from the sufficient-resolution set so completion never depends on
+# walking a whole pathway.
+PATHWAY_OPTIONAL: dict[str, tuple[str, ...]] = {
+    "M00": ("M01",),
+    "D01": ("D10", "D16", "D17"),
+    "D02": ("MEL01", "AT01"),
+    "D04": ("SL01",),
+    "D18": ("SR08",),
+    "B01": ("B08", "B13", "B16"),
+    "SUB01": ("SUB04",),
+    "MED01": ("MED03",),
+    "FH01": ("FH02",),
+}
+
 POSITIVE = {"yes", "true", "y", "positive", "maybe", "unsure", "not sure", "sometimes", "possibly"}
 NEGATIVE = {"no", "false", "n", "negative", "unknown", "never", "none", "not at all"}
 
@@ -211,6 +256,73 @@ def askable_opened(answers: dict) -> list[str]:
             continue
         seen.add(qid)
         out.append(qid)
+    return out
+
+
+def _important_for_gate(gate: str, answers: dict) -> tuple[str, ...]:
+    """Return the sufficient-resolution subset for one opened pathway."""
+    if gate == "D04":
+        sleep = _answer_blob(answers, "D04")
+        branch: list[str] = []
+        if any(x in sleep for x in ("fall asleep", "sleep onset")):
+            branch.append("D05")
+        if any(x in sleep for x in ("waking repeatedly", "wake repeatedly", "during the night")):
+            branch.append("D06")
+        if any(x in sleep for x in ("too early", "early morning")):
+            branch.append("D07")
+        if any(x in sleep for x in ("much longer", "sleeping more", "extra sleep", "naps")):
+            branch.append("D08")
+        if any(x in sleep for x in ("less", "only", "three hour", "3 hour", "hardly sleep", "not sleeping")) or not branch:
+            branch.append("D09")
+        return tuple(branch)
+
+    if gate == "D18":
+        # Establish passive vs active thoughts, current intent and immediate
+        # protection first. Method/access/preparation are conditional.
+        ids: list[str] = ["SR01", "SR02", "SR12", "SR13"]
+        if pathway_is_open("SR02", answers):
+            ids[2:2] = ["SR03", "SR04", "SR07", "SR09", "SR10", "SR11"]
+        if pathway_is_open("SR03", answers):
+            insert_at = ids.index("SR04") + 1 if "SR04" in ids else 2
+            ids[insert_at:insert_at] = ["SR05", "SR06"]
+        return tuple(ids)
+
+    if gate in ("B17", "VR01"):
+        ids = ["VR01"] if gate == "B17" else []
+        if pathway_is_open("VR01", answers):
+            ids += ["VR02", "VR04", "VR09", "VR10"]
+            if pathway_is_open("VR02", answers):
+                ids += ["VR03", "VR05"]
+        return tuple(ids)
+
+    return PATHWAY_IMPORTANT.get(gate, ())
+
+
+def important_opened(answers: dict) -> list[str]:
+    """Important unresolved-capable items across active pathways, in bank order."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for gate in opened_pathway_gates(answers):
+        allowed = set(GATES.get(gate, ()))
+        for qid in _important_for_gate(gate, answers):
+            if qid not in allowed or qid in NOT_ASKED or qid in seen:
+                continue
+            seen.add(qid)
+            out.append(qid)
+    return out
+
+
+def optional_opened(answers: dict) -> list[str]:
+    """Non-blocking questions from active pathways; the router samples, not scans."""
+    important = set(important_opened(answers))
+    askable = set(askable_opened(answers))
+    seen: set[str] = set()
+    out: list[str] = []
+    for gate in opened_pathway_gates(answers):
+        for qid in PATHWAY_OPTIONAL.get(gate, ()):
+            if qid in askable and qid not in important and qid not in seen:
+                seen.add(qid)
+                out.append(qid)
     return out
 
 
