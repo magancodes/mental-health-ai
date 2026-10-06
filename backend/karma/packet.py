@@ -3,6 +3,13 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from karma.mood_mvp_questions import (
+    BIPOLAR_ORDER,
+    DEPRESSION_ORDER,
+    MVP_QUESTIONS,
+    RULE_OUT_ORDER,
+    get_question_spec,
+)
 from karma.questions import BY_ID, CORE_REQUIRED, opened_pathway_gates
 from karma.session import Session
 
@@ -172,7 +179,7 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
                 "rather than forcing a definitive provisional diagnosis."
             ),
         },
-        "routing_audit": session.routing_log,
+        "routing_audit": list(getattr(session, "routing_log", None) or []),
         "full_answer_table": answered,
         "transcript": [
             {"role": t.role, "text": t.text, "source": t.source, "ts": t.ts} for t in session.turns

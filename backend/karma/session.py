@@ -71,6 +71,9 @@ class Session:
     safety_sr13_detail: str | None = None
     diagnosis: str | None = None
     diagnosis_report: dict[str, Any] | None = None
+    # Adaptive router audit trail (question_id, reason_code, …).
+    routing_log: list[dict[str, Any]] = field(default_factory=list)
+    last_question_id: str | None = None
 
     def unanswered(self, ids: list[str] | None = None) -> list[str]:
         want = ids if ids is not None else list(MVP_QUESTIONS)
