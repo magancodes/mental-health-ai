@@ -898,7 +898,8 @@ async def stream_voice_turn(
     yield {"type": "assistant_delta", "delta": msg}
 
     session.turns.append(Turn(role="assistant", text=msg))
-    _maybe_complete(session, msg, decision)
+    # Mood MVP turn path does not build a RoutingDecision; completion uses gaps only.
+    _maybe_complete(session, msg, None)
     try:
         from karma.notes import refresh_and_save
 
@@ -910,17 +911,15 @@ async def stream_voice_turn(
     if not session.complete:
         chips = mvp_reply_chips(session.current_qid)
 
-    safety_done = bool(
-        session.complete and session.safety_disposition == "urgent_stop"
-    )
+    safety_flags = set(session.safety_flags) & {"suicidality", "violence", "psychosis"}
     yield {
         "type": "final",
         "assistant": msg,
         "session": session.to_patient(),
         "chips": chips,
         "safety_gate": bool(
-            set(session.safety_flags) & {"suicidality", "violence", "psychosis"}
-        ) or any(g in gates_after for g in ("D18", "B17", "VR01", "P01", "SR10")),
+            safety_flags or session.safety_block_open or session.safety_triggered
+        ),
         "done": session.complete,
     }
 
