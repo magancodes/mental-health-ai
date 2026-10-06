@@ -5,15 +5,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from karma.mood_mvp_questions import (
-    MVP_QUESTIONS,
-    is_answered,
-    mvp_required_ids,
-    next_mvp_question,
-    opens_bipolar_block,
-    opens_safety_block,
-)
-from karma.mood_rules import bipolar_block_should_open, build_diagnosis_report, features_from_answers
+from karma.questions import QUESTIONS, required_now, safety_gate_open, safety_required_now
 
 
 @dataclass
@@ -77,11 +69,16 @@ class Session:
         return [qid for qid in want if not is_answered(self.answers, qid)]
 
     def required_ids(self) -> list[str]:
-        """Mood MVP route (depression → optional safety/bipolar → rule-outs)."""
-        return mvp_required_ids(self.answers, safety_only=self.safety_only)
+        out = required_now(self.answers)
+        out.extend(
+            qid
+            for qid in safety_required_now(self.answers, self.safety_flags)
+            if qid not in out
+        )
+        return out
 
     def core_gaps(self) -> list[str]:
-        """Unanswered items on the current Mood MVP route (gates applied)."""
+        """Unanswered core and sufficient-resolution active-pathway items."""
         return self.unanswered(self.required_ids())
 
     def next_question_id(self) -> str | None:
@@ -332,6 +329,8 @@ class Session:
             "safety_triggered": self.safety_triggered,
             "safety_trigger_evidence": self.safety_trigger_evidence,
             "pathway": self.pathway,
+            "routing_log": self.routing_log,
+            "last_question_id": self.last_question_id,
             "complete": self.complete,
             "coverage_pct": self.coverage_pct(),
             "gaps": self.core_gaps(),

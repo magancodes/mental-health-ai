@@ -1273,6 +1273,10 @@ def _file_write_record(rec: dict[str, Any], *, dropped: bool = False) -> None:
     if not _use_file_store():
         return
     data = _load()
+    previous = data["by_session"].get(rec["session_id"]) or {}
+    previous_meta = dict(previous.get("clinician_meta") or {})
+    previous_meta.update(rec.get("clinician_meta") or {})
+    rec["clinician_meta"] = previous_meta
     rec = {**rec, "dropped": dropped}
     data["by_session"][rec["session_id"]] = rec
     key = rec.get("patient_user_id")

@@ -653,8 +653,30 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
 
 
 async def build_clinical_record(client: AzureClient, session: Session) -> dict[str, Any]:
-    """Clinician console record — Mood MVP CDS overview is the primary surface."""
-    from karma.mood_rules import build_clinician_cds
+    """The full provisional formulation for one session."""
+    if SIMPLE_CLINICIAN_VIEW:
+        rec = _fallback_record(session)
+        rec["degraded"] = False
+        rec["degraded_reason"] = ""
+        rec["transcript"] = build_transcript_rows(session)
+        return rec
+
+    user_turns = sum(1 for t in session.turns if t.role == "user")
+    if user_turns == 0:
+        rec = _fallback_record(session, "no patient turns yet")
+        rec["degraded"] = False
+        rec["degraded_reason"] = ""
+        rec["transcript"] = build_transcript_rows(session)
+        return rec
+
+    prompt = (
+        f"Transcript:\n{_transcript_lines(session)}\n\n"
+        f"Structured answers extracted:\n{_answer_lines(session)}\n\n"
+        f"Safety flags raised: {session.safety_flags or 'none'}\n"
+        f"Interview complete: {session.complete}\n"
+        f"Required core/pathway items still unanswered: {session.core_gaps() or 'none'}\n\n"
+        "Produce the clinical record JSON now."
+    )
 
     # Ensure rule-engine state is current even if finalize was skipped mid-session.
     if not session.diagnosis_report or not session.complete:

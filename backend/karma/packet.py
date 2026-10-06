@@ -3,13 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from karma.mood_mvp_questions import (
-    DEPRESSION_ORDER,
-    BIPOLAR_ORDER,
-    RULE_OUT_ORDER,
-    MVP_QUESTIONS,
-    get_question_spec,
-)
+from karma.questions import BY_ID, CORE_REQUIRED, opened_pathway_gates
 from karma.session import Session
 
 
@@ -165,7 +159,9 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         ),
         "ai_rationale": session.cds_ai_rationale,
         "questionnaire_completion": {
-            "core_required_ids": list(session.required_ids()),
+            "core_required_ids": CORE_REQUIRED,
+            "required_now_ids": session.required_ids(),
+            "active_pathways": opened_pathway_gates(session.answers),
             "answered_count": len(session.answers),
             "bipolar_block_open": bool(session.bipolar_block_open),
             "unresolved_gaps": [
@@ -176,6 +172,7 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
                 "rather than forcing a definitive provisional diagnosis."
             ),
         },
+        "routing_audit": session.routing_log,
         "full_answer_table": answered,
         "transcript": [
             {"role": t.role, "text": t.text, "source": t.source, "ts": t.ts} for t in session.turns
@@ -290,6 +287,16 @@ def packet_markdown(packet: dict[str, Any]) -> str:
         lines.append(f"- Manic episode criteria met: {mania.get('met')}")
         lines.append(f"- Hypomanic episode criteria met: {hypo.get('met')}")
     gaps = packet["questionnaire_completion"]["unresolved_gaps"]
+    active = packet["questionnaire_completion"].get("active_pathways") or []
+    lines += ["", "## Adaptive routing", ""]
+    lines.append(f"- Active pathways: {', '.join(active) or 'none'}")
+    lines.append(f"- Routing decisions logged: {len(packet.get('routing_audit') or [])}")
+    if packet.get("routing_audit"):
+        last = packet["routing_audit"][-1]
+        lines.append(
+            f"- Latest: {last.get('question_id') or 'no question'} "
+            f"({last.get('reason_code') or 'unknown reason'})"
+        )
     lines += ["", "## Unresolved questionnaire items", ""]
     if not gaps:
         lines.append("_Core gaps cleared for this MVP pass._")

@@ -42,7 +42,8 @@ Your name is Karmaa. Do not switch language mid-call.
 # Keep the moves. Stay shorter than the 41-word median essays.
 
 SESSION_FLOW = """
-This is the call. One stage at a time. Do not skip. Do not add stages.
+The call starts gently, then a deterministic clinical router selects the next
+approved question. Do not choose clinical topics yourself.
 
 1. OPEN — they name what they brought.
    Say: "Hi, I'm Karmaa. Tell me — what's been bothering you?"
@@ -55,19 +56,10 @@ This is the call. One stage at a time. Do not skip. Do not add stages.
            "I'm here. Tell me more."
    Do not: recap their sentence, ask how long yet, ask safety, give advice.
 
-3. TIME — how long / when it started. Only after you stayed, unless they already said.
-   Corpus: "How long have you been feeling this way?"
-   Do not: jump to safety because they said exhausted.
+3. ROUTED FOLLOW-UP — the backend supplies one approved inventory item.
+   Ask only that item. Do not add a second clinical question.
 
-4. IMPACT — what it does to days / work / people.
-   Corpus: "What's that doing to your days?" / "How is this showing up in the rest of life?"
-   Do not: recap, advice, safety. Exhausted is not impact done.
-
-5. SAFETY — one soft check after impact, unless they raise unsafety first.
-   Say: "When it gets really heavy, do you feel unsafe with yourself?"
-   Do not: kill / die / death / suicide / "end your life".
-
-6. CLOSE — thanks, this goes to their clinician, they can rest.
+4. CLOSE — thanks, this goes to their clinician, they can rest.
    Do not: extra quiz, diagnosis, pep-talk, "you are brave".
 """
 
@@ -78,9 +70,10 @@ SPINE_NEED = {
     "D18": "whether they feel unsafe with themselves when it gets really heavy",
 }
 
-# Spoken next-door order. CORE_REQUIRED is unchanged; wrap still needs all four.
+# Core talk order remains useful for stage labels and reporting. It no longer
+# decides all clinical routing.
 SPINE_TALK_ORDER = ("OPEN", "M03", "F07", "D18")
-FLOW_STAGES = ("OPEN", "STAY", "TIME", "IMPACT", "SAFETY", "CLOSE")
+FLOW_STAGES = ("OPEN", "STAY", "TIME", "IMPACT", "SAFETY", "FOLLOWUP", "CLOSE")
 
 # Patient-raised unsafety — the only reason to ask D18 before F07.
 _UNSAFETY_MARKERS = (
@@ -294,6 +287,8 @@ def _patient_raised_unsafety(session: Session, user_text: str = "") -> bool:
 
 
 def _assistant_asked_impact(session: Session) -> bool:
+    if session.last_question_id == "F07":
+        return True
     asked = " ".join(t.text for t in session.turns if t.role == "assistant")
     return _blob_has(asked, _IMPACT_ASKED_MARKERS)
 
@@ -369,8 +364,29 @@ def _stay_done(session: Session) -> bool:
     return user_turns >= 2 and _qid_known(session, "OPEN")
 
 
-def _flow_stage(session: Session, user_text: str = "") -> str:
-    """Current SESSION_FLOW stage from Known + this utterance. Never skip to SAFETY."""
+def _flow_stage(
+    session: Session,
+    user_text: str = "",
+    decision: RoutingDecision | None = None,
+) -> str:
+    """Compatibility stage label; the routing decision is authoritative."""
+    if decision is not None:
+        if decision.should_close:
+            return "CLOSE"
+        if decision.reason_code == "stay_with_presenting_problem":
+            return "STAY"
+        if decision.priority == "safety":
+            return "SAFETY"
+        if decision.question_id == "M03":
+            return "TIME"
+        if decision.question_id == "F07":
+            return "IMPACT"
+        if decision.question_id == "OPEN":
+            return "OPEN"
+        return "FOLLOWUP"
+
+    # Legacy callers still get a useful coarse stage, but live selection no
+    # longer relies on this function alone.
     if _patient_raised_unsafety(session, user_text) and "D18" in set(session.core_gaps()):
         return "SAFETY"
     if not _blocking_gaps(session):
@@ -414,9 +430,12 @@ _STAGE_HINT = {
         "Exhausted, tired, or wrecked is not a safety cue."
     ),
     "SAFETY": (
-        "SAFETY. One soft question only: "
-        '"When it gets really heavy, do you feel unsafe with yourself?" '
-        "Never more graphic than that. Do not quote what they just said."
+        "SAFETY. Ask only the approved safety item supplied by the router. "
+        "Do not soften away its clinical meaning or add another question."
+    ),
+    "FOLLOWUP": (
+        "FOLLOWUP. Ask only the approved inventory item supplied by the router. "
+        "Keep its clinical meaning intact and do not add another question."
     ),
     "CLOSE": (
         "CLOSE. Thanks, this goes to their clinician, they can rest. "
@@ -442,6 +461,117 @@ Rules:
 Question: {question}
 
 JSON only: {{"chips": ["...", "..."]}}"""
+
+
+EXTRACT_PROMPT = """Extract structured answers from the patient's message.
+Return JSON only:
+{{
+  "updates": {{ "<ID>": {{ "value": <string|bool>, "confidence": 0-1 }} }},
+  "safety_signals": ["suicidality"|"violence"|"psychosis"],
+  "enough_for_wrap": true/false
+}}
+
+IDs: {catalog}
+Already have: {existing}
+Previously known: {prior_known}
+They were just asked: {current_ask}
+Message: {message}
+
+Fill the current question if they answered it, plus anything else clearly stated.
+Do not invent IDs. Do not guess. Prefer their words.
+Spine shortcuts: OPEN = what's going on; M03 = roughly how long; F07 = how
+daily life is getting hit (can't work, relationships, getting through the day);
+D18 = feels unsafe with themselves (yes/no/unsure — soft wording is enough).
+Do NOT fill F07 from naming the problem, from "work is a mess", or from
+tired/exhausted/wrecked alone. Do NOT fill D18 or flag suicidality from
+exhaustion, tiredness, low mood, or feeling wrecked. Fill D18 only from
+"unsafe with myself" / "don't want to be here" / "I'm okay" on a safety ask.
+"""
+
+
+def _catalog_snippet(session: Session | None = None) -> str:
+    """Only the items in play.
+
+    The full bank is 150+ items; sending all of it on every turn would burn the
+    context and make extraction sloppier, not better. We send the spine, the
+    pathways this patient's answers have actually opened, and anything already
+    answered so the model can revise it.
+    """
+    if session is None:
+        picked = [q.id for q in QUESTIONS]
+    else:
+        ids: list[str] = list(CORE_REQUIRED)
+        # Discovery catalogue: gate questions and the important discriminators
+        # are always visible so one spontaneous response can populate several
+        # items before the pathway is formally opened.
+        ids += [qid for qid in GATES if qid not in ids]
+        for important in PATHWAY_IMPORTANT.values():
+            ids += [qid for qid in important if qid not in ids]
+        ids += [q.id for q in QUESTIONS if q.safety and q.id not in ids]
+        ids += [q for q in opened_pathways(session.answers) if q not in ids]
+        ids += [q for q in important_opened(session.answers) if q not in ids]
+        ids += [q for q in session.answers if q not in ids]
+        # A few always-useful rule-outs stay visible so a spontaneous mention lands.
+        for extra in ("M02", "D03", "D10", "D12", "D14", "F01", "SUB01", "MED01", "FH01"):
+            if extra in BY_ID and extra not in ids:
+                ids.append(extra)
+        picked = [i for i in ids if i in BY_ID and i not in NOT_ASKED]
+    return "\n".join(f"- {BY_ID[i].id}: {BY_ID[i].text}" for i in picked if i in BY_ID)
+
+
+def _priority_gaps(session: Session) -> list[str]:
+    return _spoken_gaps(session)
+
+
+def _assistant_asked_safety(session: Session) -> bool:
+    if session.last_question_id == "D18":
+        return True
+    asked = " ".join(t.text for t in session.turns if t.role == "assistant")
+    t = asked.lower()
+    return any(
+        marker in t
+        for marker in (
+            "unsafe",
+            "looking out for you",
+            "life isn't worth it",
+            "life is not worth it",
+            "wouldn't wake up",
+            "would not wake up",
+            "hurting yourself",
+        )
+    )
+
+
+def _apply_extract(session: Session, data: dict[str, Any], message: str) -> None:
+    if _is_phatic(message):
+        return
+    raised = _blob_has(message, _UNSAFETY_MARKERS)
+    impact = _blob_has(message, _IMPACT_MARKERS)
+    for qid, payload in (data.get("updates") or {}).items():
+        if qid not in BY_ID or not isinstance(payload, dict):
+            continue
+        conf = float(payload.get("confidence") or 0)
+        if conf < 0.5:
+            continue
+        if qid == "D18" and not raised and not _assistant_asked_safety(session):
+            continue
+        if qid == "F07" and not impact and not _assistant_asked_impact(session):
+            continue
+        val = payload.get("value")
+        if qid == "OPEN" and (not _looks_like_problem(str(val or "")) or _is_phatic(str(val or ""))):
+            continue
+        session.answers[qid] = {
+            "value": val,
+            "confidence": conf,
+            "raw": message[:400],
+            "source": "extract",
+        }
+    for sig in data.get("safety_signals") or []:
+        s = str(sig).lower()
+        if s == "suicidality" and not raised:
+            continue
+        if s and s not in session.safety_flags:
+            session.safety_flags.append(s)
 
 
 ASK_RECORD_SYSTEM = """You are Karmaa's clinical record assistant.
@@ -483,13 +613,27 @@ MAX_TURNS = 20
 
 
 def _blocking_gaps(session: Session) -> bool:
-    """Call cannot end while any Mood MVP route question is still unanswered."""
-    return session.next_question_id() is not None
+    """Call cannot end while core, important pathway, or safety gaps remain."""
+    if session.core_gaps():
+        return True
+    if safety_gate_open(session.answers, session.safety_flags):
+        return True
+    return False
 
 
-def _maybe_complete(session: Session, msg: str) -> bool:
-    """End only when the Mood MVP route has no remaining questions."""
+def _maybe_complete(
+    session: Session,
+    msg: str,
+    decision: RoutingDecision | None = None,
+) -> bool:
+    """End only when the spine and important opened-pathway items are resolved.
+
+    Coverage percent and turn count must not skip unanswered CORE_REQUIRED
+    items, required active-pathway discriminators, or an open safety gate.
+    """
     if not any(t.role == "user" for t in session.turns):
+        return False
+    if decision is not None and not decision.should_close:
         return False
     if _blocking_gaps(session):
         return False
@@ -709,6 +853,14 @@ async def _normalize_current_only(
     return result
 
 
+def _render_approved_question(decision: RoutingDecision) -> str:
+    """Conversational shell around the exact approved patient-facing item."""
+    if not decision.question_id or decision.question_id not in BY_ID:
+        raise ValueError("Routing decision does not contain an approved question")
+    prefix = "Okay. " if decision.priority in ("safety", "core") else "Mm. "
+    return prefix + BY_ID[decision.question_id].text.strip()
+
+
 async def stream_voice_turn(
     client: AzureClient,
     session: Session,
@@ -746,23 +898,7 @@ async def stream_voice_turn(
     yield {"type": "assistant_delta", "delta": msg}
 
     session.turns.append(Turn(role="assistant", text=msg))
-    just_done = _maybe_complete(session, msg)
-    if just_done and not (session.patient_summary or "").strip():
-        try:
-            from karma.notes import write_patient_journal
-
-            await write_patient_journal(client, session)
-        except Exception as exc:  # noqa: BLE001
-            print(f"patient journal failed: {exc}")
-    if just_done:
-        try:
-            from karma.notes import _rationale_needs_refresh, write_cds_ai_rationale
-
-            if _rationale_needs_refresh(session.cds_ai_rationale):
-                await write_cds_ai_rationale(client, session)
-                session.doctor_packet = build_doctor_packet(session)
-        except Exception as exc:  # noqa: BLE001
-            print(f"cds ai rationale failed: {exc}")
+    _maybe_complete(session, msg, decision)
     try:
         from karma.notes import refresh_and_save
 
@@ -782,10 +918,9 @@ async def stream_voice_turn(
         "assistant": msg,
         "session": session.to_patient(),
         "chips": chips,
-        "safety_gate": safety_done,
-        "safety_interrupt": bool(session.safety_triggered and not session.complete),
-        "safety_disposition": session.safety_disposition,
-        "safety_sr13_detail": session.safety_sr13_detail,
+        "safety_gate": bool(
+            set(session.safety_flags) & {"suicidality", "violence", "psychosis"}
+        ) or any(g in gates_after for g in ("D18", "B17", "VR01", "P01", "SR10")),
         "done": session.complete,
     }
 
