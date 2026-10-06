@@ -6,11 +6,18 @@ import { useRouter } from "next/navigation";
 import Mark from "./Mark";
 import { activeSession, doctorApi, patientApi, token } from "@/lib/api";
 
-export default function PatientBar({ left = "Journal", leftHref = "/patient/journal", muted = true, right = true }) {
+export default function PatientBar({
+  left = "Journal",
+  leftHref = "/patient/journal",
+  muted = true,
+  right = true,
+  sessionId = null,
+}) {
   const router = useRouter();
   const [sheet, setSheet] = useState(null);
   const [progress, setProgress] = useState(null);
   const [progressStatus, setProgressStatus] = useState("idle");
+  const [progressError, setProgressError] = useState("");
 
   function close() {
     setSheet(null);
@@ -25,17 +32,20 @@ export default function PatientBar({ left = "Journal", leftHref = "/patient/jour
   async function seeProgress() {
     setSheet("progress");
     setProgressStatus("loading");
+    setProgressError("");
     if (!token.get()) {
       setProgress(null);
       setProgressStatus("anon");
       return;
     }
     try {
-      const data = await patientApi.progress(activeSession.get());
+      const sid = sessionId || activeSession.get();
+      const data = await patientApi.progress(sid);
       setProgress(data);
       setProgressStatus("ready");
-    } catch {
+    } catch (err) {
       setProgress(null);
+      setProgressError(err?.message || "Could not load progress");
       setProgressStatus("ready");
     }
   }
@@ -100,12 +110,20 @@ export default function PatientBar({ left = "Journal", leftHref = "/patient/jour
                       Sign in and start an intake to see what is covered.
                     </p>
                   )}
-                  {progressStatus === "ready" && !progress && (
+                  {progressStatus === "ready" && progressError && (
+                    <p className="text-[13px] text-dim leading-relaxed">{progressError}</p>
+                  )}
+                  {progressStatus === "ready" && !progress && !progressError && (
                     <p className="text-[13px] text-dim leading-relaxed">
                       Nothing is recorded yet. Start an intake and this fills in as you talk.
                     </p>
                   )}
-                  {progressStatus === "ready" && progress && (
+                  {progressStatus === "ready" && progress && !progress.session_id && !(progress.answered_count > 0) && (
+                    <p className="text-[13px] text-dim leading-relaxed">
+                      Nothing is recorded yet. Start an intake and this fills in as you talk.
+                    </p>
+                  )}
+                  {progressStatus === "ready" && progress && (progress.session_id || progress.answered_count > 0) && (
                     <div className="max-h-[55vh] overflow-y-auto">
                       <p className="font-mono text-[9px] tracking-[0.14em] uppercase text-faint mb-2">
                         {Math.round(progress.coverage_pct || 0)}% required · {progress.remaining_count || 0} gates/items left

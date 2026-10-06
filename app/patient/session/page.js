@@ -140,7 +140,7 @@ export default function SessionPage() {
 
   return (
     <PatientShell>
-      <PatientBar left="Chat" muted />
+      <PatientBar left="Chat" muted sessionId={call.sessionId || activeSession.get()} />
 
       <div className="flex-1 overflow-y-auto px-5">
         <div className="flex flex-col gap-2.5 pb-4">

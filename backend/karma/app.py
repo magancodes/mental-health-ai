@@ -366,14 +366,22 @@ async def patient_progress(
     user = require_user(authorization, x_karma_token)
     if user.role != "patient":
         raise HTTPException(403, "patients only")
-    from karma.notes import progress_payload
+    from karma.notes import (
+        latest_complete_for_patient,
+        latest_open_for_patient,
+        progress_payload,
+        resolve_session,
+    )
     from karma.session import Session
 
     sid = (session_id or "").strip()
-    session = SESSIONS.get(sid) if sid else None
+    session = resolve_session(sid) if sid else None
     if session and session.patient_user_id and session.patient_user_id != user.id:
         raise HTTPException(403, "not your session")
     if not session:
+        session = latest_open_for_patient(user.id) or latest_complete_for_patient(user.id)
+    if not session:
+        # Last resort: live memory for this patient (not yet flushed to notes).
         mine = [s for s in SESSIONS.values() if s.patient_user_id == user.id]
         mine.sort(key=lambda s: s.created_at, reverse=True)
         session = mine[0] if mine else None
