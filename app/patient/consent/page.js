@@ -1,9 +1,10 @@
 ﻿"use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
+import { patientApi, token } from "@/lib/api";
 
 const promises = [
   {
@@ -43,6 +44,21 @@ const promises = [
 export default function ConsentPage() {
   const router = useRouter();
   const [agreed, setAgreed] = useState(false);
+  const [intakeDone, setIntakeDone] = useState(false);
+
+  useEffect(() => {
+    if (!token.get()) return;
+    patientApi
+      .intakeStatus()
+      .then((s) => {
+        if (s?.has_complete_intake && !s?.has_open_intake) setIntakeDone(true);
+      })
+      .catch(() => {});
+  }, []);
+
+  function continueAfterConsent() {
+    router.push(intakeDone ? "/patient/journal" : "/patient/clinician");
+  }
 
   return (
     <PatientShell>
@@ -91,11 +107,11 @@ export default function ConsentPage() {
         </div>
 
         <button
-          onClick={() => router.push("/patient/clinician")}
+          onClick={continueAfterConsent}
           disabled={!agreed}
           className="pill pill-lime w-full mt-8 disabled:opacity-40"
         >
-          Start my session
+          {intakeDone ? "View my journal" : "Start my session"}
         </button>
       </div>
     </PatientShell>

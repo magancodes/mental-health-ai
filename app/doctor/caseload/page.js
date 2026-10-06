@@ -105,7 +105,9 @@ function Caseload() {
                     ) : null}
                   </div>
                   <p className="text-[13px] text-dim leading-relaxed">
-                    {p.impression || p.direction || "Intake in progress"}
+                    {p.safety_triggered || p.safetyLabel === "Safety triggered"
+                      ? "Safety triggered — review suicide-risk assessment first"
+                      : p.impression || p.direction || "Intake in progress"}
                   </p>
                 </Link>
               ))}

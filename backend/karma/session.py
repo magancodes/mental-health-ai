@@ -37,19 +37,36 @@ class Session:
     patient_sex: str | None = None
     appointment: str | None = None
     note: str = ""
+    # Patient-facing journal card (plain language). Clinician note stays in `note`.
+    patient_topic: str = ""
+    patient_summary: str = ""
+    # Clinician-facing AI rationale explaining the rule-engine provisional result.
+    # Populated once the Mood MVP route is 100% complete.
+    cds_ai_rationale: dict[str, Any] | None = None
     prior_notes: list[dict[str, Any]] = field(default_factory=list)
     prior_memory: dict[str, Any] = field(default_factory=dict)
     current_qid: str | None = None
-
+    # Mood MVP clinical state (updated after each normalized answer).
+    features: dict[str, Any] = field(default_factory=dict)
+    bipolar_block_open: bool = False
+    safety_block_open: bool = False
+    # AI interrupt / SR ladder. After SR13:
+    #   PRESENT   → safety_triggered stays on; clear safety_only; continue mood route
+    #   ABSENT or UNCERTAIN → one urgent-stop group; interview ends
+    safety_triggered: bool = False
+    safety_only: bool = False
+    safety_trigger_evidence: str = ""
+    safety_trigger_reason: str = ""
+    # continue | urgent_stop | None (SR13 not answered yet)
+    safety_disposition: str | None = None
+    # Optional detail when disposition is urgent_stop: "no" | "uncertain"
+    safety_sr13_detail: str | None = None
+    diagnosis: str | None = None
+    diagnosis_report: dict[str, Any] | None = None
 
     def unanswered(self, ids: list[str] | None = None) -> list[str]:
-        want = ids or [q.id for q in QUESTIONS]
-        out = []
-        for qid in want:
-            a = self.answers.get(qid)
-            if not a or a.get("value") in (None, "", "unknown"):
-                out.append(qid)
-        return out
+        want = ids if ids is not None else list(MVP_QUESTIONS)
+        return [qid for qid in want if not is_answered(self.answers, qid)]
 
     def required_ids(self) -> list[str]:
         out = required_now(self.answers)
@@ -64,13 +81,217 @@ class Session:
         """Unanswered core and sufficient-resolution active-pathway items."""
         return self.unanswered(self.required_ids())
 
+    def next_question_id(self) -> str | None:
+        # SR13 no / unsure → one urgent-stop group; do not continue mood route.
+        if self.safety_disposition == "urgent_stop":
+            return None
+        return next_mvp_question(self.answers, safety_only=self.safety_only)
+
     def safety_open(self) -> bool:
-        return safety_gate_open(self.answers, self.safety_flags)
+        """True when D18 opened the SR ladder or a hard safety flag is set."""
+        if self.safety_triggered or self.safety_block_open:
+            return True
+        flags = {str(s).lower() for s in self.safety_flags}
+        if flags & {"suicidality", "psychosis", "violence", "safety_triggered"}:
+            return True
+        d18 = (self.answers.get("D18") or {}).get("value")
+        d18_value = str(d18).strip().upper() if d18 is not None else None
+        return opens_safety_block(d18_value)
 
     def coverage_pct(self) -> float:
         need = self.required_ids()
         filled = len(need) - len(self.unanswered(need))
         return round(100.0 * filled / max(len(need), 1), 1)
+
+    def mvp_complete(self) -> bool:
+        return self.next_question_id() is None and bool(self.answers)
+
+    def store_normalized_answer(
+        self,
+        question_id: str,
+        *,
+        normalized: Any,
+        evidence: str = "",
+        raw: str = "",
+        feature: str = "",
+        asked: str = "",
+        source: str = "normalize",
+    ) -> None:
+        """
+        Persist exactly one question's normalized result.
+
+        Never writes any other question_id, even if raw text mentions it.
+        """
+        if question_id not in MVP_QUESTIONS:
+            raise KeyError(f"Unknown Mood MVP question: {question_id}")
+        spec = MVP_QUESTIONS[question_id]
+        self.answers[question_id] = {
+            "value": normalized,
+            "evidence": evidence or "",
+            "raw": (raw or "")[:400],
+            "source": source,
+            "feature": feature or spec.feature,
+            "asked": asked or spec.text,
+        }
+        if question_id == "SR13":
+            self.apply_sr13_disposition()
+
+    def apply_sr13_disposition(self) -> str | None:
+        """
+        SR13 keep-safe gate after the suicide-risk ladder.
+
+        PRESENT            → mark Safety triggered, resume mood interview
+        ABSENT / UNCERTAIN → one urgent-stop group; interview ends
+        """
+        payload = self.answers.get("SR13")
+        raw = payload.get("value") if isinstance(payload, dict) else payload
+        if raw in (None, "", "unknown"):
+            self.safety_disposition = None
+            self.safety_sr13_detail = None
+            return None
+        val = str(raw).strip().upper()
+        if val == "PRESENT":
+            self.safety_disposition = "continue"
+            self.safety_sr13_detail = "yes"
+            # Always surface that the safety ladder ran / patient endorsed keep-safe.
+            self.safety_triggered = True
+            if "safety_triggered" not in self.safety_flags:
+                self.safety_flags.append("safety_triggered")
+            # Interrupt path had collapsed to SR-only — resume full mood route.
+            self.safety_only = False
+            return "continue"
+        if val == "ABSENT" or val in {"UNCERTAIN", "UNSURE"}:
+            self.safety_disposition = "urgent_stop"
+            self.safety_sr13_detail = "no" if val == "ABSENT" else "uncertain"
+            self.safety_triggered = True
+            if "safety_triggered" not in self.safety_flags:
+                self.safety_flags.append("safety_triggered")
+            if "safety_urgent" not in self.safety_flags:
+                self.safety_flags.append("safety_urgent")
+            if "suicidality" not in self.safety_flags:
+                self.safety_flags.append("suicidality")
+            return "urgent_stop"
+        self.safety_disposition = None
+        self.safety_sr13_detail = None
+        return None
+
+    def update_clinical_state(self) -> dict[str, Any]:
+        """
+        Refresh feature map + bipolar/safety gates after answers change.
+
+        Call after every successful normalize. Does not finalize diagnosis until
+        the MVP route is complete (or finalize_diagnosis is called explicitly).
+        """
+        self.features = features_from_answers(self.answers)
+        self.bipolar_block_open = bipolar_block_should_open(self.answers)
+
+        d18 = self.features.get("death_or_self_harm_thoughts")
+        d18_value = str(d18).strip().upper() if d18 is not None else None
+        self.safety_block_open = bool(
+            self.safety_triggered or opens_safety_block(d18_value)
+        )
+        # Keep SR13 disposition in sync if the answer is already stored.
+        if is_answered(self.answers, "SR13"):
+            self.apply_sr13_disposition()
+
+        if "depression" not in self.pathway and any(
+            qid.startswith("D") for qid in self.answers
+        ):
+            self.pathway.append("depression")
+        if (self.safety_block_open or self.safety_triggered) and "safety" not in self.pathway:
+            self.pathway.append("safety")
+        if self.bipolar_block_open and "bipolar" not in self.pathway:
+            self.pathway.append("bipolar")
+        if any(qid in self.answers for qid in ("SUB01", "MED01", "MEDC01")):
+            if "rule_out" not in self.pathway:
+                self.pathway.append("rule_out")
+
+        b01 = self.features.get("lifetime_activation_history")
+        if b01 is not None and opens_bipolar_block(str(b01).strip().upper()):
+            self.bipolar_block_open = True
+
+        return {
+            "features": dict(self.features),
+            "bipolar_block_open": self.bipolar_block_open,
+            "safety_block_open": self.safety_block_open,
+            "safety_triggered": self.safety_triggered,
+            "safety_disposition": self.safety_disposition,
+            "safety_sr13_detail": self.safety_sr13_detail,
+            "pathway": list(self.pathway),
+            "answered_count": len(self.answers),
+            "next_qid": self.next_question_id(),
+        }
+
+    def finalize_diagnosis(self) -> dict[str, Any]:
+        """Apply mood_rules once the interview route is finished."""
+        self.update_clinical_state()
+
+        # SR13 no / unsure → single urgent-stop outcome (higher alert).
+        if self.safety_disposition == "urgent_stop":
+            detail = self.safety_sr13_detail or "unknown"
+            detail_text = (
+                "Patient said they cannot keep themselves safe (SR13=no)."
+                if detail == "no"
+                else "Patient was unsure they can keep themselves safe (SR13=uncertain)."
+            )
+            report = {
+                "primary": "Safety urgent",
+                "labels": ["Safety urgent"],
+                "engine_result": "Safety urgent — interview stopped; clinician follow-up required",
+                "engine_key": "Safety urgent",
+                "provisional": True,
+                "disclaimer": (
+                    f"{detail_text} Mood diagnosis deferred — urgent clinician "
+                    "follow-up required."
+                ),
+                "safety_triggered": True,
+                "safety_disposition": "urgent_stop",
+                "safety_sr13_detail": detail,
+                "trigger_evidence": self.safety_trigger_evidence,
+                "trigger_reason": self.safety_trigger_reason,
+                "bipolar_block_open": self.bipolar_block_open,
+                "features": dict(self.features),
+                "criteria": build_diagnosis_report(self.answers).get("criteria"),
+            }
+            self.diagnosis_report = report
+            self.diagnosis = "Safety urgent"
+            return report
+
+        # Interrupt path still collapsed to SR-only without a clear SR13 disposition.
+        if self.safety_triggered and self.safety_only:
+            report = {
+                "primary": "Safety triggered",
+                "labels": ["Safety triggered"],
+                "engine_result": "Safety triggered",
+                "engine_key": "Safety triggered",
+                "provisional": True,
+                "disclaimer": (
+                    "Interview interrupted for suicide-risk mini-assessment after "
+                    "AI safety detection in a patient reply. Not a mood diagnosis — "
+                    "clinician verification required."
+                ),
+                "safety_triggered": True,
+                "safety_disposition": self.safety_disposition,
+                "safety_sr13_detail": self.safety_sr13_detail,
+                "trigger_evidence": self.safety_trigger_evidence,
+                "trigger_reason": self.safety_trigger_reason,
+                "bipolar_block_open": self.bipolar_block_open,
+                "features": dict(self.features),
+                "criteria": build_diagnosis_report(self.answers).get("criteria"),
+            }
+            self.diagnosis_report = report
+            self.diagnosis = "Safety triggered"
+            return report
+
+        report = build_diagnosis_report(self.answers)
+        if self.safety_triggered or self.safety_disposition == "continue":
+            report = dict(report)
+            report["safety_triggered"] = True
+            report["safety_disposition"] = self.safety_disposition or "continue"
+            report["safety_sr13_detail"] = self.safety_sr13_detail
+        self.diagnosis_report = report
+        self.diagnosis = report.get("primary") or "None"
+        return report
 
     def to_patient(self) -> dict[str, Any]:
         """Public payload for the call UI — no clinician packet / raw bank."""
@@ -80,6 +301,9 @@ class Session:
             "complete": self.complete,
             "coverage_pct": self.coverage_pct(),
             "safety_flags": self.safety_flags,
+            "safety_triggered": self.safety_triggered,
+            "safety_disposition": self.safety_disposition,
+            "safety_sr13_detail": self.safety_sr13_detail,
             "last_assistant": last_assistant,
             "turn_count": len(self.turns),
             "answered_count": len(self.answers),
@@ -87,22 +311,33 @@ class Session:
             "assigned_to": self.assigned_to,
             "assigned_name": self.assigned_name,
             "note": self.note,
+            "patient_topic": self.patient_topic,
+            "patient_summary": self.patient_summary,
+            "bipolar_block_open": self.bipolar_block_open,
+            "safety_block_open": self.safety_block_open,
+            "diagnosis": self.diagnosis if self.complete else None,
         }
 
     def to_public(self) -> dict[str, Any]:
-        # Kept for internal/debug; patient UI uses to_patient()
         return {
             "id": self.id,
             "created_at": self.created_at,
             "turns": [asdict(t) for t in self.turns],
             "answers": self.answers,
+            "features": self.features,
             "safety_flags": self.safety_flags,
+            "safety_triggered": self.safety_triggered,
+            "safety_trigger_evidence": self.safety_trigger_evidence,
             "pathway": self.pathway,
             "routing_log": self.routing_log,
             "last_question_id": self.last_question_id,
             "complete": self.complete,
             "coverage_pct": self.coverage_pct(),
             "gaps": self.core_gaps(),
+            "bipolar_block_open": self.bipolar_block_open,
+            "safety_block_open": self.safety_block_open,
+            "diagnosis": self.diagnosis,
+            "diagnosis_report": self.diagnosis_report,
         }
 
 

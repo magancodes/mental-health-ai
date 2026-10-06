@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
 import useVoiceCall from "@/lib/useVoiceCall";
-import { activeSession, assignedClinician } from "@/lib/api";
+import { activeSession, assignedClinician, forceNewIntake, patientApi } from "@/lib/api";
 
 const SAFETY_ACK = "karma_safety_ack";
 
@@ -45,7 +45,6 @@ export default function SessionPage() {
         if (key && key.startsWith("karma_chat_")) keys.push(key);
       }
       keys.forEach((key) => sessionStorage.removeItem(key));
-      localStorage.removeItem("karma_session");
     } catch {
       /* ignore */
     }
@@ -74,23 +73,53 @@ export default function SessionPage() {
       ]);
       setChips(next || []);
     },
-    onSafetyGate: () => {
+    onSafetyGate: (result) => {
+      // Only leave chat after the SR mini-assessment finishes (backend sets
+      // safety_gate when complete + safety_triggered).
+      if (!result?.done) return;
       const id = activeSession.get();
       if (gated.current || safetyAcked(id)) return;
       gated.current = true;
       router.push("/patient/safety");
     },
     onComplete: (result) => {
+      if (result?.safety_gate || result?.session?.safety_triggered) {
+        const id = activeSession.get();
+        if (!gated.current && !safetyAcked(id)) {
+          gated.current = true;
+          router.push("/patient/safety");
+          return;
+        }
+      }
       const count = result?.session?.answered_count ?? call.answered;
       router.push(`/patient/done?answers=${count}`);
+    },
+    onAlreadyComplete: () => {
+      router.replace("/patient/journal");
     },
   });
 
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    call.startChat?.();
-  }, [call]);
+    (async () => {
+      const fresh = forceNewIntake.get();
+      if (!fresh) {
+        try {
+          const s = await patientApi.intakeStatus();
+          if (s?.has_complete_intake && !s?.has_open_intake) {
+            router.replace("/patient/journal");
+            return;
+          }
+        } catch {
+          /* start will resume or open as needed */
+        }
+      } else {
+        activeSession.clear();
+      }
+      call.startChat?.();
+    })();
+  }, [call, router]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });

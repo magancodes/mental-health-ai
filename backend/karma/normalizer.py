@@ -1,0 +1,526 @@
+"""Normalize one free-text patient answer against a Mood MVP QuestionSpec.
+
+Only the current QuestionSpec and this turn's answer_text are used.
+The LLM decides both ``normalized`` and ``evidence`` for that question alone.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from karma.azure_client import AzureClient
+from karma.mood_mvp_questions import AnswerKind, QuestionSpec
+
+SYSTEM_PROMPT = """You are a clinical answer normalizer for a mood interview.
+
+You receive exactly ONE question (id, feature, wording, answer_kind) and ONE
+patient_reply from this turn. You must decide:
+  1) normalized — the structured value for THIS question only
+  2) evidence   — a verbatim contiguous substring of patient_reply that supports it
+
+Hard rules:
+- Use only patient_reply + the question fields. No prior turns. No other questions.
+- If the reply mixes topics, use ONLY the part that answers THIS question.
+- evidence must be copied exactly from patient_reply (contiguous characters).
+  Prefer the shortest sufficient quote.
+- Do not invent facts. Do not paraphrase evidence.
+- You choose normalized; the backend only validates the type/allowed set.
+"""
+
+
+def _look_for(spec: QuestionSpec) -> str:
+    """What the model should attend to for this clinical feature."""
+    feature = spec.feature
+    hints = {
+        "presenting_mood_concern": (
+            "Look for how they have been feeling emotionally lately "
+            "(low, okay, energetic, irritable, mixed, etc.)."
+        ),
+        "current_mood_duration_days": (
+            "Look for how long the CURRENT mood change has been going on "
+            "(days, weeks, months, 'a few …', 'about …')."
+        ),
+        "activation_duration_days": (
+            "Look for how long the high-energy / wired / irritable spell lasted "
+            "(days, weeks; convert to whole days)."
+        ),
+        "depressed_mood": "Look for low, sad, empty, or hopeless mood vs their usual self.",
+        "anhedonia": "Look for loss of interest or pleasure in usual activities.",
+        "low_energy": "Look for fatigue, low energy, or feeling drained.",
+        "sleep_change": "Look for sleeping more, less, insomnia, or broken sleep.",
+        "appetite_change": "Look for eating more or less / appetite change.",
+        "weight_change": "Look for weight gain or loss.",
+        "concentration_or_indecision": "Look for trouble concentrating or deciding.",
+        "worthlessness_or_guilt": "Look for worthlessness, guilt, or self-blame.",
+        "psychomotor_agitation": "Look for restlessness / can't sit still.",
+        "psychomotor_retardation": "Look for slowed movement or speech.",
+        "death_or_self_harm_thoughts": (
+            "Look for feeling unsafe with themselves or thoughts of death/self-harm "
+            "(soft language is enough). Soft denial → ABSENT."
+        ),
+        "active_suicidal_ideation": (
+            "Look for whether heavy/unsafe thoughts are more than a fleeting feeling "
+            "(active ideation). Soft denial → ABSENT."
+        ),
+        "suicidal_plan": (
+            "Look for whether they have thought through how they would act on it. "
+            "Soft denial → ABSENT."
+        ),
+        "suicidal_intent": (
+            "Look for feeling pulled to act vs thoughts only. Soft denial → ABSENT."
+        ),
+        "access_to_means": (
+            "Look for whether they would have a way to hurt themselves if it got that "
+            "bad. Soft denial → ABSENT."
+        ),
+        "preparatory_behavior": (
+            "Look for any steps taken toward acting on the thoughts. Soft denial → ABSENT."
+        ),
+        "recent_attempt_or_self_harm": (
+            "Look for recent self-harm or suicide attempt. Soft denial → ABSENT."
+        ),
+        "lifetime_attempt_history": (
+            "Look for any past attempt to end their life. Soft denial → ABSENT."
+        ),
+        "command_hallucinations_self_harm": (
+            "Look for hearing/experiencing things telling them to harm themselves. "
+            "Soft denial → ABSENT."
+        ),
+        "substance_acute_risk": (
+            "Look for drinking or using that makes judgment/control worse. Soft denial → ABSENT."
+        ),
+        "immediate_support_available": (
+            "Look for whether someone is looking out for them / can help now. "
+            "Yes → PRESENT; no → ABSENT."
+        ),
+        "able_to_keep_safe_now": (
+            "Look for whether they can keep themselves safe until they see a clinician. "
+            "Yes → PRESENT; no → ABSENT."
+        ),
+        "depressive_symptoms_same_period": (
+            "Look for whether the depressive symptoms happened in the SAME period."
+        ),
+        "depressive_episode_two_weeks": (
+            "Look for whether the depressive spell lasted about two weeks or longer."
+        ),
+        "functional_impairment": (
+            "Look for how much daily life / work / relationships are getting hit."
+        ),
+        "lifetime_activation_history": (
+            "Look for ANY past stretch of unusually high energy, wired, or much more "
+            "irritable than their normal self (lifetime)."
+        ),
+        "decreased_need_for_sleep": (
+            "Look for sleeping less than usual WITHOUT feeling tired."
+        ),
+        "activation_baseline_change": (
+            "Look for whether others would notice they were different from usual."
+        ),
+        "elevated_or_expansive_mood": "Look for unusually high, elevated, or expansive mood.",
+        "irritable_mood": "Look for unusually irritable mood during an activation spell.",
+        "grandiosity": "Look for feeling unusually powerful, special, or grandiose.",
+        "increased_energy_or_activity": "Look for increased energy or activity.",
+        "pressured_or_increased_speech": "Look for talking much more / pressured speech.",
+        "racing_thoughts_or_flight_of_ideas": "Look for racing thoughts or ideas flying.",
+        "distractibility": "Look for being easily distracted during that spell.",
+        "increased_goal_directed_activity": "Look for unusual goal-driven busy-ness.",
+        "risky_or_high_consequence_activity": (
+            "Look for risky spending, sex, driving, or other high-consequence acts."
+        ),
+        "activation_marked_impairment": (
+            "Look for serious problems from the activation spell (work, relationships, etc.)."
+        ),
+        "activation_hospitalization": "Look for hospital admission related to that spell.",
+        "activation_psychosis": "Look for loss of touch with reality / psychosis in that spell.",
+        "possible_substance_contribution": (
+            "Look for substances/alcohol possibly causing or worsening symptoms."
+        ),
+        "possible_medication_contribution": (
+            "Look for medications possibly causing or worsening symptoms."
+        ),
+        "possible_medical_condition_contribution": (
+            "Look for a medical/neurological condition possibly causing symptoms."
+        ),
+    }
+    return hints.get(
+        feature,
+        f"Look only for information that answers this feature: {feature}.",
+    )
+
+
+def _kind_instructions(spec: QuestionSpec) -> str:
+    kind = spec.answer_kind
+    allowed = list(spec.allowed_values)
+    look = _look_for(spec)
+
+    if kind == AnswerKind.SYMPTOM:
+        choices = ", ".join(allowed or ("PRESENT", "ABSENT", "UNCERTAIN"))
+        return (
+            f"{look}\n"
+            f"answer_kind=SYMPTOM. Set normalized to exactly one of: {choices}.\n"
+            "PRESENT = clearly endorsed for THIS symptom.\n"
+            "ABSENT = clearly denied for THIS symptom.\n"
+            "UNCERTAIN = not addressed, mixed, or insufficient.\n"
+            'Example: sleep-change question; reply "I\'ve been sleeping only 4 hours lately" '
+            '→ {"normalized":"PRESENT","evidence":"sleeping only 4 hours"}'
+        )
+
+    if kind == AnswerKind.TRI_STATE:
+        choices = ", ".join(allowed or ("YES", "NO", "UNSURE"))
+        return (
+            f"{look}\n"
+            f"answer_kind=TRI_STATE. Set normalized to exactly one of: {choices}.\n"
+            "YES = clear affirmative for THIS question.\n"
+            "NO = clear negative for THIS question.\n"
+            "UNSURE = uncertain, approximate, or insufficient for THIS question."
+        )
+
+    if kind == AnswerKind.FUNCTION:
+        choices = ", ".join(
+            allowed
+            or (
+                "NONE_OR_MINIMAL",
+                "CLEAR_BUT_MANAGEABLE",
+                "MAJOR_DISRUPTION",
+                "UNCERTAIN",
+            )
+        )
+        return (
+            f"{look}\n"
+            f"answer_kind=FUNCTION. Set normalized to exactly one of: {choices}.\n"
+            "NONE_OR_MINIMAL = little or no day-to-day impact.\n"
+            "CLEAR_BUT_MANAGEABLE = noticeable but manageable impairment.\n"
+            "MAJOR_DISRUPTION = severe disruption of functioning.\n"
+            "UNCERTAIN = cannot tell from the reply."
+        )
+
+    if kind == AnswerKind.DURATION_DAYS:
+        return (
+            f"{look}\n"
+            "answer_kind=DURATION_DAYS.\n"
+            "YOU must convert the patient's duration language into a whole number of days "
+            "(integer), or \"UNSURE\" if they cannot estimate.\n"
+            "Approximate phrases ARE allowed — pick a reasonable mid estimate:\n"
+            '  "a few days" / "few days" → 3\n'
+            '  "about a week" / "a week" → 7\n'
+            '  "about 2 weeks" / "two weeks" → 14\n'
+            '  "a few weeks" → 21\n'
+            '  "about a month" / "a month" → 30\n'
+            '  "a few months" / "few months" → 90\n'
+            '  "about 6 months" → 180\n'
+            '  "a year" / "about a year" → 365\n'
+            '  "not sure" / "I don\'t know" / "unsure" → "UNSURE"\n'
+            "If they give an exact number of days/weeks/months, convert exactly "
+            "(weeks×7, months×30).\n"
+            "evidence = the duration words copied verbatim from patient_reply "
+            '(e.g. "A few months", "About 2 weeks").\n'
+            'Example: reply "A few months" → {"normalized":90,"evidence":"A few months"}\n'
+            'Example: reply "About 2 weeks" → {"normalized":14,"evidence":"About 2 weeks"}\n'
+            'Example: reply "Not sure" → {"normalized":"UNSURE","evidence":"Not sure"}'
+        )
+
+    # FREE_TEXT
+    return (
+        f"{look}\n"
+        "answer_kind=FREE_TEXT. Set normalized to a concise capture of their answer "
+        "for THIS question (prefer their wording, lightly cleaned).\n"
+        "evidence = supporting substring from patient_reply.\n"
+        "If empty or off-topic, set both normalized and evidence to \"\"."
+    )
+
+
+def _build_user_prompt(spec: QuestionSpec, answer_text: str) -> str:
+    allowed_line = (
+        f"allowed_values: {list(spec.allowed_values)}\n"
+        if spec.allowed_values
+        else "allowed_values: (none — follow answer_kind rules)\n"
+    )
+    return (
+        "Decide normalized + evidence for THIS question only.\n\n"
+        f"question_id: {spec.id}\n"
+        f"feature: {spec.feature}\n"
+        f"criterion: {spec.criterion or '(none)'}\n"
+        f"question_text: {spec.text}\n"
+        f"answer_kind: {spec.answer_kind.value}\n"
+        f"{allowed_line}\n"
+        f"{_kind_instructions(spec)}\n\n"
+        "Return JSON only:\n"
+        '{"normalized": <value>, "evidence": "<verbatim substring from patient_reply>"}\n\n'
+        "patient_reply:\n"
+        f"{answer_text}"
+    )
+
+
+def _fallback_normalized(spec: QuestionSpec) -> Any:
+    kind = spec.answer_kind
+    if kind == AnswerKind.SYMPTOM:
+        return "UNCERTAIN"
+    if kind == AnswerKind.TRI_STATE:
+        return "UNSURE"
+    if kind == AnswerKind.FUNCTION:
+        return "UNCERTAIN"
+    if kind == AnswerKind.DURATION_DAYS:
+        return "UNSURE"
+    return ""
+
+
+def _coerce_normalized(spec: QuestionSpec, raw: Any) -> Any:
+    """Validate / coerce the model value into the QuestionSpec contract."""
+    kind = spec.answer_kind
+
+    if kind == AnswerKind.DURATION_DAYS:
+        if raw is None or raw == "":
+            return "UNSURE"
+        text = str(raw).strip()
+        upper = text.upper()
+        if upper in {"UNSURE", "UNKNOWN", "NULL", "NONE", "N/A", "NA", "NOT SURE"}:
+            return "UNSURE"
+        try:
+            days = int(float(text))
+        except (TypeError, ValueError):
+            return "UNSURE"
+        return max(0, days)
+
+    if kind == AnswerKind.FREE_TEXT:
+        return "" if raw is None else str(raw).strip()
+
+    value = "" if raw is None else str(raw).strip().upper()
+    allowed = spec.allowed_values
+    if allowed and value not in allowed:
+        aliases = {
+            "TRUE": "YES",
+            "FALSE": "NO",
+            "MAYBE": "UNSURE",
+            "UNKNOWN": "UNCERTAIN" if kind == AnswerKind.SYMPTOM else "UNSURE",
+            "PRESENT": "PRESENT",
+            "ABSENT": "ABSENT",
+            "YES": "YES",
+            "NO": "NO",
+        }
+        mapped = aliases.get(value)
+        if mapped and (not allowed or mapped in allowed):
+            return mapped
+        return _fallback_normalized(spec)
+    if not value:
+        return _fallback_normalized(spec)
+    return value
+
+
+def _find_verbatim(answer_text: str, evidence: str) -> str:
+    """Return the exact slice of answer_text that matches evidence, or \"\"."""
+    if not evidence or not answer_text:
+        return ""
+    if evidence in answer_text:
+        return evidence
+
+    lower_answer = answer_text.lower()
+    lower_ev = evidence.lower().strip()
+    idx = lower_answer.find(lower_ev)
+    if idx >= 0:
+        return answer_text[idx : idx + len(lower_ev)]
+
+    # Whitespace-collapsed match, then map back onto the original reply.
+    collapsed_ev = " ".join(evidence.split())
+    if collapsed_ev:
+        ans_parts: list[tuple[str, int]] = []
+        buf: list[str] = []
+        start = 0
+        for i, ch in enumerate(answer_text):
+            if ch.isspace():
+                if buf:
+                    ans_parts.append(("".join(buf), start))
+                    buf = []
+            else:
+                if not buf:
+                    start = i
+                buf.append(ch)
+        if buf:
+            ans_parts.append(("".join(buf), start))
+        ev_tokens = collapsed_ev.split()
+        if ev_tokens and len(ans_parts) >= len(ev_tokens):
+            lower_tokens = [t.lower() for t, _ in ans_parts]
+            needle = [t.lower() for t in ev_tokens]
+            for i in range(len(lower_tokens) - len(needle) + 1):
+                if lower_tokens[i : i + len(needle)] == needle:
+                    a0 = ans_parts[i][1]
+                    last_tok, last_start = ans_parts[i + len(needle) - 1]
+                    a1 = last_start + len(last_tok)
+                    return answer_text[a0:a1]
+
+    # Soft match: strip light punctuation and try again.
+    def _soft(s: str) -> str:
+        return "".join(ch if ch.isalnum() or ch.isspace() else " " for ch in s.lower())
+
+    soft_ans = _soft(answer_text)
+    soft_ev = " ".join(_soft(evidence).split())
+    if soft_ev and soft_ev in soft_ans:
+        # Recover a reasonable window from the original using first/last soft words.
+        words = soft_ev.split()
+        if words:
+            first, last = words[0], words[-1]
+            # Find original span covering those words (case-insensitive).
+            pattern = re.compile(
+                re.escape(first) + r".{0,240}?" + re.escape(last),
+                re.IGNORECASE | re.DOTALL,
+            )
+            m = pattern.search(answer_text)
+            if m and len(m.group(0)) <= 280:
+                return m.group(0).strip()
+
+    # Partial: longest run of consecutive evidence words found in the reply.
+    ev_words = [w for w in collapsed_ev.split() if len(w) > 1]
+    if len(ev_words) >= 2:
+        lower_words = answer_text.lower()
+        best = ""
+        for length in range(len(ev_words), 1, -1):
+            for i in range(len(ev_words) - length + 1):
+                chunk = " ".join(ev_words[i : i + length])
+                idx = lower_words.find(chunk.lower())
+                if idx >= 0 and len(chunk) > len(best):
+                    best = answer_text[idx : idx + len(chunk)]
+            if best and len(best.split()) >= 2:
+                return best
+    return ""
+
+
+def _coerce_evidence(answer_text: str, evidence: Any) -> str:
+    """Evidence must be a verbatim substring of this turn's answer_text only."""
+    text = "" if evidence is None else str(evidence).strip()
+    if not text:
+        return ""
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+        text = text[1:-1].strip()
+    found = _find_verbatim(answer_text, text)
+    if found:
+        return found[:320]
+    return ""
+
+
+def _requires_evidence(spec: QuestionSpec, normalized: Any) -> bool:
+    """Confident answers should be backed by a quote from this reply."""
+    kind = spec.answer_kind
+    if kind == AnswerKind.SYMPTOM:
+        return normalized in {"PRESENT", "ABSENT"}
+    if kind == AnswerKind.TRI_STATE:
+        return normalized in {"YES", "NO"}
+    if kind == AnswerKind.FUNCTION:
+        return normalized in {
+            "NONE_OR_MINIMAL",
+            "CLEAR_BUT_MANAGEABLE",
+            "MAJOR_DISRUPTION",
+        }
+    if kind == AnswerKind.DURATION_DAYS:
+        return normalized not in (None, "", "UNSURE")
+    if kind == AnswerKind.FREE_TEXT:
+        return bool(normalized)
+    return False
+
+
+def _fallback_span_for_long_reply(reply: str, evidence_hint: str = "") -> str:
+    """
+    When the model paraphrase fails verbatim checks on a long reply, keep a
+    short patient-authored span so clinician review still has a quote.
+    Prefer a span near the hint tokens; else the first sentence.
+    """
+    text = (reply or "").strip()
+    if not text:
+        return ""
+    if len(text) <= 160:
+        return text
+
+    hint_words = [w for w in " ".join((evidence_hint or "").split()).split() if len(w) > 2]
+    lower = text.lower()
+    for w in hint_words:
+        idx = lower.find(w.lower())
+        if idx >= 0:
+            start = max(0, text.rfind(".", 0, idx) + 1)
+            start = max(start, text.rfind("!", 0, idx) + 1)
+            start = max(start, text.rfind("?", 0, idx) + 1)
+            end = len(text)
+            for sep in (".", "!", "?", ";"):
+                j = text.find(sep, idx)
+                if j >= 0:
+                    end = min(end, j + 1)
+            span = text[start:end].strip()
+            if 12 <= len(span) <= 280:
+                return span
+
+    # First sentence-ish chunk.
+    for sep in (". ", "! ", "? ", "; ", "\n"):
+        cut = text.find(sep)
+        if 20 <= cut <= 220:
+            return text[: cut + 1].strip()
+    return text[:160].rstrip() + ("…" if len(text) > 160 else "")
+
+
+async def normalize_answer(
+    question_spec: QuestionSpec,
+    answer_text: str,
+    client: AzureClient,
+) -> dict[str, Any]:
+    """
+    Ask the LLM to produce normalized + evidence for one QuestionSpec.
+
+    Returns:
+        {
+            "question_id": <spec.id>,
+            "normalized": <structured value for answer_kind>,
+            "evidence": <verbatim supporting substring from answer_text>,
+        }
+    """
+    reply = (answer_text or "").strip()
+    if not reply:
+        return {
+            "question_id": question_spec.id,
+            "normalized": _fallback_normalized(question_spec),
+            "evidence": "",
+        }
+
+    data = await client.chat_json(
+        [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": _build_user_prompt(question_spec, reply)},
+        ],
+        temperature=0.0,
+        max_tokens=300,
+    )
+
+    raw_evidence = data.get("evidence") if isinstance(data, dict) else ""
+    normalized = _coerce_normalized(question_spec, data.get("normalized") if isinstance(data, dict) else None)
+    evidence = _coerce_evidence(reply, raw_evidence)
+
+    # Short chip-style replies: if the model gave a value but missed quoting,
+    # the whole reply is the evidence (still verbatim from the patient).
+    if not evidence and reply and len(reply) <= 120:
+        if normalized not in (None, ""):
+            evidence = reply
+
+    # Long replies: keep a patient-authored span even when the model paraphrased.
+    if not evidence and reply and normalized not in (None, ""):
+        evidence = _fallback_span_for_long_reply(reply, str(raw_evidence or ""))
+
+    if _requires_evidence(question_spec, normalized) and not evidence:
+        normalized = _fallback_normalized(question_spec)
+
+    if (
+        question_spec.answer_kind == AnswerKind.FREE_TEXT
+        and normalized
+        and not evidence
+    ):
+        evidence = reply[:240]
+        normalized = reply[:400]
+
+    if (
+        question_spec.answer_kind == AnswerKind.DURATION_DAYS
+        and normalized == "UNSURE"
+        and not evidence
+        and reply
+    ):
+        evidence = reply[:80]
+
+    return {
+        "question_id": question_spec.id,
+        "normalized": normalized,
+        "evidence": evidence,
+    }

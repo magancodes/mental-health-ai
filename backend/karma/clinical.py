@@ -28,7 +28,7 @@ except Exception:  # noqa: BLE001
     INVENTORY = []
     _HAS_INVENTORY = False
 
-from karma.questions import BY_ID as CORE_BY_ID, bank_text, is_positive, qa_schedule
+from karma.questions import BY_ID as CORE_BY_ID, is_positive
 
 # Flip this to restore the full differential / evidence / scales formulation.
 SIMPLE_CLINICIAN_VIEW = True
@@ -52,8 +52,18 @@ def _answer_val(session: Session, qid: str) -> str | None:
 
 
 def simple_impression(session: Session) -> tuple[str, str]:
-    """One working label + 2–3 lines from what the patient actually said. Not a diagnosis."""
-    open_ = _answer_val(session, "OPEN")
+    """Working label for caseload / headers — prefers Mood MVP rule-engine primary."""
+    if session.diagnosis and session.diagnosis != "None":
+        from karma.mood_rules import _DIRECTION_LABELS
+
+        dx = _DIRECTION_LABELS.get(session.diagnosis, session.diagnosis)
+        findings = session.diagnosis_report.get("disclaimer") if session.diagnosis_report else ""
+        if not findings:
+            findings = "Provisional Mood MVP screening result — clinician verification required."
+        return dx, findings[:360]
+
+    # Fall back to lightweight heuristics while the interview is still open.
+    open_ = _answer_val(session, "OPEN") or _answer_val(session, "M00")
     m03 = _answer_val(session, "M03")
     d01 = _answer_val(session, "D01")
     d02 = _answer_val(session, "D02")
@@ -347,32 +357,113 @@ def _clean_timeline(raw: Any) -> dict[str, Any]:
 
 
 def build_transcript_rows(session: Session) -> list[dict[str, Any]]:
-    """Bank question + answer for this patient's condition. Pending rows stay visible."""
+    """MVP interview rows for the legacy transcript shape (qid / q / a)."""
+    from karma.mood_rules import build_interview_trail
+
+    trail = build_interview_trail(
+        session.answers,
+        report=session.diagnosis_report,
+    )
     rows = []
-    for qid in qa_schedule(session.answers):
-        a = session.answers.get(qid) or {}
-        val = a.get("value")
-        pending = val in (None, "", "unknown")
-        conf = a.get("confidence")
+    for item in trail:
+        pending = bool(item.get("pending"))
         note = None
         if pending:
             note = {"t": "amber", "l": "Not answered"}
-        elif isinstance(conf, (int, float)) and conf < 0.7:
-            note = {"t": "amber", "l": "Low confidence"}
-        if qid == "D18" or str(qid).startswith("SR"):
-            note = {"t": "red", "l": "Risk"} if not pending else note
+        elif item.get("tone") == "safety":
+            note = {"t": "red", "l": "Risk"}
+        elif item.get("tone") == "gate":
+            note = {"t": "amber", "l": "Gate"}
         rows.append(
             {
-                "id": qid,
-                "q": bank_text(qid) or _item_text(qid),
-                "a": "" if pending else str(val),
+                "id": item.get("question_id"),
+                "q": item.get("question") or item.get("question_id"),
+                "a": ""
+                if pending
+                else str(
+                    item.get("patient_said")
+                    or item.get("stored_value")
+                    or ""
+                ),
                 "pending": pending,
-                "m": (a.get("source") or "").capitalize() if not pending else "",
+                "m": "Normalize" if not pending else "",
                 "note": note,
                 "row": "red" if note and note.get("t") == "red" else ("amber" if pending else None),
+                "stored_value": item.get("stored_value"),
+                "evidence": item.get("evidence"),
+                "decisions": item.get("decisions") or [],
+                "tone": item.get("tone"),
+                "block": item.get("block"),
+                "feature_label": item.get("feature_label"),
             }
         )
     return rows
+
+
+def build_chat_log(session: Session) -> list[dict[str, Any]]:
+    """Full turn-by-turn conversation (assistant + patient), no structuring."""
+    out: list[dict[str, Any]] = []
+    for t in session.turns:
+        text = (t.text or "").strip()
+        if not text:
+            continue
+        out.append(
+            {
+                "role": t.role,
+                "text": text,
+                "source": getattr(t, "source", "text") or "text",
+                "ts": getattr(t, "ts", None),
+            }
+        )
+    return out
+
+
+def backfill_answer_evidence_from_transcript(session: Session) -> int:
+    """
+    Older saves stripped evidence/raw. Recover quotes from the chat transcript
+    by pairing route answers (in order) with patient turns (in order).
+    """
+    from karma.mood_mvp_questions import MVP_QUESTIONS, mvp_required_ids, patient_facing_text
+
+    user_texts = [
+        (t.text or "").strip()
+        for t in session.turns
+        if t.role == "user" and (t.text or "").strip()
+    ]
+    if not user_texts:
+        return 0
+
+    order = list(mvp_required_ids(session.answers))
+    for qid in session.answers:
+        if qid not in order and qid in MVP_QUESTIONS:
+            order.append(qid)
+
+    need = [
+        qid
+        for qid in order
+        if isinstance(session.answers.get(qid), dict)
+        and session.answers[qid].get("value") not in (None, "", "unknown")
+        and not (session.answers[qid].get("evidence") or session.answers[qid].get("raw"))
+    ]
+    if not need:
+        return 0
+
+    filled = 0
+    # Prefer 1:1 zip when counts match; otherwise walk users and assign sequentially.
+    pairs = min(len(need), len(user_texts))
+    for i in range(pairs):
+        qid = need[i]
+        raw = user_texts[i][:400]
+        payload = session.answers[qid]
+        payload["raw"] = raw
+        # Short replies are themselves the evidence; longer ones keep a short span.
+        payload["evidence"] = raw if len(raw) <= 160 else raw[:160].rstrip() + "…"
+        if not payload.get("asked") and qid in MVP_QUESTIONS:
+            payload["asked"] = patient_facing_text(qid)
+        if not payload.get("feature") and qid in MVP_QUESTIONS:
+            payload["feature"] = MVP_QUESTIONS[qid].feature
+        filled += 1
+    return filled
 
 
 LANG_LABEL = {
@@ -403,10 +494,56 @@ def journal_topic(session: Session) -> str:
 def patient_header(session: Session, record: dict[str, Any] | None = None) -> dict[str, Any]:
     """The identity + status block the console rail and caseload row need."""
     coverage = session.coverage_pct()
-    urgent = bool(set(session.safety_flags) & {"suicidality", "violence", "psychosis"})
+    flags = {str(s).lower() for s in session.safety_flags}
+    safety_triggered = bool(
+        session.safety_triggered or "safety_triggered" in flags
+    )
+    urgent = bool(
+        safety_triggered
+        or flags & {"suicidality", "violence", "psychosis"}
+    )
     turns = sum(1 for t in session.turns if t.role == "user")
 
     dx, findings = simple_impression(session)
+    disposition = getattr(session, "safety_disposition", None)
+    sr13_detail = getattr(session, "safety_sr13_detail", None)
+    if disposition == "urgent_stop" or session.diagnosis == "Safety urgent":
+        dx = "Safety urgent"
+        findings = (
+            "Patient cannot confirm they can keep themselves safe until clinician "
+            "review (SR13=no)."
+            if sr13_detail == "no"
+            else (
+                "Patient was unsure they can keep themselves safe until clinician "
+                "review (SR13=uncertain)."
+                if sr13_detail == "uncertain"
+                else "Keep-safe not confirmed after suicide-risk ladder (SR13) — urgent follow-up."
+            )
+        )
+        safety_triggered = True
+        urgent = True
+    elif safety_triggered or disposition == "continue":
+        # SR13=yes continues the interview but still surfaces Safety triggered.
+        safety_triggered = True
+        if not session.complete:
+            dx = "Safety triggered"
+            findings = (
+                session.safety_trigger_evidence
+                or session.safety_trigger_reason
+                or "Safety ladder completed — patient endorsed keep-safe; interview continuing."
+            )
+        elif session.diagnosis and session.diagnosis not in {
+            "None",
+            "Safety triggered",
+            "Safety urgent",
+        }:
+            # Keep mood primary when complete; safety badge still shows triggered.
+            pass
+        else:
+            dx = dx if dx and dx != "Intake in progress" else "Safety triggered"
+            findings = findings or (
+                "Safety ladder completed — patient endorsed keep-safe."
+            )
 
     if session.complete:
         intake = {"label": "Complete", "tone": "green"}
@@ -456,12 +593,21 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
             },
         )
 
-    safety_label = "Clear"
-    if urgent:
-        flag = next(iter(set(session.safety_flags) & {"suicidality", "violence", "psychosis"}))
-        safety_label = {"suicidality": "Suicide gate", "violence": "Violence gate", "psychosis": "Psychosis gate"}[flag]
+    if disposition == "urgent_stop" or session.diagnosis == "Safety urgent":
+        safety_label = "Safety urgent"
+    elif safety_triggered or disposition == "continue":
+        safety_label = "Safety triggered"
+    elif urgent:
+        flag = next(iter(flags & {"suicidality", "violence", "psychosis"}))
+        safety_label = {
+            "suicidality": "Suicide gate",
+            "violence": "Violence gate",
+            "psychosis": "Psychosis gate",
+        }[flag]
     elif session.safety_flags:
         safety_label = "Flagged"
+    else:
+        safety_label = "Clear"
 
     scales: list[dict[str, str]] = []
     if record:
@@ -483,6 +629,8 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
         "appointment": session.appointment or "unscheduled",
         "safety": "red" if urgent else "clear",
         "safetyLabel": safety_label,
+        "safety_triggered": safety_triggered,
+        "immediate_attention": urgent,
         "direction": (record or {}).get("impression")
         or (record or {}).get("direction")
         or dx,
@@ -530,58 +678,122 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
         "Produce the clinical record JSON now."
     )
 
-    try:
-        data = await client.chat_json(
-            [
-                {"role": "system", "content": RECORD_SCHEMA_PROMPT},
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0.15,
-            max_tokens=3200,
+    # Ensure rule-engine state is current even if finalize was skipped mid-session.
+    if not session.diagnosis_report or not session.complete:
+        try:
+            session.update_clinical_state()
+        except Exception:
+            pass
+        if session.mvp_complete() and not session.diagnosis:
+            try:
+                session.finalize_diagnosis()
+            except Exception:
+                pass
+
+    cds = build_clinician_cds(session.answers)
+    # Prefer stored primary when interview already finalized.
+    if session.diagnosis and session.diagnosis != "None":
+        from karma.mood_rules import _DIRECTION_LABELS, _ENGINE_RESULTS
+
+        cds["primary"] = session.diagnosis
+        engine_key = (session.diagnosis_report or {}).get("engine_key") or session.diagnosis
+        cds["engine_key"] = engine_key
+        cds["engine_result"] = (session.diagnosis_report or {}).get(
+            "engine_result"
+        ) or _ENGINE_RESULTS.get(engine_key, cds.get("engine_result"))
+        cds["direction"] = _DIRECTION_LABELS.get(
+            engine_key, _DIRECTION_LABELS.get(session.diagnosis, session.diagnosis)
         )
-    except Exception as exc:  # noqa: BLE001
-        rec = _fallback_record(session, str(exc)[:200])
-        rec["transcript"] = build_transcript_rows(session)
-        return rec
 
-    safety = data.get("safety") if isinstance(data.get("safety"), dict) else {}
-    level = safety.get("level")
-    if level not in ("red", "amber", "clear"):
-        level = "red" if session.safety_flags else "clear"
-    # A raised flag always wins over a model that softened it.
-    if session.safety_flags and level == "clear":
-        level = "red"
+    # Recover quotes stripped by older compact saves (evidence/raw missing).
+    try:
+        if backfill_answer_evidence_from_transcript(session):
+            cds = build_clinician_cds(session.answers)
+            if session.diagnosis and session.diagnosis != "None":
+                from karma.mood_rules import _DIRECTION_LABELS, _ENGINE_RESULTS
 
-    dx, findings = simple_impression(session)
-    return {
-        "impression": dx,
-        "findings": findings,
-        "direction": dx,
-        "safety": {
-            "level": level,
-            "headline": str(safety.get("headline") or "No safety gate opened"),
-            "body": str(safety.get("body") or ""),
-            "refs": safety.get("refs") if isinstance(safety.get("refs"), list) else [],
-        },
-        "differential": _clean_differential(data.get("differential")),
-        "ruledOut": [
-            {
-                "tone": r.get("tone") if r.get("tone") in ("green", "amber") else "amber",
-                "label": str(r.get("label") or "Open"),
-                "text": str(r.get("text") or ""),
-            }
-            for r in (data.get("ruledOut") if isinstance(data.get("ruledOut"), list) else [])
-            if isinstance(r, dict) and r.get("text")
-        ],
-        "evidence": _clean_evidence(data.get("evidence")),
-        "qids": _clean_qids(data.get("qids")),
-        "ymrsHeld": [
-            {"d": str(y.get("d") or ""), "r": str(y.get("r") or "")}
-            for y in (data.get("ymrsHeld") if isinstance(data.get("ymrsHeld"), list) else [])
-            if isinstance(y, dict) and y.get("d")
-        ],
-        "timeline": _clean_timeline(data.get("timeline")),
-        "unresolved": [{"code": g, "text": _item_text(g)} for g in session.core_gaps()],
-        "transcript": build_transcript_rows(session),
-        "degraded": False,
+                cds["primary"] = session.diagnosis
+                engine_key = (session.diagnosis_report or {}).get("engine_key") or session.diagnosis
+                cds["engine_key"] = engine_key
+                cds["engine_result"] = (session.diagnosis_report or {}).get(
+                    "engine_result"
+                ) or _ENGINE_RESULTS.get(engine_key, cds.get("engine_result"))
+                cds["direction"] = _DIRECTION_LABELS.get(
+                    engine_key,
+                    _DIRECTION_LABELS.get(session.diagnosis, session.diagnosis),
+                )
+    except Exception:
+        pass
+
+    # AI rationale for complete intakes (generate once; refresh legacy/clustered copies).
+    complete_enough = bool(
+        session.complete
+        or session.mvp_complete()
+        or float(cds.get("completeness_pct") or 0) >= 100.0
+    )
+    if complete_enough:
+        try:
+            from karma.notes import _rationale_needs_refresh, write_cds_ai_rationale
+
+            if _rationale_needs_refresh(session.cds_ai_rationale):
+                await write_cds_ai_rationale(client, session)
+                try:
+                    from karma.notes import refresh_and_save
+
+                    refresh_and_save(session)
+                except Exception:
+                    pass
+        except Exception as exc:  # noqa: BLE001
+            print(f"cds ai rationale (record) failed: {exc}")
+        if session.cds_ai_rationale:
+            cds["ai_rationale"] = session.cds_ai_rationale
+
+    rec = _fallback_record(session)
+    rec["degraded"] = False
+    rec["degraded_reason"] = ""
+    rec["transcript"] = build_transcript_rows(session)
+    rec["interview_trail"] = cds.get("interview_trail") or []
+    rec["chat_log"] = build_chat_log(session)
+    rec["impression"] = cds.get("direction") or rec.get("impression")
+    rec["findings"] = cds.get("current_state") or rec.get("findings")
+    rec["direction"] = cds.get("direction") or rec.get("direction")
+    rec["safety"] = {
+        "level": cds["safety"]["level"],
+        "headline": cds["safety"]["headline"],
+        "body": (
+            f"Current suicidal ideation: {cds['safety']['ideation']}. "
+            f"Acute safety escalation: {cds['safety']['escalation']}."
+        ),
+        "refs": rec["safety"].get("refs") or [],
     }
+    rec["unresolved"] = [
+        {"code": f"U{i+1}", "text": text} for i, text in enumerate(cds.get("unresolved") or [])
+    ]
+    # Criterion table for the Evidence tab — derived from domain matrix + quotes.
+    evidence_rows = []
+    for d in (cds.get("mde") or {}).get("domains") or []:
+        status = d.get("status")
+        if status == "present":
+            s, sl = "green", "Present"
+        elif status == "absent":
+            s, sl = "grey", "Absent"
+        else:
+            s, sl = "amber", "Not asked"
+        evidence_rows.append(
+            {
+                "c": d.get("label") or d.get("id"),
+                "s": s,
+                "sl": sl,
+                "w": " · ".join(d.get("quotes") or []) or "",
+                "r": d.get("question_ids") or [],
+                "strong": status == "present",
+            }
+        )
+    for e in cds.get("evidence") or []:
+        # Extra non-domain quotes (entry, function, rule-outs) already covered in findings.
+        if e.get("question_id") in {r for row in evidence_rows for r in (row.get("r") or [])}:
+            continue
+    rec["evidence"] = evidence_rows
+    rec["mvp_cds"] = cds
+    rec["diagnosis"] = session.diagnosis or cds.get("primary")
+    return rec

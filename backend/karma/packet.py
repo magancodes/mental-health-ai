@@ -16,38 +16,60 @@ def _yn(v: Any) -> str:
     if v is None or v == "" or v == "unknown":
         return "Not established"
     s = str(v).strip().lower()
-    if s in ("yes", "true", "y", "positive"):
+    if s in ("yes", "true", "y", "positive", "present"):
         return "Yes"
-    if s in ("no", "false", "n", "negative"):
+    if s in ("no", "false", "n", "negative", "absent"):
         return "No"
-    if s in ("maybe", "unsure", "possible"):
+    if s in ("maybe", "unsure", "possible", "uncertain"):
         return "Uncertain"
     return str(v)
+
+
+def _mvp_section(qid: str) -> str:
+    try:
+        return get_question_spec(qid).block.value
+    except KeyError:
+        return ""
+
+
+def _mvp_text(qid: str) -> str:
+    try:
+        return get_question_spec(qid).text
+    except KeyError:
+        return qid
+
+
+def _mvp_rank() -> dict[str, int]:
+    ordered = (*DEPRESSION_ORDER, *BIPOLAR_ORDER, *RULE_OUT_ORDER)
+    return {qid: i for i, qid in enumerate(ordered)}
 
 
 def build_doctor_packet(session: Session) -> dict[str, Any]:
     """Clinician-facing pre-consult packet — not a diagnosis."""
     gaps = session.core_gaps()
+    rank = _mvp_rank()
     answered = [
         {
             "id": qid,
-            "question": BY_ID[qid].text if qid in BY_ID else qid,
-            "section": BY_ID[qid].section if qid in BY_ID else "",
+            "question": _mvp_text(qid),
+            "section": _mvp_section(qid),
             "answer": session.answers[qid].get("value"),
+            "evidence": session.answers[qid].get("evidence"),
             "confidence": session.answers[qid].get("confidence"),
             "note": session.answers[qid].get("note"),
         }
         for qid in session.answers
-        if qid in BY_ID
+        if qid in MVP_QUESTIONS
     ]
-    answered.sort(key=lambda r: list(BY_ID.keys()).index(r["id"]) if r["id"] in BY_ID else 999)
+    answered.sort(key=lambda r: rank.get(r["id"], 10_000))
 
     depression_pos = any(
-        _yn(_val(session, q)).startswith("Y") for q in ("G1", "G2", "D01", "D02")
+        _yn(_val(session, q)).startswith("Y") or _val(session, q) == "PRESENT"
+        for q in ("D01", "D02")
     )
     bipolar_pos = any(
         _yn(_val(session, q)).startswith("Y") or _yn(_val(session, q)) == "Uncertain"
-        for q in ("G3", "G4", "B01")
+        for q in ("B01",)
     )
 
     differential_hints: list[str] = []
@@ -65,7 +87,7 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
     if session.safety_flags:
         differential_hints.append("Safety signals flagged — prioritise risk review before routine diagnostic closure.")
 
-    narrative = _val(session, "OPEN") or ""
+    narrative = _val(session, "M00") or _val(session, "OPEN") or ""
     if not narrative:
         # stitch early user turns
         narrative = " ".join(t.text for t in session.turns if t.role == "user")[:1200]
@@ -84,15 +106,20 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
             "D18_death_wish_gate": _yn(_val(session, "D18")),
             "SR_items": {
                 qid: _yn(_val(session, qid))
-                for qid in ("SR01", "SR02", "SR03", "SR04", "SR05", "SR12", "SR13")
+                for qid in (
+                    "SR02", "SR03", "SR04", "SR05", "SR06",
+                    "SR07", "SR08", "SR10", "SR11", "SR12", "SR13",
+                )
                 if qid in session.answers
             },
-            "psychosis_gate": _yn(_val(session, "P01") or _val(session, "B22")),
+            "psychosis_gate": _yn(
+                _val(session, "P01") or _val(session, "B22") or _val(session, "SR10")
+            ),
             "immediate_action_needed": bool(
                 set(session.safety_flags) & {"suicidality", "violence", "psychosis"}
             )
-            or str(_val(session, "SR04")).lower() in ("yes", "true")
-            or str(_val(session, "SR13")).lower() in ("no", "false"),
+            or str(_val(session, "SR04")).upper() in ("PRESENT", "YES", "TRUE")
+            or str(_val(session, "SR13")).upper() in ("ABSENT", "NO", "FALSE"),
         },
         "mood_gate": {qid: _yn(_val(session, qid)) for qid in ("G1", "G2", "G3", "G4", "M00", "M01", "M03")},
         "depression_screen": {
@@ -121,13 +148,24 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
             ),
             "differential_hints": differential_hints,
         },
+        "provisional_diagnosis": (
+            session.diagnosis_report
+            if session.diagnosis_report
+            else {
+                "primary": session.diagnosis or "None",
+                "labels": [session.diagnosis] if session.diagnosis else ["None"],
+                "provisional": True,
+            }
+        ),
+        "ai_rationale": session.cds_ai_rationale,
         "questionnaire_completion": {
             "core_required_ids": CORE_REQUIRED,
             "required_now_ids": session.required_ids(),
             "active_pathways": opened_pathway_gates(session.answers),
             "answered_count": len(session.answers),
+            "bipolar_block_open": bool(session.bipolar_block_open),
             "unresolved_gaps": [
-                {"id": g, "question": BY_ID[g].text if g in BY_ID else g} for g in gaps
+                {"id": g, "question": _mvp_text(g)} for g in gaps
             ],
             "coverage_note": (
                 "Incomplete assessment is acceptable; show unresolved criteria to clinician "
@@ -184,6 +222,70 @@ def packet_markdown(packet: dict[str, Any]) -> str:
     lines.append(f"- Suggested scales: {', '.join(ps['next_scales']) or 'none yet'}")
     for h in ps["differential_hints"]:
         lines.append(f"- Hint: {h}")
+    dx = packet.get("provisional_diagnosis") or {}
+    lines += [
+        "",
+        "## Provisional screening diagnosis (rule engine)",
+        f"- **Primary:** {dx.get('primary') or 'None'}",
+        f"- **Engine result:** {dx.get('engine_result') or dx.get('primary') or 'None'}",
+        f"- _{dx.get('disclaimer') or 'Provisional — clinician verification required.'}_",
+    ]
+    rationale = packet.get("ai_rationale") or dx.get("ai_rationale")
+    if isinstance(rationale, dict) and (
+        rationale.get("summary") or rationale.get("lead") or rationale.get("sections")
+    ):
+        lines += [
+            "",
+            "## AI clinical rationale",
+            f"**{rationale.get('headline') or 'Why this provisional result'}**",
+            "",
+        ]
+        if rationale.get("lead"):
+            lines.append(str(rationale.get("lead")))
+            lines.append("")
+        sections = rationale.get("sections") or []
+        if sections:
+            for sec in sections:
+                if not isinstance(sec, dict):
+                    continue
+                title = str(sec.get("title") or "").strip()
+                body = str(sec.get("body") or "").strip()
+                if not body:
+                    continue
+                if title:
+                    lines.append(f"### {title}")
+                lines.append(body)
+                lines.append("")
+        elif rationale.get("summary"):
+            lines.append(str(rationale.get("summary") or ""))
+            lines.append("")
+        factors = rationale.get("key_factors") or []
+        if factors:
+            lines.append("Decisive factors:")
+            for f in factors:
+                lines.append(f"- {f}")
+            lines.append("")
+        missing = rationale.get("still_missing") or []
+        if missing:
+            lines.append("What is still missing:")
+            for m in missing:
+                lines.append(f"- {m}")
+            lines.append("")
+        caveats = rationale.get("caveats") or []
+        if caveats:
+            lines.append("Caveats:")
+            for c in caveats:
+                lines.append(f"- {c}")
+            lines.append("")
+    criteria = (dx.get("criteria") or {}) if isinstance(dx, dict) else {}
+    if criteria:
+        mde = criteria.get("major_depressive_episode") or {}
+        mania = criteria.get("manic_episode") or {}
+        hypo = criteria.get("hypomanic_episode") or {}
+        lines.append("")
+        lines.append(f"- MDE criteria met: {mde.get('met')}")
+        lines.append(f"- Manic episode criteria met: {mania.get('met')}")
+        lines.append(f"- Hypomanic episode criteria met: {hypo.get('met')}")
     gaps = packet["questionnaire_completion"]["unresolved_gaps"]
     active = packet["questionnaire_completion"].get("active_pathways") or []
     lines += ["", "## Adaptive routing", ""]

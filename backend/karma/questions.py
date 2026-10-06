@@ -379,6 +379,13 @@ _REPLY_CHIPS: dict[str, tuple[str, ...]] = {
         "I'm distant from people",
         "I don't enjoy things",
     ),
+    "M00": (
+        "I've been feeling low",
+        "I can't sleep well",
+        "I'm restless and wired",
+        "I'm distant from people",
+        "I don't enjoy things",
+    ),
     "D01": ("Yes, I've been low", "No, not really", "It comes and goes", "Not sure"),
     "D02": ("Yes, I lost interest", "No, I still enjoy things", "It comes and goes", "Not sure"),
     "D18": ("Yes, sometimes", "No, I feel safe", "I'm not sure", "I'd rather not say"),
