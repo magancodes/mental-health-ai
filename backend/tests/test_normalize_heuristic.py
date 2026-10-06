@@ -1,0 +1,52 @@
+"""Chip / free-text answers must advance even when the LLM is down."""
+
+from __future__ import annotations
+
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from karma.interviewer import handle_patient_message
+from karma.mood_mvp_questions import get_question_spec
+from karma.normalizer import _heuristic_normalize, normalize_answer
+from karma.session import Session
+
+
+class BoomClient:
+    async def chat_json(self, *args, **kwargs):
+        raise RuntimeError("provider down")
+
+    async def chat(self, *args, **kwargs):
+        raise RuntimeError("provider down")
+
+
+class HeuristicNormalizeTests(unittest.IsolatedAsyncioTestCase):
+    def test_m00_chip_heuristic(self):
+        spec = get_question_spec("M00")
+        hit = _heuristic_normalize(spec, "I've been feeling low")
+        self.assertIsNotNone(hit)
+        self.assertIn("feeling low", hit["normalized"].lower())
+
+    async def test_normalize_works_when_llm_down(self):
+        spec = get_question_spec("M00")
+        result = await normalize_answer(spec, "I've been feeling low", BoomClient())
+        self.assertTrue(result["normalized"])
+
+    async def test_patient_turn_advances_past_m00_without_llm(self):
+        session = Session()
+        session.current_qid = "M00"
+        with patch(
+            "karma.interviewer.scan_turn_for_safety",
+            new=AsyncMock(return_value={"triggered": False}),
+        ), patch("karma.notes.refresh_and_save", return_value={}):
+            out = await handle_patient_message(
+                BoomClient(),
+                session,
+                "I've been feeling low",
+            )
+        self.assertIn("M00", session.answers)
+        self.assertNotEqual(session.current_qid, "M00")
+        self.assertFalse(out["assistant"].startswith("So, how have you been feeling"))
+
+
+if __name__ == "__main__":
+    unittest.main()

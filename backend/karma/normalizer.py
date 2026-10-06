@@ -265,6 +265,112 @@ def _fallback_normalized(spec: QuestionSpec) -> Any:
     return ""
 
 
+# Exact chip / short-phrase maps so a failed LLM cannot stall the interview.
+_DURATION_HEURISTICS: dict[str, Any] = {
+    "a few days": 3,
+    "few days": 3,
+    "about 2 weeks": 14,
+    "about two weeks": 14,
+    "two weeks": 14,
+    "2 weeks": 14,
+    "a few months": 90,
+    "few months": 90,
+    "not sure": "UNSURE",
+    "i don't know": "UNSURE",
+    "i do not know": "UNSURE",
+    "unsure": "UNSURE",
+}
+
+_SYMPTOM_HEURISTICS: dict[str, str] = {
+    "yes": "PRESENT",
+    "yes, sometimes": "PRESENT",
+    "yeah": "PRESENT",
+    "yep": "PRESENT",
+    "no": "ABSENT",
+    "no, i feel safe": "ABSENT",
+    "no i feel safe": "ABSENT",
+    "i feel safe": "ABSENT",
+    "not sure": "UNCERTAIN",
+    "i'm not sure": "UNCERTAIN",
+    "im not sure": "UNCERTAIN",
+    "i'd rather not say": "UNCERTAIN",
+    "i would rather not say": "UNCERTAIN",
+    "it comes and goes": "UNCERTAIN",
+}
+
+_TRI_STATE_HEURISTICS: dict[str, str] = {
+    "yes": "YES",
+    "yeah": "YES",
+    "yep": "YES",
+    "no": "NO",
+    "not sure": "UNSURE",
+    "i'm not sure": "UNSURE",
+    "im not sure": "UNSURE",
+    "unsure": "UNSURE",
+}
+
+_FUNCTION_HEURISTICS: dict[str, str] = {
+    "barely getting in the way": "NONE_OR_MINIMAL",
+    "noticeable but manageable": "CLEAR_BUT_MANAGEABLE",
+    "major disruption": "MAJOR_DISRUPTION",
+    "not sure": "UNCERTAIN",
+    "i'm not sure": "UNCERTAIN",
+}
+
+
+def _heuristic_normalize(spec: QuestionSpec, reply: str) -> dict[str, Any] | None:
+    """Deterministic capture for chips / free text when the LLM is unavailable."""
+    text = (reply or "").strip()
+    if not text:
+        return None
+    key = " ".join(text.lower().split())
+
+    kind = spec.answer_kind
+    if kind == AnswerKind.FREE_TEXT:
+        return {"normalized": text[:400], "evidence": text[:320]}
+
+    if kind == AnswerKind.DURATION_DAYS:
+        if key in _DURATION_HEURISTICS:
+            return {"normalized": _DURATION_HEURISTICS[key], "evidence": text}
+        m = re.search(
+            r"\b(\d+)\s*(days?|weeks?|months?|years?)\b",
+            key,
+        )
+        if m:
+            n = int(m.group(1))
+            unit = m.group(2)
+            if unit.startswith("day"):
+                days = n
+            elif unit.startswith("week"):
+                days = n * 7
+            elif unit.startswith("month"):
+                days = n * 30
+            else:
+                days = n * 365
+            return {"normalized": days, "evidence": text}
+        return None
+
+    if kind == AnswerKind.SYMPTOM:
+        mapped = _SYMPTOM_HEURISTICS.get(key)
+        if mapped and (not spec.allowed_values or mapped in spec.allowed_values):
+            return {"normalized": mapped, "evidence": text}
+        return None
+
+    if kind == AnswerKind.TRI_STATE:
+        mapped = _TRI_STATE_HEURISTICS.get(key)
+        if mapped and (not spec.allowed_values or mapped in spec.allowed_values):
+            return {"normalized": mapped, "evidence": text}
+        return None
+
+    if kind == AnswerKind.FUNCTION:
+        mapped = _FUNCTION_HEURISTICS.get(key)
+        if mapped and (not spec.allowed_values or mapped in spec.allowed_values):
+            return {"normalized": mapped, "evidence": text}
+        return None
+
+    return None
+
+
 def _coerce_normalized(spec: QuestionSpec, raw: Any) -> Any:
     """Validate / coerce the model value into the QuestionSpec contract."""
     kind = spec.answer_kind
@@ -477,14 +583,41 @@ async def normalize_answer(
             "evidence": "",
         }
 
-    data = await client.chat_json(
-        [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": _build_user_prompt(question_spec, reply)},
-        ],
-        temperature=0.0,
-        max_tokens=300,
-    )
+    # Chip / free-text answers must advance without an LLM call. A failed model
+    # previously left FREE_TEXT empty and the interview re-asked forever.
+    heuristic = _heuristic_normalize(question_spec, reply)
+    if heuristic and (
+        question_spec.answer_kind == AnswerKind.FREE_TEXT
+        or len(reply) <= 80
+    ):
+        return {
+            "question_id": question_spec.id,
+            "normalized": heuristic["normalized"],
+            "evidence": heuristic["evidence"],
+        }
+
+    try:
+        data = await client.chat_json(
+            [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": _build_user_prompt(question_spec, reply)},
+            ],
+            temperature=0.0,
+            max_tokens=300,
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"normalize_answer llm failed: {exc}")
+        if heuristic:
+            return {
+                "question_id": question_spec.id,
+                "normalized": heuristic["normalized"],
+                "evidence": heuristic["evidence"],
+            }
+        return {
+            "question_id": question_spec.id,
+            "normalized": _fallback_normalized(question_spec),
+            "evidence": reply[:80],
+        }
 
     raw_evidence = data.get("evidence") if isinstance(data, dict) else ""
     normalized = _coerce_normalized(question_spec, data.get("normalized") if isinstance(data, dict) else None)
@@ -510,6 +643,11 @@ async def normalize_answer(
     ):
         evidence = reply[:240]
         normalized = reply[:400]
+
+    # LLM returned nothing useful — still credit the turn so routing advances.
+    if normalized in (None, "") and heuristic:
+        normalized = heuristic["normalized"]
+        evidence = heuristic["evidence"] or evidence
 
     if (
         question_spec.answer_kind == AnswerKind.DURATION_DAYS
