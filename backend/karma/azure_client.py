@@ -171,22 +171,38 @@ class AzureClient:
         temperature: float = 0.2,
         max_tokens: int = 2000,
     ) -> dict[str, Any]:
+        # Structured JSON must not enable OpenRouter "reasoning" — Inkling/free
+        # models spend the whole max_tokens budget thinking and return empty
+        # content, which made every normalize land on UNCERTAIN.
         try:
             raw = await self.chat(
                 messages,
                 temperature=temperature,
                 max_tokens=max_tokens,
                 response_format={"type": "json_object"},
+                reasoning=False,
             )
         except RuntimeError:
-            raw = await self.chat(messages, temperature=temperature, max_tokens=max_tokens)
+            raw = await self.chat(
+                messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                reasoning=False,
+            )
+        if not (raw or "").strip():
+            raise RuntimeError("Model returned empty JSON content")
         try:
             return _parse_json(raw)
         except RuntimeError:
             nudged = list(messages) + [
                 {"role": "user", "content": "Return the JSON object only. No markdown, no commentary."}
             ]
-            raw = await self.chat(nudged, temperature=0.1, max_tokens=max_tokens)
+            raw = await self.chat(
+                nudged,
+                temperature=0.1,
+                max_tokens=max(max_tokens, 400),
+                reasoning=False,
+            )
             return _parse_json(raw)
 
     async def transcribe(self, audio_bytes: bytes, filename: str = "audio.webm") -> str:

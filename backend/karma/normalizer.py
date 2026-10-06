@@ -565,6 +565,67 @@ def _heuristic_is_strong(spec: QuestionSpec, heuristic: dict[str, Any] | None) -
     return True
 
 
+def _soft_content_normalize(spec: QuestionSpec, reply: str) -> dict[str, Any] | None:
+    """Last-resort capture when LLM is empty/weak but the patient said something real."""
+    text = (reply or "").strip()
+    if not text:
+        return None
+    key = " ".join(text.lower().split())
+    unsure = any(
+        p in key
+        for p in (
+            "not sure",
+            "not sure.",
+            "don't know",
+            "do not know",
+            "unsure",
+            "no idea",
+            "can't say",
+            "cannot say",
+            "rather not say",
+        )
+    )
+    kind = spec.answer_kind
+
+    if kind == AnswerKind.DURATION_DAYS:
+        hit = _duration_from_text(key, text)
+        if hit:
+            return hit
+        return {"normalized": "UNSURE", "evidence": text[:80]} if unsure else None
+
+    if kind == AnswerKind.SYMPTOM:
+        hit = _symptom_from_text(spec, key, text)
+        if hit:
+            return hit
+        if unsure:
+            return {"normalized": "UNCERTAIN", "evidence": text[:80]}
+        if re.match(r"^(no|nope|not really|never)\b", key):
+            return {"normalized": "ABSENT", "evidence": text[:320]}
+        # Substantive reply to a symptom question is usually an endorsement.
+        if len(key) >= 12 or key.startswith("yes"):
+            return {"normalized": "PRESENT", "evidence": text[:320]}
+        return None
+
+    if kind == AnswerKind.TRI_STATE:
+        if unsure:
+            return {"normalized": "UNSURE", "evidence": text[:80]}
+        if key.startswith("yes"):
+            return {"normalized": "YES", "evidence": text[:320]}
+        if re.match(r"^(no|nope|not really)\b", key):
+            return {"normalized": "NO", "evidence": text[:320]}
+        return None
+
+    if kind == AnswerKind.FUNCTION:
+        mapped = _FUNCTION_HEURISTICS.get(key)
+        if mapped:
+            return {"normalized": mapped, "evidence": text[:320]}
+        if unsure:
+            return {"normalized": "UNCERTAIN", "evidence": text[:80]}
+        return None
+
+    return None
+
+
 def _coerce_normalized(spec: QuestionSpec, raw: Any) -> Any:
     """Validate / coerce the model value into the QuestionSpec contract."""
     kind = spec.answer_kind
@@ -793,6 +854,8 @@ async def normalize_answer(
             "evidence": heuristic["evidence"],
         }
 
+    soft = _soft_content_normalize(question_spec, reply)
+
     try:
         data = await client.chat_json(
             [
@@ -800,15 +863,16 @@ async def normalize_answer(
                 {"role": "user", "content": _build_user_prompt(question_spec, reply)},
             ],
             temperature=0.0,
-            max_tokens=300,
+            max_tokens=500,
         )
     except Exception as exc:  # noqa: BLE001
         print(f"normalize_answer llm failed: {exc}")
-        if heuristic:
+        pick = heuristic if _heuristic_is_strong(question_spec, heuristic) else soft or heuristic
+        if pick:
             return {
                 "question_id": question_spec.id,
-                "normalized": heuristic["normalized"],
-                "evidence": heuristic["evidence"],
+                "normalized": pick["normalized"],
+                "evidence": pick.get("evidence") or reply[:320],
             }
         return {
             "question_id": question_spec.id,
@@ -831,10 +895,10 @@ async def normalize_answer(
         evidence = _fallback_span_for_long_reply(reply, str(raw_evidence or ""))
 
     if _requires_evidence(question_spec, normalized) and not evidence:
-        # Do not downgrade a clear keyword hit to UNCERTAIN for missing quotes.
-        if _heuristic_is_strong(question_spec, heuristic):
-            normalized = heuristic["normalized"]
-            evidence = heuristic["evidence"] or reply[:320]
+        pick = heuristic if _heuristic_is_strong(question_spec, heuristic) else soft
+        if pick and _heuristic_is_strong(question_spec, pick):
+            normalized = pick["normalized"]
+            evidence = pick.get("evidence") or reply[:320]
         else:
             normalized = _fallback_normalized(question_spec)
 
@@ -846,14 +910,21 @@ async def normalize_answer(
         evidence = reply[:240]
         normalized = reply[:400]
 
-    # LLM returned weak/empty — prefer heuristic so Progress shows real values.
+    # LLM returned weak/empty — never leave a real answer stuck on UNCERTAIN.
     weak = normalized in (None, "", "UNCERTAIN", "UNSURE")
-    if weak and _heuristic_is_strong(question_spec, heuristic):
-        normalized = heuristic["normalized"]
-        evidence = heuristic["evidence"] or evidence or reply[:320]
-    elif normalized in (None, "") and heuristic:
-        normalized = heuristic["normalized"]
-        evidence = heuristic["evidence"] or evidence
+    if weak:
+        if _heuristic_is_strong(question_spec, heuristic):
+            normalized = heuristic["normalized"]
+            evidence = heuristic.get("evidence") or evidence or reply[:320]
+        elif soft and _heuristic_is_strong(question_spec, soft):
+            normalized = soft["normalized"]
+            evidence = soft.get("evidence") or evidence or reply[:320]
+        elif soft and soft.get("normalized") not in (None, ""):
+            normalized = soft["normalized"]
+            evidence = soft.get("evidence") or evidence or reply[:320]
+        elif heuristic and heuristic.get("normalized") not in (None, ""):
+            normalized = heuristic["normalized"]
+            evidence = heuristic.get("evidence") or evidence
 
     if (
         question_spec.answer_kind == AnswerKind.DURATION_DAYS

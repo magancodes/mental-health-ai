@@ -64,6 +64,25 @@ class HeuristicNormalizeTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(session.current_qid, "M00")
         self.assertFalse(out["assistant"].startswith("So, how have you been feeling"))
 
+    async def test_empty_llm_json_does_not_force_uncertain(self):
+        """OpenRouter reasoning used to return empty content → UNCERTAIN for all."""
+
+        class EmptyJsonClient:
+            async def chat_json(self, *args, **kwargs):
+                return {"normalized": "UNCERTAIN", "evidence": ""}
+
+            async def chat(self, *args, **kwargs):
+                return ""
+
+        spec = get_question_spec("D01")
+        result = await normalize_answer(
+            spec,
+            "Yes. I'm sad and empty most of the day, and I cry for no clear reason.",
+            EmptyJsonClient(),
+        )
+        self.assertEqual(result["normalized"], "PRESENT")
+        self.assertTrue(result["evidence"])
+
 
 if __name__ == "__main__":
     unittest.main()
