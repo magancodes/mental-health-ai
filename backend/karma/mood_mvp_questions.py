@@ -838,11 +838,49 @@ def patient_facing_text(qid: str) -> str:
     return SOFT_PATIENT_ASK.get(qid) or get_question_text(qid)
 
 
+# Per-question chips. Values must map via normalizer heuristics → PRESENT/ABSENT/…
+_SYMPTOM_CHIPS: dict[str, tuple[str, ...]] = {
+    "D01": ("Yes, I've been low", "No, not really", "It comes and goes", "Not sure"),
+    "D02": ("Yes, less enjoyment", "No, I still enjoy things", "It comes and goes", "Not sure"),
+    "D03": ("Lower than usual", "About normal", "Unusually high", "Not sure"),
+    "D04": ("Sleeping less", "Sleeping more", "Sleep is about the same", "Not sure"),
+    "D10": ("Eating much less", "Eating much more", "Appetite is the same", "Not sure"),
+    "D11": ("Yes, weight changed", "No, weight is stable", "Not sure"),
+    "D12": ("Yes, hard to focus", "No, focus is fine", "Sometimes", "Not sure"),
+    "D14": ("Yes, more than usual", "No, not really", "Sometimes", "Not sure"),
+    "D16": ("Yes, slowed down", "No", "Sometimes", "Not sure"),
+    "D17": ("Yes, restless inside", "No", "Sometimes", "Not sure"),
+    "D18": ("Yes, sometimes", "No, I feel safe", "I'm not sure", "I'd rather not say"),
+    "B02": ("Yes, slept less but felt fine", "No", "Not sure"),
+    "B05": ("Yes, unusually high", "No", "Not sure"),
+    "B06": ("Yes, much more confident", "No", "Not sure"),
+    "B07": ("Yes, much more active", "No", "Not sure"),
+    "B08": ("Yes, talking more/faster", "No", "Not sure"),
+    "B09": ("Yes, thoughts racing", "No", "Not sure"),
+    "B11": ("Yes, easily distracted", "No", "Not sure"),
+    "B12": ("Yes, many more plans", "No", "Not sure"),
+    "B13": ("Yes, riskier than usual", "No", "Not sure"),
+    "B16": ("Yes, more irritable", "No", "Not sure"),
+    "B20": ("Yes, serious problems", "No", "Not sure"),
+    "B21": ("Yes", "No", "Not sure"),
+    "B22": ("Yes", "No", "Not sure"),
+    "SR02": ("Yes, more than fleeting", "No, just passing", "Not sure"),
+    "SR03": ("Yes", "No", "Not sure"),
+    "SR04": ("Pulled to act", "Thoughts only", "Not sure"),
+    "SR05": ("Yes", "No", "Not sure"),
+    "SR06": ("Yes", "No", "Not sure"),
+    "SR07": ("Yes, recently", "No", "Not sure"),
+    "SR08": ("Yes, in the past", "No", "Not sure"),
+    "SR10": ("Yes", "No", "Not sure"),
+    "SR11": ("Yes, it makes it worse", "No", "Not sure"),
+    "SR12": ("Yes, someone is there", "No, not really", "Not sure"),
+    "SR13": ("Yes, I can stay safe", "No", "I'm not sure"),
+}
+
+
 def mvp_reply_chips(qid: str | None) -> list[str]:
     """
-    Tappable reply options derived from QuestionSpec.answer_kind / allowed_values.
-
-    Defined here so chips stay aligned with the MVP registry (not questions.py).
+    Tappable reply options matched to the question, not a one-size-fits-all set.
     """
     if not qid or qid not in MVP_QUESTIONS:
         return []
@@ -869,20 +907,20 @@ def mvp_reply_chips(qid: str | None) -> list[str]:
         ]
 
     if kind == AnswerKind.TRI_STATE:
+        if qid == "D19":
+            return ["Yes, same period", "No, different times", "Not sure"]
+        if qid == "D20":
+            return ["Yes, about two weeks", "No, shorter", "Not sure"]
+        if qid == "B01":
+            return ["Yes", "No", "Not sure"]
         return ["Yes", "No", "Not sure"]
 
     if kind == AnswerKind.SYMPTOM:
-        # Soft chips only for the D18 gate; SR follow-ups use plain Yes/No.
-        if qid == "D18":
-            return [
-                "Yes, sometimes",
-                "No, I feel safe",
-                "I'm not sure",
-                "I'd rather not say",
-            ]
+        if qid in _SYMPTOM_CHIPS:
+            return list(_SYMPTOM_CHIPS[qid])
         if spec.safety_relevant:
             return ["Yes", "No", "Not sure"]
-        return ["Yes", "No", "It comes and goes", "Not sure"]
+        return ["Yes", "No", "Sometimes", "Not sure"]
 
     return ["Yes", "No", "Not sure"]
 
