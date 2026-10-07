@@ -148,6 +148,23 @@ async def health():
     }
 
 
+@app.post("/api/admin/clear-db")
+async def admin_clear_db(
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
+    """Wipe intake sessions / memory / sign-offs (profiles kept)."""
+    user = require_user(authorization, x_karma_token)
+    if user.role != "admin":
+        raise HTTPException(403, "admin only")
+    from karma.db import clear_intake_data
+
+    removed = clear_intake_data()
+    SESSIONS.clear()
+    RECORD_CACHE.clear()
+    return {"ok": True, **removed}
+
+
 @app.get("/api/debug/llm-ping")
 async def llm_ping():
     """Tiny live check: does the chat provider return any content?"""

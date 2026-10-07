@@ -416,6 +416,29 @@ def get_memory(patient_id: str | None) -> dict[str, Any] | None:
     return d
 
 
+def clear_intake_data() -> dict[str, int]:
+    """Wipe intakes / memory / sign-offs. Does not touch profiles or auth users."""
+    with connect() as conn:
+        before = conn.execute(
+            """
+            select
+              (select count(*)::int from public.intakes) as intakes,
+              (select count(*)::int from public.patient_memory) as memory,
+              (select count(*)::int from public.sign_offs) as sign_offs
+            """
+        ).fetchone()
+        conn.execute(
+            "truncate table public.sign_offs, public.patient_memory, public.intakes "
+            "restart identity cascade"
+        )
+        conn.commit()
+    return {
+        "intakes_removed": int((before or {}).get("intakes") or 0),
+        "memory_removed": int((before or {}).get("memory") or 0),
+        "sign_offs_removed": int((before or {}).get("sign_offs") or 0),
+    }
+
+
 def clear_memory(patient_id: str | None) -> None:
     if not patient_id:
         return
