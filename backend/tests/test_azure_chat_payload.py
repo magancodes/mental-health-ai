@@ -1,0 +1,40 @@
+"""OpenRouter chat payload must carry JSON mode + reasoning off for normalize."""
+
+from __future__ import annotations
+
+import unittest
+from types import SimpleNamespace
+
+from karma.azure_client import AzureClient, _message_text
+
+
+class ChatPayloadTests(unittest.TestCase):
+    def test_openrouter_json_mode_not_dropped(self):
+        settings = SimpleNamespace(
+            uses_openrouter=True,
+            chat_model="thinkingmachines/inkling-small:free",
+        )
+        client = AzureClient(settings, client=None)  # type: ignore[arg-type]
+        payload = client._chat_payload(
+            [{"role": "user", "content": "hi"}],
+            temperature=0.0,
+            max_tokens=500,
+            response_format={"type": "json_object"},
+            reasoning=False,
+        )
+        self.assertEqual(payload["response_format"], {"type": "json_object"})
+        self.assertEqual(payload["reasoning"]["enabled"], False)
+        self.assertEqual(payload["reasoning"].get("effort"), "none")
+
+    def test_message_text_from_reasoning_fallback(self):
+        text = _message_text(
+            {
+                "content": "",
+                "reasoning": '{"normalized":"PRESENT","evidence":"sad"}',
+            }
+        )
+        self.assertIn("PRESENT", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

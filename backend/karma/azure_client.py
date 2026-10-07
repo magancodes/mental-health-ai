@@ -51,6 +51,11 @@ class AzureClient:
         }
         if stream:
             payload["stream"] = True
+        # JSON mode must apply on OpenRouter too — previously it was Azure-only
+        # (elif), so Inkling returned free text / empty and every normalize
+        # fell through to UNCERTAIN.
+        if response_format:
+            payload["response_format"] = response_format
         if self.settings.uses_openrouter:
             want_reason = True if reasoning is None else bool(reasoning)
             if want_reason:
@@ -61,9 +66,8 @@ class AzureClient:
                 payload["max_tokens"] = max_tokens + think
                 payload["reasoning"] = {"enabled": True, "max_tokens": think, "exclude": True}
             else:
-                payload["reasoning"] = {"enabled": False}
-        elif response_format:
-            payload["response_format"] = response_format
+                # effort=none is the OpenRouter-documented hard off switch.
+                payload["reasoning"] = {"enabled": False, "effort": "none"}
         return payload
 
     async def _post_chat(self, payload: dict[str, Any]) -> httpx.Response:
@@ -91,6 +95,7 @@ class AzureClient:
         max_tokens: int = 1200,
         response_format: dict[str, Any] | None = None,
         reasoning: bool | None = None,
+        _empty_retries: int = 0,
     ) -> str:
         payload = self._chat_payload(
             messages,
@@ -103,21 +108,31 @@ class AzureClient:
         if resp.status_code >= 400:
             raise RuntimeError(self._err(resp))
         data = resp.json()
-        msg = ((data.get("choices") or [{}])[0].get("message") or {})
-        text = (msg.get("content") or "").strip()
+        choice = (data.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        text = _message_text(msg)
         if text:
             return text
+        finish = choice.get("finish_reason")
+        usage = data.get("usage") or {}
         # Inkling often spends the whole budget on reasoning and leaves content
-        # empty. One retry with reasoning off usually returns a real sentence.
-        if self.settings.uses_openrouter and reasoning is not False:
-            return await self.chat(
-                messages,
-                temperature=temperature,
-                max_tokens=max(max_tokens, 400),
-                response_format=response_format,
-                reasoning=False,
-            )
-        print(f"chat empty content keys={list(msg.keys())} finish={((data.get('choices') or [{}])[0].get('finish_reason'))}")
+        # empty. Cap retries so we never loop on finish_reason=length.
+        if self.settings.uses_openrouter and _empty_retries < 2:
+            next_reason = False
+            next_tokens = max(max_tokens, 800) if reasoning is not False else max(max_tokens * 2, 800)
+            if reasoning is not False or finish == "length":
+                return await self.chat(
+                    messages,
+                    temperature=temperature,
+                    max_tokens=next_tokens,
+                    response_format=response_format,
+                    reasoning=next_reason,
+                    _empty_retries=_empty_retries + 1,
+                )
+        print(
+            f"chat empty content keys={list(msg.keys())} finish={finish} "
+            f"usage={usage}"
+        )
         return ""
 
     async def chat_stream(
@@ -246,6 +261,40 @@ class AzureClient:
             return str(err)
         except Exception:
             return f"HTTP {resp.status_code}: {resp.text[:400]}"
+
+
+def _message_text(msg: dict[str, Any]) -> str:
+    """Pull visible text from OpenRouter/Azure message shapes."""
+    content = msg.get("content")
+    if isinstance(content, str) and content.strip():
+        return content.strip()
+    if isinstance(content, list):
+        parts: list[str] = []
+        for part in content:
+            if isinstance(part, str) and part.strip():
+                parts.append(part.strip())
+            elif isinstance(part, dict):
+                bit = part.get("text") or part.get("content") or ""
+                if isinstance(bit, str) and bit.strip():
+                    parts.append(bit.strip())
+        if parts:
+            return "\n".join(parts)
+    for key in ("reasoning", "reasoning_content"):
+        alt = msg.get(key)
+        if isinstance(alt, str) and alt.strip():
+            return alt.strip()
+    details = msg.get("reasoning_details")
+    if isinstance(details, list):
+        chunks: list[str] = []
+        for item in details:
+            if not isinstance(item, dict):
+                continue
+            bit = item.get("text") or item.get("summary") or item.get("content") or ""
+            if isinstance(bit, str) and bit.strip():
+                chunks.append(bit.strip())
+        if chunks:
+            return "\n".join(chunks)
+    return ""
 
 
 def _parse_json(raw: str) -> dict[str, Any]:
