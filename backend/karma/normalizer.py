@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 from karma.azure_client import AzureClient
-from karma.mood_mvp_questions import AnswerKind, QuestionSpec
+from karma.mood_mvp_questions import AnswerKind, QuestionSpec, mvp_reply_chips
 
 SYSTEM_PROMPT = """You are a clinical answer normalizer for a mood interview.
 
@@ -26,6 +26,9 @@ Hard rules:
   Prefer the shortest sufficient quote.
 - Do not invent facts. Do not paraphrase evidence.
 - You choose normalized; the backend only validates the type/allowed set.
+- For SYMPTOM / TRI_STATE: prefer a clear PRESENT/ABSENT or YES/NO when the
+  patient addressed THIS question. Use UNCERTAIN/UNSURE only when the reply
+  truly does not answer it (off-topic, refused, or impossible to tell).
 """
 
 
@@ -159,11 +162,15 @@ def _kind_instructions(spec: QuestionSpec) -> str:
         return (
             f"{look}\n"
             f"answer_kind=SYMPTOM. Set normalized to exactly one of: {choices}.\n"
-            "PRESENT = clearly endorsed for THIS symptom.\n"
-            "ABSENT = clearly denied for THIS symptom.\n"
-            "UNCERTAIN = not addressed, mixed, or insufficient.\n"
+            "PRESENT = endorsed / worsened / changed for THIS symptom "
+            "(including soft language like tired, empty, can't focus).\n"
+            "ABSENT = denied / same as usual / no problem for THIS symptom.\n"
+            "UNCERTAIN = reply does not answer THIS symptom at all.\n"
+            "Do NOT default to UNCERTAIN just because wording is informal.\n"
             'Example: sleep-change question; reply "I\'ve been sleeping only 4 hours lately" '
-            '→ {"normalized":"PRESENT","evidence":"sleeping only 4 hours"}'
+            '→ {"normalized":"PRESENT","evidence":"sleeping only 4 hours"}\n'
+            'Example: appetite question; reply "pretty much the same" '
+            '→ {"normalized":"ABSENT","evidence":"pretty much the same"}'
         )
 
     if kind == AnswerKind.TRI_STATE:
@@ -641,6 +648,22 @@ def _heuristic_is_strong(spec: QuestionSpec, heuristic: dict[str, Any] | None) -
     return True
 
 
+def _norm_key(text: str) -> str:
+    return " ".join((text or "").strip().lower().split())
+
+
+def _is_chip_reply(spec: QuestionSpec, reply: str) -> bool:
+    """True only for an exact UI chip tap (not typed free text)."""
+    key = _norm_key(reply)
+    if not key:
+        return False
+    try:
+        chips = mvp_reply_chips(spec.id)
+    except Exception:  # noqa: BLE001
+        chips = []
+    return any(_norm_key(c) == key for c in chips)
+
+
 def _soft_content_normalize(spec: QuestionSpec, reply: str) -> dict[str, Any] | None:
     """Last-resort capture when LLM is empty/weak but the patient said something real."""
     text = (reply or "").strip()
@@ -900,6 +923,9 @@ async def normalize_answer(
     """
     Ask the LLM to produce normalized + evidence for one QuestionSpec.
 
+    Exact UI chips resolve locally. Typed free-text always goes to the LLM with
+    the question wording so it can decide PRESENT/ABSENT (etc.).
+
     Returns:
         {
             "question_id": <spec.id>,
@@ -915,24 +941,25 @@ async def normalize_answer(
             "evidence": "",
         }
 
-    # Prefer clear chip / keyword capture over a flaky LLM (long Meera-style
-    # narratives were landing as UNCERTAIN/UNSURE and emptying the CDS).
     heuristic = _heuristic_normalize(question_spec, reply)
-    if question_spec.answer_kind == AnswerKind.FREE_TEXT and heuristic:
-        return {
-            "question_id": question_spec.id,
-            "normalized": heuristic["normalized"],
-            "evidence": heuristic["evidence"],
-        }
-    if _heuristic_is_strong(question_spec, heuristic):
-        return {
-            "question_id": question_spec.id,
-            "normalized": heuristic["normalized"],
-            "evidence": heuristic["evidence"],
-        }
-
     soft = _soft_content_normalize(question_spec, reply)
+    chip = _is_chip_reply(question_spec, reply)
 
+    # Chip taps only: skip LLM when the heuristic already maps the chip.
+    if chip and _heuristic_is_strong(question_spec, heuristic):
+        return {
+            "question_id": question_spec.id,
+            "normalized": heuristic["normalized"],
+            "evidence": heuristic["evidence"],
+        }
+    if chip and question_spec.answer_kind == AnswerKind.FREE_TEXT and heuristic:
+        return {
+            "question_id": question_spec.id,
+            "normalized": heuristic["normalized"],
+            "evidence": heuristic["evidence"],
+        }
+
+    # Typed free-text (and unmapped chips): always ask the LLM with this question.
     try:
         data = await client.chat_json(
             [
@@ -940,7 +967,7 @@ async def normalize_answer(
                 {"role": "user", "content": _build_user_prompt(question_spec, reply)},
             ],
             temperature=0.0,
-            max_tokens=500,
+            max_tokens=800,
         )
     except Exception as exc:  # noqa: BLE001
         print(f"normalize_answer llm failed: {exc}")
@@ -961,23 +988,17 @@ async def normalize_answer(
     normalized = _coerce_normalized(question_spec, data.get("normalized") if isinstance(data, dict) else None)
     evidence = _coerce_evidence(reply, raw_evidence)
 
-    # Short chip-style replies: if the model gave a value but missed quoting,
-    # the whole reply is the evidence (still verbatim from the patient).
-    if not evidence and reply and len(reply) <= 120:
-        if normalized not in (None, ""):
-            evidence = reply
-
-    # Long replies: keep a patient-authored span even when the model paraphrased.
+    # If the model gave a value but missed quoting, keep the patient reply.
     if not evidence and reply and normalized not in (None, ""):
-        evidence = _fallback_span_for_long_reply(reply, str(raw_evidence or ""))
-
-    if _requires_evidence(question_spec, normalized) and not evidence:
-        pick = heuristic if _heuristic_is_strong(question_spec, heuristic) else soft
-        if pick and _heuristic_is_strong(question_spec, pick):
-            normalized = pick["normalized"]
-            evidence = pick.get("evidence") or reply[:320]
+        if len(reply) <= 160:
+            evidence = reply
         else:
-            normalized = _fallback_normalized(question_spec)
+            evidence = _fallback_span_for_long_reply(reply, str(raw_evidence or ""))
+
+    # Never downgrade a confident LLM value to UNCERTAIN for a bad quote —
+    # keep the decision and attach a patient-authored span.
+    if _requires_evidence(question_spec, normalized) and not evidence and reply:
+        evidence = reply[:320]
 
     if (
         question_spec.answer_kind == AnswerKind.FREE_TEXT
@@ -987,7 +1008,7 @@ async def normalize_answer(
         evidence = reply[:240]
         normalized = reply[:400]
 
-    # LLM returned weak/empty — never leave a real answer stuck on UNCERTAIN.
+    # LLM returned weak/empty — fall back to heuristics so the interview moves.
     weak = normalized in (None, "", "UNCERTAIN", "UNSURE")
     if weak:
         if _heuristic_is_strong(question_spec, heuristic):

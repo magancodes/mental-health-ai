@@ -105,6 +105,62 @@ class HeuristicNormalizeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["normalized"], "PRESENT")
         self.assertTrue(result["evidence"])
 
+    async def test_free_text_always_calls_llm_with_question(self):
+        """Typed answers must hit the LLM with the question wording."""
+        calls: list[list[dict]] = []
+
+        class SpyClient:
+            async def chat_json(self, messages, *args, **kwargs):
+                calls.append(messages)
+                return {
+                    "normalized": "PRESENT",
+                    "evidence": "tired by afternoon",
+                }
+
+            async def chat(self, *args, **kwargs):
+                return ""
+
+        text = "I get tired by afternoon even after resting"
+        result = await normalize_answer(get_question_spec("D03"), text, SpyClient())
+        self.assertEqual(len(calls), 1)
+        user = calls[0][1]["content"]
+        self.assertIn("question_text:", user)
+        self.assertIn("patient_reply:", user)
+        self.assertIn(text, user)
+        self.assertEqual(result["normalized"], "PRESENT")
+
+    async def test_exact_chip_skips_llm(self):
+        class FailIfCalled:
+            async def chat_json(self, *args, **kwargs):
+                raise AssertionError("chip replies must not call LLM")
+
+            async def chat(self, *args, **kwargs):
+                raise AssertionError("chip replies must not call LLM")
+
+        result = await normalize_answer(
+            get_question_spec("D10"),
+            "Appetite is the same",
+            FailIfCalled(),
+        )
+        self.assertEqual(result["normalized"], "ABSENT")
+
+    async def test_llm_present_kept_when_evidence_quote_fails(self):
+        class BadQuoteClient:
+            async def chat_json(self, *args, **kwargs):
+                return {
+                    "normalized": "PRESENT",
+                    "evidence": "paraphrased not in reply",
+                }
+
+            async def chat(self, *args, **kwargs):
+                return ""
+
+        reply = "Focusing on work has been really hard lately"
+        result = await normalize_answer(get_question_spec("D12"), reply, BadQuoteClient())
+        self.assertEqual(result["normalized"], "PRESENT")
+        self.assertTrue(result["evidence"])
+        self.assertIn("Focusing", result["evidence"])
+
 
 if __name__ == "__main__":
     unittest.main()
