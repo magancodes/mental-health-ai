@@ -477,14 +477,29 @@ async def normalize_answer(
             "evidence": "",
         }
 
-    data = await client.chat_json(
-        [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": _build_user_prompt(question_spec, reply)},
-        ],
-        temperature=0.0,
-        max_tokens=300,
-    )
+    try:
+        data = await client.chat_json(
+            [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": _build_user_prompt(question_spec, reply)},
+            ],
+            temperature=0.0,
+            max_tokens=800,
+        )
+    except Exception as exc:  # noqa: BLE001
+        # Inkling often returns empty content; do not stall the interview.
+        print(f"normalize_answer llm failed: {exc}")
+        if question_spec.answer_kind == AnswerKind.FREE_TEXT:
+            return {
+                "question_id": question_spec.id,
+                "normalized": reply[:400],
+                "evidence": reply[:320],
+            }
+        return {
+            "question_id": question_spec.id,
+            "normalized": _fallback_normalized(question_spec),
+            "evidence": reply[:80],
+        }
 
     raw_evidence = data.get("evidence") if isinstance(data, dict) else ""
     normalized = _coerce_normalized(question_spec, data.get("normalized") if isinstance(data, dict) else None)
@@ -501,9 +516,22 @@ async def normalize_answer(
         evidence = _fallback_span_for_long_reply(reply, str(raw_evidence or ""))
 
     if _requires_evidence(question_spec, normalized) and not evidence:
-        normalized = _fallback_normalized(question_spec)
+        # Keep FREE_TEXT moving even when the model quote fails.
+        if question_spec.answer_kind == AnswerKind.FREE_TEXT and reply:
+            normalized = reply[:400]
+            evidence = reply[:320]
+        else:
+            normalized = _fallback_normalized(question_spec)
 
     if (
+        question_spec.answer_kind == AnswerKind.FREE_TEXT
+        and reply
+        and normalized in (None, "")
+    ):
+        # Empty model capture → store the patient reply so M00 cannot loop.
+        normalized = reply[:400]
+        evidence = evidence or reply[:320]
+    elif (
         question_spec.answer_kind == AnswerKind.FREE_TEXT
         and normalized
         and not evidence

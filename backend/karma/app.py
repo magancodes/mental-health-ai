@@ -148,6 +148,39 @@ async def health():
     }
 
 
+@app.get("/api/debug/llm-ping")
+async def llm_ping():
+    """Tiny live check: does the chat provider return any content?"""
+    import time
+
+    t0 = time.perf_counter()
+    try:
+        text = await app.state.azure.chat(
+            [{"role": "user", "content": "Reply with exactly one word: PONG"}],
+            temperature=0.0,
+            max_tokens=32,
+            reasoning=False,
+        )
+        ms = int((time.perf_counter() - t0) * 1000)
+        return {
+            "ok": bool((text or "").strip()),
+            "ms": ms,
+            "provider": "openrouter" if app.state.settings.uses_openrouter else "azure",
+            "model": app.state.settings.chat_model,
+            "reply": (text or "")[:120],
+            "empty": not bool((text or "").strip()),
+        }
+    except Exception as exc:  # noqa: BLE001
+        ms = int((time.perf_counter() - t0) * 1000)
+        return {
+            "ok": False,
+            "ms": ms,
+            "provider": "openrouter" if app.state.settings.uses_openrouter else "azure",
+            "model": app.state.settings.chat_model,
+            "error": str(exc)[:300],
+        }
+
+
 @app.get("/api/auth/users")
 async def auth_users():
     return {"users": list_users_public()}
@@ -416,9 +449,9 @@ async def session_start(
                 cand = resolve_session(existing)
                 if cand and cand.patient_user_id == user.id:
                     found = cand
-            if not found:
+            if not found and not force_new:
                 found = latest_open_for_patient(user.id)
-            if found and found.turns and not found.complete:
+            if found and found.turns and not found.complete and not force_new:
                 return resume_session(found)
             if not force_new and not existing and not found:
                 complete = latest_complete_for_patient(user.id)

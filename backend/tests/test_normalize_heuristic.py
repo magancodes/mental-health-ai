@@ -107,6 +107,16 @@ class HeuristicNormalizeTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(session.current_qid, "M00")
         self.assertFalse(out["assistant"].startswith("So, how have you been feeling"))
 
+    async def test_m00_advances_when_llm_empty(self):
+        class BoomClient:
+            async def chat_json(self, *args, **kwargs):
+                raise RuntimeError("Model returned empty JSON content")
+
+        reply = "I feel flat and low compared with how I normally am."
+        result = await normalize_answer(get_question_spec("M00"), reply, BoomClient())
+        self.assertTrue(result["normalized"])
+        self.assertIn("flat and low", result["normalized"])
+
 
 if __name__ == "__main__":
     unittest.main()
