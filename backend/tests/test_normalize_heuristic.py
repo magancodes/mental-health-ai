@@ -184,6 +184,28 @@ class HeuristicNormalizeTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(d03["normalized"], "PRESENT")
 
+    async def test_clear_sleep_narrative_rescued_from_uncertain(self):
+        """Downloads-style LLM PRESENT works; Inkling UNCERTAIN must still rescue."""
+
+        class UncertainClient:
+            async def chat_json(self, *args, **kwargs):
+                return {
+                    "normalized": "UNCERTAIN",
+                    "evidence": "My sleep has been pretty inconsistent lately",
+                }
+
+            async def chat(self, *args, **kwargs):
+                return ""
+
+        text = (
+            "My sleep has been pretty inconsistent lately. I either sleep way more "
+            "than usual and still feel exhausted, or I struggle to fall asleep "
+            "because my mind won't switch off. Sometimes I stay up really late "
+            "because I just don't feel tired."
+        )
+        result = await normalize_answer(get_question_spec("D04"), text, UncertainClient())
+        self.assertEqual(result["normalized"], "PRESENT")
+
 
 if __name__ == "__main__":
     unittest.main()
