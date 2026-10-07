@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 from karma.azure_client import AzureClient
-from karma.mood_mvp_questions import AnswerKind, QuestionSpec, mvp_reply_chips
+from karma.mood_mvp_questions import AnswerKind, QuestionSpec
 
 SYSTEM_PROMPT = """You are a clinical answer normalizer for a mood interview.
 
@@ -26,12 +26,6 @@ Hard rules:
   Prefer the shortest sufficient quote.
 - Do not invent facts. Do not paraphrase evidence.
 - You choose normalized; the backend only validates the type/allowed set.
-- For SYMPTOM / TRI_STATE: prefer a clear PRESENT/ABSENT or YES/NO when the
-  patient addressed THIS question. Use UNCERTAIN/UNSURE only when the reply
-  truly does not answer it (off-topic, refused, or impossible to tell).
-- Mild / partial / intermittent endorsement still counts as PRESENT for
-  screening (e.g. "a little", "somewhat", "sometimes", "okayish but a bit low",
-  "a bit mundane"). Do not mark those UNCERTAIN.
 """
 
 
@@ -165,19 +159,11 @@ def _kind_instructions(spec: QuestionSpec) -> str:
         return (
             f"{look}\n"
             f"answer_kind=SYMPTOM. Set normalized to exactly one of: {choices}.\n"
-            "PRESENT = endorsed / worsened / changed for THIS symptom, even if mild "
-            "(a little, somewhat, sometimes, okayish but…, a bit low, mundane).\n"
-            "ABSENT = denied / same as usual / no problem for THIS symptom.\n"
-            "UNCERTAIN = reply does not answer THIS symptom at all.\n"
-            "Do NOT use UNCERTAIN for soft or partial endorsements.\n"
+            "PRESENT = clearly endorsed for THIS symptom.\n"
+            "ABSENT = clearly denied for THIS symptom.\n"
+            "UNCERTAIN = not addressed, mixed, or insufficient.\n"
             'Example: sleep-change question; reply "I\'ve been sleeping only 4 hours lately" '
-            '→ {"normalized":"PRESENT","evidence":"sleeping only 4 hours"}\n'
-            'Example: anhedonia; reply "a little bit mundane" '
-            '→ {"normalized":"PRESENT","evidence":"a little bit mundane"}\n'
-            'Example: low energy; reply "okayish but a bit low sometimes" '
-            '→ {"normalized":"PRESENT","evidence":"a bit low sometimes"}\n'
-            'Example: appetite question; reply "pretty much the same" '
-            '→ {"normalized":"ABSENT","evidence":"pretty much the same"}'
+            '→ {"normalized":"PRESENT","evidence":"sleeping only 4 hours"}'
         )
 
     if kind == AnswerKind.TRI_STATE:
@@ -277,504 +263,6 @@ def _fallback_normalized(spec: QuestionSpec) -> Any:
     if kind == AnswerKind.DURATION_DAYS:
         return "UNSURE"
     return ""
-
-
-# Exact chip / short-phrase maps so a failed LLM cannot stall the interview.
-_DURATION_HEURISTICS: dict[str, Any] = {
-    "a few days": 3,
-    "few days": 3,
-    "about 2 weeks": 14,
-    "about two weeks": 14,
-    "two weeks": 14,
-    "2 weeks": 14,
-    "a few months": 90,
-    "few months": 90,
-    "not sure": "UNSURE",
-    "i don't know": "UNSURE",
-    "i do not know": "UNSURE",
-    "unsure": "UNSURE",
-}
-
-_WORD_AMOUNTS: dict[str, int] = {
-    "a": 1,
-    "an": 1,
-    "one": 1,
-    "two": 2,
-    "three": 3,
-    "four": 4,
-    "five": 5,
-    "six": 6,
-    "seven": 7,
-    "eight": 8,
-    "nine": 9,
-    "ten": 10,
-    "eleven": 11,
-    "twelve": 12,
-    "few": 3,
-    "several": 4,
-    "couple": 2,
-}
-
-# Feature → phrases that endorse PRESENT / ABSENT in free-text replies.
-_FEATURE_PRESENT: dict[str, tuple[str, ...]] = {
-    "depressed_mood": (
-        "sad",
-        "low",
-        "empty",
-        "hopeless",
-        "cry",
-        "crying",
-        "depressed",
-        "down",
-        "flat",
-    ),
-    "anhedonia": (
-        "less enjoyable",
-        "less interesting",
-        "no interest",
-        "feel nothing",
-        "nothing is enjoyable",
-        "don't enjoy",
-        "do not enjoy",
-        "used to look forward",
-        "feels like work",
-        "mundane",
-        "boring",
-        "less fun",
-        "not fun",
-        "no fun",
-        "meh",
-        "blah",
-        "joyless",
-    ),
-    "low_energy": (
-        "lower than usual",
-        "low energy",
-        "no energy",
-        "exhausted",
-        "drained",
-        "fatigue",
-        "tired all",
-        "no stamina",
-        "a bit low",
-        "bit low",
-        "somewhat low",
-        "kinda low",
-        "kind of low",
-        "rather low",
-        "a little low",
-        "little low",
-        "low sometimes",
-        "energy is low",
-        "feeling tired",
-        "get tired",
-        "easily tired",
-        "worn out",
-    ),
-    "sleep_change": (
-        "sleep badly",
-        "sleeping less",
-        "sleeping more",
-        "sleep more",
-        "sleep less",
-        "sleep way more",
-        "sleep way less",
-        "can't sleep",
-        "cannot sleep",
-        "can't fall asleep",
-        "cannot fall asleep",
-        "fall asleep",
-        "falling asleep",
-        "insomnia",
-        "wake",
-        "waking",
-        "broken sleep",
-        "inconsistent",
-        "stay up",
-        "stayed up",
-        "up really late",
-        "up late",
-        "don't feel tired",
-        "do not feel tired",
-        "mind won't switch",
-        "mind wont switch",
-        "switch off",
-        "exhausted",
-        "oversleep",
-        "oversleeping",
-    ),
-    "appetite_change": (
-        "eating less",
-        "eating more",
-        "eating much less",
-        "eating much more",
-        "no appetite",
-        "lost appetite",
-        "appetite dropped",
-        "appetite increased",
-    ),
-    "weight_change": (
-        "gained weight",
-        "lost weight",
-        "weight went up",
-        "weight went down",
-        "heavier",
-        "lighter",
-        "put on weight",
-    ),
-    "concentration_or_indecision": (
-        "hard to focus",
-        "can't focus",
-        "cannot focus",
-        "trouble concentrating",
-        "easily distracted",
-        "indecisive",
-        "can't decide",
-    ),
-    "worthlessness_or_guilt": (
-        "worthless",
-        "failure",
-        "guilt",
-        "disappointed in myself",
-        "blame myself",
-    ),
-}
-
-# Denial / "no change" language — checked before PRESENT keywords.
-# Avoid bare "normal" / "as usual" (they match "not normal", "not as usual").
-_ABSENT_SAME_PATTERNS: tuple[str, ...] = (
-    "pretty much the same",
-    "much the same",
-    "about the same",
-    "roughly the same",
-    "more or less the same",
-    "stayed the same",
-    "remains the same",
-    "remain the same",
-    "the same as usual",
-    "same as usual",
-    "same as before",
-    "no change",
-    "not changed",
-    "hasn't changed",
-    "hasnt changed",
-    "have not changed",
-    "haven't changed",
-    "unchanged",
-    "no different",
-    "not different",
-    "is normal",
-    "feels normal",
-    "feeling normal",
-    "back to normal",
-    "pretty normal",
-    "quite normal",
-)
-
-_FEATURE_ABSENT: dict[str, tuple[str, ...]] = {
-    "depressed_mood": ("not sad", "not low", "mood is fine", "feeling okay", "feeling fine"),
-    "anhedonia": ("still enjoy", "i still enjoy", "still look forward"),
-    "low_energy": ("about normal", "energy is fine", "energy is normal", "unusually high"),
-    "sleep_change": (
-        "sleep is about the same",
-        "sleep is fine",
-        "sleeping normally",
-        "sleep is the same",
-        "pretty much the same",
-    ),
-    "appetite_change": (
-        "appetite is the same",
-        "appetite is fine",
-        "appetite has been pretty much the same",
-        "appetite has been the same",
-        "pretty much the same",
-        "eating the same",
-        "eat the same",
-        "no change in appetite",
-    ),
-    "weight_change": (
-        "weight is stable",
-        "weight is the same",
-        "weight hasn't changed",
-        "no weight change",
-        "pretty much the same",
-    ),
-}
-
-_SYMPTOM_HEURISTICS: dict[str, str] = {
-    "yes": "PRESENT",
-    "yeah": "PRESENT",
-    "yep": "PRESENT",
-    "yes, sometimes": "PRESENT",
-    "yes, i've been low": "PRESENT",
-    "yes, ive been low": "PRESENT",
-    "yes, less enjoyment": "PRESENT",
-    "lower than usual": "PRESENT",
-    "sleeping less": "PRESENT",
-    "sleeping more": "PRESENT",
-    "eating much less": "PRESENT",
-    "eating much more": "PRESENT",
-    "yes, weight changed": "PRESENT",
-    "yes, hard to focus": "PRESENT",
-    "yes, more than usual": "PRESENT",
-    "yes, slowed down": "PRESENT",
-    "yes, restless inside": "PRESENT",
-    "yes, slept less but felt fine": "PRESENT",
-    "yes, unusually high": "PRESENT",
-    "yes, much more confident": "PRESENT",
-    "yes, much more active": "PRESENT",
-    "yes, talking more/faster": "PRESENT",
-    "yes, thoughts racing": "PRESENT",
-    "yes, easily distracted": "PRESENT",
-    "yes, many more plans": "PRESENT",
-    "yes, riskier than usual": "PRESENT",
-    "yes, more irritable": "PRESENT",
-    "yes, serious problems": "PRESENT",
-    "yes, more than fleeting": "PRESENT",
-    "pulled to act": "PRESENT",
-    "yes, recently": "PRESENT",
-    "yes, in the past": "PRESENT",
-    "yes, it makes it worse": "PRESENT",
-    "yes, someone is there": "PRESENT",
-    "yes, i can stay safe": "PRESENT",
-    "no": "ABSENT",
-    "no, not really": "ABSENT",
-    "no, i still enjoy things": "ABSENT",
-    "about normal": "ABSENT",
-    "unusually high": "ABSENT",  # not low energy
-    "sleep is about the same": "ABSENT",
-    "appetite is the same": "ABSENT",
-    "no, weight is stable": "ABSENT",
-    "no, focus is fine": "ABSENT",
-    "no, i feel safe": "ABSENT",
-    "no i feel safe": "ABSENT",
-    "i feel safe": "ABSENT",
-    "no, just passing": "ABSENT",
-    "thoughts only": "ABSENT",
-    "not sure": "UNCERTAIN",
-    "i'm not sure": "UNCERTAIN",
-    "im not sure": "UNCERTAIN",
-    "i'd rather not say": "UNCERTAIN",
-    "i would rather not say": "UNCERTAIN",
-    "it comes and goes": "UNCERTAIN",
-    "sometimes": "UNCERTAIN",
-}
-
-_TRI_STATE_HEURISTICS: dict[str, str] = {
-    "yes": "YES",
-    "yeah": "YES",
-    "yep": "YES",
-    "yes, same period": "YES",
-    "yes, about two weeks": "YES",
-    "no": "NO",
-    "no, different times": "NO",
-    "no, shorter": "NO",
-    "not sure": "UNSURE",
-    "i'm not sure": "UNSURE",
-    "im not sure": "UNSURE",
-    "unsure": "UNSURE",
-}
-
-_FUNCTION_HEURISTICS: dict[str, str] = {
-    "barely getting in the way": "NONE_OR_MINIMAL",
-    "noticeable but manageable": "CLEAR_BUT_MANAGEABLE",
-    "major disruption": "MAJOR_DISRUPTION",
-    "not sure": "UNCERTAIN",
-    "i'm not sure": "UNCERTAIN",
-}
-
-
-def _duration_from_text(key: str, text: str) -> dict[str, Any] | None:
-    if key in _DURATION_HEURISTICS:
-        return {"normalized": _DURATION_HEURISTICS[key], "evidence": text[:320]}
-    if any(p in key for p in ("not sure", "don't know", "do not know", "unsure", "no idea")):
-        return {"normalized": "UNSURE", "evidence": text[:80]}
-    m = re.search(
-        r"\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|several|couple)\s*"
-        r"(days?|weeks?|months?|years?)\b",
-        key,
-    )
-    if not m:
-        return None
-    raw_n, unit = m.group(1), m.group(2)
-    n = int(raw_n) if raw_n.isdigit() else _WORD_AMOUNTS.get(raw_n, 0)
-    if n <= 0:
-        return None
-    if unit.startswith("day"):
-        days = n
-    elif unit.startswith("week"):
-        days = n * 7
-    elif unit.startswith("month"):
-        days = n * 30
-    else:
-        days = n * 365
-    return {"normalized": days, "evidence": text[:320]}
-
-
-def _symptom_from_text(spec: QuestionSpec, key: str, text: str) -> dict[str, Any] | None:
-    mapped = _SYMPTOM_HEURISTICS.get(key)
-    if mapped and (not spec.allowed_values or mapped in spec.allowed_values):
-        return {"normalized": mapped, "evidence": text[:320]}
-
-    def _has(phrase: str) -> bool:
-        # Multi-word: substring. Single token: word boundary (avoid "normal" in "abnormally").
-        if " " in phrase:
-            return phrase in key
-        return re.search(rf"\b{re.escape(phrase)}\b", key) is not None
-
-    # "pretty much the same" / no-change — before Yes/PRESENT keywords.
-    # Deploy was marking these PRESENT because bare feature words matched.
-    if any(_has(p) for p in _ABSENT_SAME_PATTERNS):
-        return {"normalized": "ABSENT", "evidence": text[:320]}
-
-    # Chip phrase as prefix / contained phrase (long narrative after a Yes chip).
-    for phrase, val in sorted(_SYMPTOM_HEURISTICS.items(), key=lambda kv: -len(kv[0])):
-        if len(phrase) < 3:
-            continue
-        if key.startswith(phrase + " ") or key.startswith(phrase + ",") or key.startswith(phrase + "."):
-            if not spec.allowed_values or val in spec.allowed_values:
-                return {"normalized": val, "evidence": text[:320]}
-        if len(phrase) >= 10 and phrase in key:
-            if not spec.allowed_values or val in spec.allowed_values:
-                return {"normalized": val, "evidence": text[:320]}
-
-    if key.startswith("yes") or key.startswith("yeah") or key.startswith("yep"):
-        return {"normalized": "PRESENT", "evidence": text[:320]}
-    if re.match(r"^(no|nope|not really)\b", key):
-        return {"normalized": "ABSENT", "evidence": text[:320]}
-
-    feature = spec.feature or ""
-    for phrase in _FEATURE_ABSENT.get(feature, ()):
-        if _has(phrase):
-            return {"normalized": "ABSENT", "evidence": text[:320]}
-    if any(_has(p) for p in _FEATURE_PRESENT.get(feature, ())):
-        return {"normalized": "PRESENT", "evidence": text[:320]}
-    return None
-
-
-def _heuristic_normalize(spec: QuestionSpec, reply: str) -> dict[str, Any] | None:
-    """Deterministic capture for chips and clear free-text when the LLM is weak."""
-    text = (reply or "").strip()
-    if not text:
-        return None
-    key = " ".join(text.lower().split())
-
-    kind = spec.answer_kind
-    if kind == AnswerKind.FREE_TEXT:
-        return {"normalized": text[:400], "evidence": text[:320]}
-
-    if kind == AnswerKind.DURATION_DAYS:
-        return _duration_from_text(key, text)
-
-    if kind == AnswerKind.SYMPTOM:
-        return _symptom_from_text(spec, key, text)
-
-    if kind == AnswerKind.TRI_STATE:
-        mapped = _TRI_STATE_HEURISTICS.get(key)
-        if mapped and (not spec.allowed_values or mapped in spec.allowed_values):
-            return {"normalized": mapped, "evidence": text[:320]}
-        if key.startswith("yes"):
-            return {"normalized": "YES", "evidence": text[:320]}
-        if re.match(r"^(no|nope|not really)\b", key):
-            return {"normalized": "NO", "evidence": text[:320]}
-        return None
-
-    if kind == AnswerKind.FUNCTION:
-        mapped = _FUNCTION_HEURISTICS.get(key)
-        if mapped and (not spec.allowed_values or mapped in spec.allowed_values):
-            return {"normalized": mapped, "evidence": text[:320]}
-        return None
-
-    return None
-
-
-def _heuristic_is_strong(spec: QuestionSpec, heuristic: dict[str, Any] | None) -> bool:
-    if not heuristic:
-        return False
-    value = heuristic.get("normalized")
-    if value in (None, "", "UNCERTAIN", "UNSURE"):
-        return False
-    if spec.answer_kind == AnswerKind.DURATION_DAYS:
-        return value != "UNSURE"
-    return True
-
-
-def _norm_key(text: str) -> str:
-    return " ".join((text or "").strip().lower().split())
-
-
-def _is_chip_reply(spec: QuestionSpec, reply: str) -> bool:
-    """True only for an exact UI chip tap (not typed free text)."""
-    key = _norm_key(reply)
-    if not key:
-        return False
-    try:
-        chips = mvp_reply_chips(spec.id)
-    except Exception:  # noqa: BLE001
-        chips = []
-    return any(_norm_key(c) == key for c in chips)
-
-
-def _soft_content_normalize(spec: QuestionSpec, reply: str) -> dict[str, Any] | None:
-    """Last-resort capture when LLM is empty/weak but the patient said something real."""
-    text = (reply or "").strip()
-    if not text:
-        return None
-    key = " ".join(text.lower().split())
-    unsure = any(
-        p in key
-        for p in (
-            "not sure",
-            "not sure.",
-            "don't know",
-            "do not know",
-            "unsure",
-            "no idea",
-            "can't say",
-            "cannot say",
-            "rather not say",
-        )
-    )
-    kind = spec.answer_kind
-
-    if kind == AnswerKind.DURATION_DAYS:
-        hit = _duration_from_text(key, text)
-        if hit:
-            return hit
-        return {"normalized": "UNSURE", "evidence": text[:80]} if unsure else None
-
-    if kind == AnswerKind.SYMPTOM:
-        hit = _symptom_from_text(spec, key, text)
-        if hit:
-            return hit
-        if unsure:
-            return {"normalized": "UNCERTAIN", "evidence": text[:80]}
-        if re.match(r"^(no|nope|not really|never)\b", key):
-            return {"normalized": "ABSENT", "evidence": text[:320]}
-        if key.startswith("yes") or key.startswith("yeah") or key.startswith("yep"):
-            return {"normalized": "PRESENT", "evidence": text[:320]}
-        # Do NOT default long replies to PRESENT — that made deploy mark
-        # "pretty much the same" as an endorsed symptom.
-        return None
-
-    if kind == AnswerKind.TRI_STATE:
-        if unsure:
-            return {"normalized": "UNSURE", "evidence": text[:80]}
-        if key.startswith("yes"):
-            return {"normalized": "YES", "evidence": text[:320]}
-        if re.match(r"^(no|nope|not really)\b", key):
-            return {"normalized": "NO", "evidence": text[:320]}
-        return None
-
-    if kind == AnswerKind.FUNCTION:
-        mapped = _FUNCTION_HEURISTICS.get(key)
-        if mapped:
-            return {"normalized": mapped, "evidence": text[:320]}
-        if unsure:
-            return {"normalized": "UNCERTAIN", "evidence": text[:80]}
-        return None
-
-    return None
 
 
 def _coerce_normalized(spec: QuestionSpec, raw: Any) -> Any:
@@ -974,9 +462,6 @@ async def normalize_answer(
     """
     Ask the LLM to produce normalized + evidence for one QuestionSpec.
 
-    Exact UI chips resolve locally. Typed free-text always goes to the LLM with
-    the question wording so it can decide PRESENT/ABSENT (etc.).
-
     Returns:
         {
             "question_id": <spec.id>,
@@ -992,64 +477,31 @@ async def normalize_answer(
             "evidence": "",
         }
 
-    heuristic = _heuristic_normalize(question_spec, reply)
-    soft = _soft_content_normalize(question_spec, reply)
-    chip = _is_chip_reply(question_spec, reply)
-
-    # Chip taps only: skip LLM when the heuristic already maps the chip.
-    if chip and _heuristic_is_strong(question_spec, heuristic):
-        return {
-            "question_id": question_spec.id,
-            "normalized": heuristic["normalized"],
-            "evidence": heuristic["evidence"],
-        }
-    if chip and question_spec.answer_kind == AnswerKind.FREE_TEXT and heuristic:
-        return {
-            "question_id": question_spec.id,
-            "normalized": heuristic["normalized"],
-            "evidence": heuristic["evidence"],
-        }
-
-    # Typed free-text (and unmapped chips): always ask the LLM with this question.
-    try:
-        data = await client.chat_json(
-            [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": _build_user_prompt(question_spec, reply)},
-            ],
-            temperature=0.0,
-            max_tokens=800,
-        )
-    except Exception as exc:  # noqa: BLE001
-        print(f"normalize_answer llm failed: {exc}")
-        pick = heuristic if _heuristic_is_strong(question_spec, heuristic) else soft or heuristic
-        if pick:
-            return {
-                "question_id": question_spec.id,
-                "normalized": pick["normalized"],
-                "evidence": pick.get("evidence") or reply[:320],
-            }
-        return {
-            "question_id": question_spec.id,
-            "normalized": _fallback_normalized(question_spec),
-            "evidence": reply[:80],
-        }
+    data = await client.chat_json(
+        [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": _build_user_prompt(question_spec, reply)},
+        ],
+        temperature=0.0,
+        max_tokens=300,
+    )
 
     raw_evidence = data.get("evidence") if isinstance(data, dict) else ""
     normalized = _coerce_normalized(question_spec, data.get("normalized") if isinstance(data, dict) else None)
     evidence = _coerce_evidence(reply, raw_evidence)
 
-    # If the model gave a value but missed quoting, keep the patient reply.
-    if not evidence and reply and normalized not in (None, ""):
-        if len(reply) <= 160:
+    # Short chip-style replies: if the model gave a value but missed quoting,
+    # the whole reply is the evidence (still verbatim from the patient).
+    if not evidence and reply and len(reply) <= 120:
+        if normalized not in (None, ""):
             evidence = reply
-        else:
-            evidence = _fallback_span_for_long_reply(reply, str(raw_evidence or ""))
 
-    # Never downgrade a confident LLM value to UNCERTAIN for a bad quote —
-    # keep the decision and attach a patient-authored span.
-    if _requires_evidence(question_spec, normalized) and not evidence and reply:
-        evidence = reply[:320]
+    # Long replies: keep a patient-authored span even when the model paraphrased.
+    if not evidence and reply and normalized not in (None, ""):
+        evidence = _fallback_span_for_long_reply(reply, str(raw_evidence or ""))
+
+    if _requires_evidence(question_spec, normalized) and not evidence:
+        normalized = _fallback_normalized(question_spec)
 
     if (
         question_spec.answer_kind == AnswerKind.FREE_TEXT
@@ -1058,29 +510,6 @@ async def normalize_answer(
     ):
         evidence = reply[:240]
         normalized = reply[:400]
-
-    # LLM returned weak/empty — fall back to heuristics so the interview moves.
-    # Soft endorsements ("a bit mundane", "a bit low sometimes") must not stay
-    # UNCERTAIN just because the free model was overly cautious.
-    weak = normalized in (None, "", "UNCERTAIN", "UNSURE")
-    if weak:
-        # Re-run after LLM so expanded PRESENT keywords can rescue soft language.
-        rescue = _heuristic_normalize(question_spec, reply) or soft
-        if _heuristic_is_strong(question_spec, heuristic):
-            normalized = heuristic["normalized"]
-            evidence = heuristic.get("evidence") or evidence or reply[:320]
-        elif rescue and _heuristic_is_strong(question_spec, rescue):
-            normalized = rescue["normalized"]
-            evidence = rescue.get("evidence") or evidence or reply[:320]
-        elif soft and _heuristic_is_strong(question_spec, soft):
-            normalized = soft["normalized"]
-            evidence = soft.get("evidence") or evidence or reply[:320]
-        elif soft and soft.get("normalized") not in (None, "", "UNCERTAIN", "UNSURE"):
-            normalized = soft["normalized"]
-            evidence = soft.get("evidence") or evidence or reply[:320]
-        elif heuristic and heuristic.get("normalized") not in (None, "", "UNCERTAIN", "UNSURE"):
-            normalized = heuristic["normalized"]
-            evidence = heuristic.get("evidence") or evidence
 
     if (
         question_spec.answer_kind == AnswerKind.DURATION_DAYS
