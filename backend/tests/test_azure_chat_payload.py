@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
-from karma.azure_client import AzureClient, _message_text
+from karma.azure_client import AzureClient, _message_text, _parse_json
 
 
 class ChatPayloadTests(unittest.TestCase):
@@ -34,6 +34,11 @@ class ChatPayloadTests(unittest.TestCase):
             }
         )
         self.assertIn("PRESENT", text)
+
+    def test_parse_json_tolerates_trailing_extra_data(self):
+        raw = '{"normalized":"PRESENT","evidence":"sad"} Thanks!'
+        data = _parse_json(raw)
+        self.assertEqual(data["normalized"], "PRESENT")
 
 
 if __name__ == "__main__":

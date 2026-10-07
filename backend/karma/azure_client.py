@@ -309,9 +309,23 @@ def _parse_json(raw: str) -> dict[str, Any]:
             return data
     except json.JSONDecodeError:
         pass
-    match = _JSON_BLOCK.search(text)
-    if match:
-        data = json.loads(match.group(0))
+    # Inkling often appends trailing text after a valid object ("Extra data").
+    decoder = json.JSONDecoder()
+    for i, ch in enumerate(text):
+        if ch != "{":
+            continue
+        try:
+            data, _end = decoder.raw_decode(text[i:])
+        except json.JSONDecodeError:
+            continue
         if isinstance(data, dict):
             return data
+    match = _JSON_BLOCK.search(text)
+    if match:
+        try:
+            data = json.loads(match.group(0))
+            if isinstance(data, dict):
+                return data
+        except json.JSONDecodeError:
+            pass
     raise RuntimeError("Model did not return JSON")
