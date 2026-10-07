@@ -161,6 +161,29 @@ class HeuristicNormalizeTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["evidence"])
         self.assertIn("Focusing", result["evidence"])
 
+    async def test_soft_endorsements_not_left_uncertain(self):
+        """Inkling often returns UNCERTAIN for mild endorsements — rescue to PRESENT."""
+
+        class UncertainClient:
+            async def chat_json(self, *args, **kwargs):
+                return {"normalized": "UNCERTAIN", "evidence": ""}
+
+            async def chat(self, *args, **kwargs):
+                return ""
+
+        d02 = await normalize_answer(
+            get_question_spec("D02"),
+            "a little bit mundane",
+            UncertainClient(),
+        )
+        self.assertEqual(d02["normalized"], "PRESENT")
+        d03 = await normalize_answer(
+            get_question_spec("D03"),
+            "okayish but a bit low sometimes",
+            UncertainClient(),
+        )
+        self.assertEqual(d03["normalized"], "PRESENT")
+
 
 if __name__ == "__main__":
     unittest.main()

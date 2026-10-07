@@ -29,6 +29,9 @@ Hard rules:
 - For SYMPTOM / TRI_STATE: prefer a clear PRESENT/ABSENT or YES/NO when the
   patient addressed THIS question. Use UNCERTAIN/UNSURE only when the reply
   truly does not answer it (off-topic, refused, or impossible to tell).
+- Mild / partial / intermittent endorsement still counts as PRESENT for
+  screening (e.g. "a little", "somewhat", "sometimes", "okayish but a bit low",
+  "a bit mundane"). Do not mark those UNCERTAIN.
 """
 
 
@@ -162,13 +165,17 @@ def _kind_instructions(spec: QuestionSpec) -> str:
         return (
             f"{look}\n"
             f"answer_kind=SYMPTOM. Set normalized to exactly one of: {choices}.\n"
-            "PRESENT = endorsed / worsened / changed for THIS symptom "
-            "(including soft language like tired, empty, can't focus).\n"
+            "PRESENT = endorsed / worsened / changed for THIS symptom, even if mild "
+            "(a little, somewhat, sometimes, okayish but…, a bit low, mundane).\n"
             "ABSENT = denied / same as usual / no problem for THIS symptom.\n"
             "UNCERTAIN = reply does not answer THIS symptom at all.\n"
-            "Do NOT default to UNCERTAIN just because wording is informal.\n"
+            "Do NOT use UNCERTAIN for soft or partial endorsements.\n"
             'Example: sleep-change question; reply "I\'ve been sleeping only 4 hours lately" '
             '→ {"normalized":"PRESENT","evidence":"sleeping only 4 hours"}\n'
+            'Example: anhedonia; reply "a little bit mundane" '
+            '→ {"normalized":"PRESENT","evidence":"a little bit mundane"}\n'
+            'Example: low energy; reply "okayish but a bit low sometimes" '
+            '→ {"normalized":"PRESENT","evidence":"a bit low sometimes"}\n'
             'Example: appetite question; reply "pretty much the same" '
             '→ {"normalized":"ABSENT","evidence":"pretty much the same"}'
         )
@@ -331,6 +338,14 @@ _FEATURE_PRESENT: dict[str, tuple[str, ...]] = {
         "do not enjoy",
         "used to look forward",
         "feels like work",
+        "mundane",
+        "boring",
+        "less fun",
+        "not fun",
+        "no fun",
+        "meh",
+        "blah",
+        "joyless",
     ),
     "low_energy": (
         "lower than usual",
@@ -341,6 +356,20 @@ _FEATURE_PRESENT: dict[str, tuple[str, ...]] = {
         "fatigue",
         "tired all",
         "no stamina",
+        "a bit low",
+        "bit low",
+        "somewhat low",
+        "kinda low",
+        "kind of low",
+        "rather low",
+        "a little low",
+        "little low",
+        "low sometimes",
+        "energy is low",
+        "feeling tired",
+        "get tired",
+        "easily tired",
+        "worn out",
     ),
     "sleep_change": (
         "sleep badly",
@@ -1009,18 +1038,25 @@ async def normalize_answer(
         normalized = reply[:400]
 
     # LLM returned weak/empty — fall back to heuristics so the interview moves.
+    # Soft endorsements ("a bit mundane", "a bit low sometimes") must not stay
+    # UNCERTAIN just because the free model was overly cautious.
     weak = normalized in (None, "", "UNCERTAIN", "UNSURE")
     if weak:
+        # Re-run after LLM so expanded PRESENT keywords can rescue soft language.
+        rescue = _heuristic_normalize(question_spec, reply) or soft
         if _heuristic_is_strong(question_spec, heuristic):
             normalized = heuristic["normalized"]
             evidence = heuristic.get("evidence") or evidence or reply[:320]
+        elif rescue and _heuristic_is_strong(question_spec, rescue):
+            normalized = rescue["normalized"]
+            evidence = rescue.get("evidence") or evidence or reply[:320]
         elif soft and _heuristic_is_strong(question_spec, soft):
             normalized = soft["normalized"]
             evidence = soft.get("evidence") or evidence or reply[:320]
-        elif soft and soft.get("normalized") not in (None, ""):
+        elif soft and soft.get("normalized") not in (None, "", "UNCERTAIN", "UNSURE"):
             normalized = soft["normalized"]
             evidence = soft.get("evidence") or evidence or reply[:320]
-        elif heuristic and heuristic.get("normalized") not in (None, ""):
+        elif heuristic and heuristic.get("normalized") not in (None, "", "UNCERTAIN", "UNSURE"):
             normalized = heuristic["normalized"]
             evidence = heuristic.get("evidence") or evidence
 
