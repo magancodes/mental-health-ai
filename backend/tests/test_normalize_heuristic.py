@@ -43,6 +43,28 @@ class HeuristicNormalizeTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(d02["normalized"], "PRESENT")
 
+    def test_same_appetite_is_absent_not_present(self):
+        """Deploy bug: 'pretty much the same' was forced to PRESENT."""
+        d10 = _heuristic_normalize(
+            get_question_spec("D10"),
+            "my appetite has been pretty much the same",
+        )
+        self.assertIsNotNone(d10)
+        self.assertEqual(d10["normalized"], "ABSENT")
+
+        # Soft path must not invent PRESENT from length alone.
+        from karma.normalizer import _soft_content_normalize
+
+        soft = _soft_content_normalize(
+            get_question_spec("D10"),
+            "my appetite has been pretty much the same",
+        )
+        self.assertEqual(soft["normalized"], "ABSENT")
+
+        # Bare word "appetite" alone must not count as PRESENT.
+        bare = _heuristic_normalize(get_question_spec("D10"), "about my appetite lately")
+        self.assertTrue(bare is None or bare["normalized"] != "PRESENT")
+
     async def test_normalize_works_when_llm_down(self):
         spec = get_question_spec("M00")
         result = await normalize_answer(spec, "I've been feeling low", BoomClient())

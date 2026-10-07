@@ -345,15 +345,33 @@ _FEATURE_PRESENT: dict[str, tuple[str, ...]] = {
         "wake",
         "broken sleep",
     ),
-    "appetite_change": ("eating less", "eating more", "no appetite", "appetite"),
-    "weight_change": ("weight", "gained", "lost weight", "heavier", "lighter"),
+    "appetite_change": (
+        "eating less",
+        "eating more",
+        "eating much less",
+        "eating much more",
+        "no appetite",
+        "lost appetite",
+        "appetite dropped",
+        "appetite increased",
+    ),
+    "weight_change": (
+        "gained weight",
+        "lost weight",
+        "weight went up",
+        "weight went down",
+        "heavier",
+        "lighter",
+        "put on weight",
+    ),
     "concentration_or_indecision": (
         "hard to focus",
         "can't focus",
         "cannot focus",
-        "concentrate",
-        "distracted",
+        "trouble concentrating",
+        "easily distracted",
         "indecisive",
+        "can't decide",
     ),
     "worthlessness_or_guilt": (
         "worthless",
@@ -364,13 +382,65 @@ _FEATURE_PRESENT: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# Denial / "no change" language — checked before PRESENT keywords.
+# Avoid bare "normal" / "as usual" (they match "not normal", "not as usual").
+_ABSENT_SAME_PATTERNS: tuple[str, ...] = (
+    "pretty much the same",
+    "much the same",
+    "about the same",
+    "roughly the same",
+    "more or less the same",
+    "stayed the same",
+    "remains the same",
+    "remain the same",
+    "the same as usual",
+    "same as usual",
+    "same as before",
+    "no change",
+    "not changed",
+    "hasn't changed",
+    "hasnt changed",
+    "have not changed",
+    "haven't changed",
+    "unchanged",
+    "no different",
+    "not different",
+    "is normal",
+    "feels normal",
+    "feeling normal",
+    "back to normal",
+    "pretty normal",
+    "quite normal",
+)
+
 _FEATURE_ABSENT: dict[str, tuple[str, ...]] = {
     "depressed_mood": ("not sad", "not low", "mood is fine", "feeling okay", "feeling fine"),
     "anhedonia": ("still enjoy", "i still enjoy", "still look forward"),
     "low_energy": ("about normal", "energy is fine", "energy is normal", "unusually high"),
-    "sleep_change": ("sleep is about the same", "sleep is fine", "sleeping normally"),
-    "appetite_change": ("appetite is the same", "appetite is fine"),
-    "weight_change": ("weight is stable", "weight is the same", "no weight"),
+    "sleep_change": (
+        "sleep is about the same",
+        "sleep is fine",
+        "sleeping normally",
+        "sleep is the same",
+        "pretty much the same",
+    ),
+    "appetite_change": (
+        "appetite is the same",
+        "appetite is fine",
+        "appetite has been pretty much the same",
+        "appetite has been the same",
+        "pretty much the same",
+        "eating the same",
+        "eat the same",
+        "no change in appetite",
+    ),
+    "weight_change": (
+        "weight is stable",
+        "weight is the same",
+        "weight hasn't changed",
+        "no weight change",
+        "pretty much the same",
+    ),
 }
 
 _SYMPTOM_HEURISTICS: dict[str, str] = {
@@ -488,6 +558,17 @@ def _symptom_from_text(spec: QuestionSpec, key: str, text: str) -> dict[str, Any
     if mapped and (not spec.allowed_values or mapped in spec.allowed_values):
         return {"normalized": mapped, "evidence": text[:320]}
 
+    def _has(phrase: str) -> bool:
+        # Multi-word: substring. Single token: word boundary (avoid "normal" in "abnormally").
+        if " " in phrase:
+            return phrase in key
+        return re.search(rf"\b{re.escape(phrase)}\b", key) is not None
+
+    # "pretty much the same" / no-change — before Yes/PRESENT keywords.
+    # Deploy was marking these PRESENT because bare feature words matched.
+    if any(_has(p) for p in _ABSENT_SAME_PATTERNS):
+        return {"normalized": "ABSENT", "evidence": text[:320]}
+
     # Chip phrase as prefix / contained phrase (long narrative after a Yes chip).
     for phrase, val in sorted(_SYMPTOM_HEURISTICS.items(), key=lambda kv: -len(kv[0])):
         if len(phrase) < 3:
@@ -503,11 +584,6 @@ def _symptom_from_text(spec: QuestionSpec, key: str, text: str) -> dict[str, Any
         return {"normalized": "PRESENT", "evidence": text[:320]}
     if re.match(r"^(no|nope|not really)\b", key):
         return {"normalized": "ABSENT", "evidence": text[:320]}
-
-    def _has(phrase: str) -> bool:
-        if " " in phrase or len(phrase) >= 5:
-            return phrase in key
-        return re.search(rf"\b{re.escape(phrase)}\b", key) is not None
 
     feature = spec.feature or ""
     for phrase in _FEATURE_ABSENT.get(feature, ()):
@@ -601,9 +677,10 @@ def _soft_content_normalize(spec: QuestionSpec, reply: str) -> dict[str, Any] | 
             return {"normalized": "UNCERTAIN", "evidence": text[:80]}
         if re.match(r"^(no|nope|not really|never)\b", key):
             return {"normalized": "ABSENT", "evidence": text[:320]}
-        # Substantive reply to a symptom question is usually an endorsement.
-        if len(key) >= 12 or key.startswith("yes"):
+        if key.startswith("yes") or key.startswith("yeah") or key.startswith("yep"):
             return {"normalized": "PRESENT", "evidence": text[:320]}
+        # Do NOT default long replies to PRESENT — that made deploy mark
+        # "pretty much the same" as an endorsed symptom.
         return None
 
     if kind == AnswerKind.TRI_STATE:
