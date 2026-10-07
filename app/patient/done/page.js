@@ -75,9 +75,9 @@ export default function DonePage() {
             notes for them to review, along with anything it could not resolve.
           </p>
 
-          <Link href="/patient/journal" className="block">
+          <Link href="/patient/home" className="block">
             <button className="pill w-full bg-[#0A2019] text-mint hover:bg-[#0d2a22]">
-              See my journal
+              Back to home
             </button>
           </Link>
         </div>

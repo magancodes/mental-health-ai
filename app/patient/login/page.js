@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import Mark from "@/components/Mark";
 import PatientShell from "@/components/PatientShell";
 import AuthPanel from "@/components/AuthPanel";
-import { patientApi } from "@/lib/api";
+import { patientApi, patientHomePath } from "@/lib/api";
 
 const DEMO = [
   ["patient", "patient"],
@@ -18,8 +18,8 @@ const DEMO = [
 
 export default function PatientLoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("patient");
-  const [password, setPassword] = useState("patient");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -29,8 +29,8 @@ export default function PatientLoginPage() {
     setError("");
     setBusy(true);
     try {
-      await patientApi.login(username.trim(), password);
-      router.push("/patient/consent");
+      const user = await patientApi.login(username.trim(), password);
+      router.push(patientHomePath(user));
     } catch (err) {
       setError(err?.message || "Sign in failed.");
       setBusy(false);
@@ -44,27 +44,30 @@ export default function PatientLoginPage() {
           <Mark size={30} />
           <AuthPanel
             role="patient"
-            next="/patient/consent"
+            next="/patient/home"
             title="Patient sign in"
             subtitle="Create an account or continue with Google. Your intake stays with your clinic."
           />
 
-          <form onSubmit={demoSubmit} className="mt-10 pt-8 border-t border-line max-w-[380px]">
+          <form onSubmit={demoSubmit} className="mt-10 pt-8 border-t border-line max-w-[380px]" autoComplete="off">
             <p className="eyebrow mb-3">Demo accounts</p>
             <div className="flex gap-2 mb-3">
               <input
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
+                placeholder="username"
+                name="karma_demo_patient_user"
+                autoComplete="off"
                 className="flex-1 rounded-xl border border-line bg-transparent px-3 py-2.5 text-sm outline-none"
-                autoComplete="username"
               />
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="password"
+                name="karma_demo_patient_pass"
+                autoComplete="new-password"
                 className="w-[120px] rounded-xl border border-line bg-transparent px-3 py-2.5 text-sm outline-none"
-                autoComplete="current-password"
               />
             </div>
             <div className="flex flex-wrap gap-1.5 mb-3">

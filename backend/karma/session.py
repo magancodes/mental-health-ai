@@ -8,12 +8,16 @@ from typing import Any
 from karma.mood_mvp_questions import (
     MVP_QUESTIONS,
     is_answered,
+    mvp_required_ids,
     next_mvp_question,
     opens_bipolar_block,
     opens_safety_block,
 )
-from karma.mood_rules import bipolar_block_should_open, features_from_answers
-from karma.questions import QUESTIONS, required_now, safety_gate_open, safety_required_now
+from karma.mood_rules import (
+    bipolar_block_should_open,
+    build_diagnosis_report,
+    features_from_answers,
+)
 
 
 @dataclass
@@ -80,16 +84,11 @@ class Session:
         return [qid for qid in want if not is_answered(self.answers, qid)]
 
     def required_ids(self) -> list[str]:
-        out = required_now(self.answers)
-        out.extend(
-            qid
-            for qid in safety_required_now(self.answers, self.safety_flags)
-            if qid not in out
-        )
-        return out
+        """Mood MVP route only — matches what the interviewer actually asks."""
+        return mvp_required_ids(self.answers, safety_only=self.safety_only)
 
     def core_gaps(self) -> list[str]:
-        """Unanswered core and sufficient-resolution active-pathway items."""
+        """Unanswered Mood MVP items still on the active route."""
         return self.unanswered(self.required_ids())
 
     def next_question_id(self) -> str | None:
@@ -111,6 +110,8 @@ class Session:
 
     def coverage_pct(self) -> float:
         need = self.required_ids()
+        if self.complete or (self.mvp_complete() and need):
+            return 100.0
         filled = len(need) - len(self.unanswered(need))
         return round(100.0 * filled / max(len(need), 1), 1)
 

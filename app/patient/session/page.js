@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
@@ -33,6 +34,7 @@ export default function SessionPage() {
   const [chips, setChips] = useState([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
+  const [intakeDone, setIntakeDone] = useState(false);
   const endRef = useRef(null);
   const gated = useRef(false);
   const started = useRef(false);
@@ -64,14 +66,16 @@ export default function SessionPage() {
       const fromServer = turnsToMessages(turns);
       setMessages(fromServer.length ? fromServer : []);
       setChips(nextChips || []);
+      if (session?.complete) setIntakeDone(true);
     },
-    onTurn: ({ patient, assistant, chips: next }) => {
+    onTurn: ({ patient, assistant, chips: next, done, session }) => {
       setMessages((prev) => [
         ...prev,
         { from: "me", text: patient },
         { from: "them", text: assistant },
       ]);
       setChips(next || []);
+      if (done || session?.complete) setIntakeDone(true);
     },
     onSafetyGate: (result) => {
       // Only leave chat after the SR mini-assessment finishes (backend sets
@@ -91,11 +95,12 @@ export default function SessionPage() {
           return;
         }
       }
-      const count = result?.session?.answered_count ?? call.answered;
-      router.push(`/patient/done?answers=${count}`);
+      setIntakeDone(true);
+      setChips([]);
     },
     onAlreadyComplete: () => {
-      router.replace("/patient/journal");
+      setIntakeDone(true);
+      setChips([]);
     },
   });
 
@@ -108,7 +113,7 @@ export default function SessionPage() {
         try {
           const s = await patientApi.intakeStatus();
           if (s?.has_complete_intake && !s?.has_open_intake) {
-            router.replace("/patient/journal");
+            router.replace("/patient/home");
             return;
           }
         } catch {
@@ -123,11 +128,11 @@ export default function SessionPage() {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, pending]);
+  }, [messages, pending, intakeDone]);
 
   async function submit(text) {
     const said = (text || "").trim();
-    if (!said || pending) return;
+    if (!said || pending || intakeDone) return;
     setDraft("");
     setChips([]);
     setPending(true);
@@ -138,13 +143,21 @@ export default function SessionPage() {
     }
   }
 
+  const coverage = intakeDone ? 100 : Math.max(0, Math.min(100, call.coverage || 0));
+
   return (
     <PatientShell>
-      <PatientBar left="Chat" muted sessionId={call.sessionId || activeSession.get()} />
+      <PatientBar
+        left="Home"
+        leftHref="/patient/home"
+        muted
+        showProgress
+        sessionId={call.sessionId || activeSession.get()}
+      />
 
       <div className="flex-1 overflow-y-auto px-5">
         <div className="flex flex-col gap-2.5 pb-4">
-          {messages.length === 0 && !pending && (
+          {messages.length === 0 && !pending && !intakeDone && (
             <div className="pt-6 text-center">
               <p className="text-[12.5px] text-dim leading-relaxed">
                 Type whatever is on your mind to begin. There is no right answer to anything Karma
@@ -184,7 +197,7 @@ export default function SessionPage() {
             </div>
           )}
 
-          {!pending && chips.length > 0 && (
+          {!pending && !intakeDone && chips.length > 0 && (
             <div className="flex flex-wrap gap-2 mt-1">
               {chips.map((c) => (
                 <button
@@ -216,47 +229,61 @@ export default function SessionPage() {
               Evaluation
             </p>
             <p className="font-mono text-[10px] text-dim tabular-nums">
-              {Math.round(call.coverage || 0)}% complete
+              {Math.round(coverage)}% complete
             </p>
           </div>
           <div className="h-1.5 rounded-full bg-panel3 overflow-hidden">
             <div
               className="h-full rounded-full bg-lime transition-[width] duration-300"
-              style={{ width: `${Math.max(0, Math.min(100, call.coverage || 0))}%` }}
+              style={{ width: `${coverage}%` }}
             />
           </div>
         </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit(draft);
-          }}
-          className="flex items-center gap-2.5 px-3 py-2.5 bg-panel2 rounded-[32px]"
-        >
-          <input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="Write it your own way"
-            disabled={pending}
-            className="flex-1 bg-transparent outline-none text-[13.5px] placeholder:text-faint min-w-0 disabled:opacity-60"
-          />
-          <button
-            type="submit"
-            aria-label="Send"
-            disabled={pending || !draft.trim()}
-            className="w-9 h-9 rounded-full bg-panel3 grid place-items-center shrink-0 disabled:opacity-40"
+
+        {intakeDone ? (
+          <div className="space-y-2.5">
+            <p className="text-center text-[12px] text-dim leading-relaxed px-2">
+              This intake is complete. Your clinician has what they need before your visit.
+            </p>
+            <Link href="/patient/home">
+              <button type="button" className="pill pill-lime w-full">
+                Back to home
+              </button>
+            </Link>
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit(draft);
+            }}
+            className="flex items-center gap-2.5 px-3 py-2.5 bg-panel2 rounded-[32px]"
           >
-            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-              <path
-                d="M7 11V3M3.5 6.5L7 3l3.5 3.5"
-                stroke="#F4F2ED"
-                strokeWidth="1.8"
-                fill="none"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-        </form>
+            <input
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Write it your own way"
+              disabled={pending}
+              className="flex-1 bg-transparent outline-none text-[13.5px] placeholder:text-faint min-w-0 disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              aria-label="Send"
+              disabled={pending || !draft.trim()}
+              className="w-9 h-9 rounded-full bg-panel3 grid place-items-center shrink-0 disabled:opacity-40"
+            >
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                <path
+                  d="M7 11V3M3.5 6.5L7 3l3.5 3.5"
+                  stroke="#F4F2ED"
+                  strokeWidth="1.8"
+                  fill="none"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          </form>
+        )}
       </div>
     </PatientShell>
   );

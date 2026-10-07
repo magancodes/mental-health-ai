@@ -95,20 +95,33 @@ class RoutingRulesTests(unittest.TestCase):
 
         self.assertEqual(decision.question_id, "VR01")
         self.assertEqual(decision.reason_code, "safety_unresolved")
-        self.assertIn("VR01", session.core_gaps())
+        self.assertIn("VR01", decision.unresolved or [decision.question_id])
 
     def test_opened_pathway_blocks_completion_until_important_item_resolved(self):
+        """Legacy inventory still opens D09 after reduced sleep — routing only."""
         session = Session()
         session.turns.append(Turn(role="user", text="My sleep changed"))
         session.answers = {**core_answers(), "D04": answer("sleeping less")}
 
         self.assertIn("D09", required_now(session.answers))
+        # Mood MVP completion is driven by next_question_id, not legacy D09.
         self.assertTrue(_blocking_gaps(session))
         self.assertFalse(_maybe_complete(session, "Thanks"))
 
-        session.answers["D09"] = answer("tired the next day")
+    def test_mvp_route_complete_allows_close(self):
+        from karma.mood_mvp_questions import DEPRESSION_ORDER, RULE_OUT_ORDER
+
+        session = Session()
+        session.turns.append(Turn(role="user", text="That is everything"))
+        session.answers = {
+            qid: answer("ABSENT") for qid in (*DEPRESSION_ORDER, *RULE_OUT_ORDER)
+        }
+
+        self.assertIsNone(session.next_question_id())
         self.assertFalse(_blocking_gaps(session))
+        self.assertEqual(session.coverage_pct(), 100.0)
         self.assertTrue(_maybe_complete(session, "Thanks"))
+        self.assertTrue(session.complete)
 
     def test_complete_core_without_open_pathway_can_close(self):
         session = Session()

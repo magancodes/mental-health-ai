@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
-import { patientApi, token } from "@/lib/api";
+import { patientConsent, storedUser, token } from "@/lib/api";
 
 const promises = [
   {
@@ -44,20 +44,22 @@ const promises = [
 export default function ConsentPage() {
   const router = useRouter();
   const [agreed, setAgreed] = useState(false);
-  const [intakeDone, setIntakeDone] = useState(false);
 
   useEffect(() => {
-    if (!token.get()) return;
-    patientApi
-      .intakeStatus()
-      .then((s) => {
-        if (s?.has_complete_intake && !s?.has_open_intake) setIntakeDone(true);
-      })
-      .catch(() => {});
-  }, []);
+    if (!token.get()) {
+      router.replace("/patient/login");
+      return;
+    }
+    const user = storedUser.get();
+    if (user?.id && patientConsent.has(user.id)) {
+      router.replace("/patient/home");
+    }
+  }, [router]);
 
   function continueAfterConsent() {
-    router.push(intakeDone ? "/patient/journal" : "/patient/clinician");
+    const user = storedUser.get();
+    if (user?.id) patientConsent.grant(user.id);
+    router.push("/patient/home");
   }
 
   return (
@@ -111,7 +113,7 @@ export default function ConsentPage() {
           disabled={!agreed}
           className="pill pill-lime w-full mt-8 disabled:opacity-40"
         >
-          {intakeDone ? "View my journal" : "Start my session"}
+          Continue to home
         </button>
       </div>
     </PatientShell>

@@ -33,7 +33,7 @@ function Console({ sessionId, children }) {
     <ConsoleShell
       sessionId={sessionId}
       patient={patient}
-      rail={<PatientRail patient={patient} />}
+      rail={<PatientRail patient={patient} sessionId={sessionId} />}
       dock={null}
     >
       {status === "loading" && (

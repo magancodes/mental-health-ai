@@ -7,11 +7,13 @@ import Mark from "./Mark";
 import { activeSession, doctorApi, patientApi, token } from "@/lib/api";
 
 export default function PatientBar({
-  left = "Journal",
-  leftHref = "/patient/journal",
+  left = "Home",
+  leftHref = "/patient/home",
   muted = true,
   right = true,
   sessionId = null,
+  /** Only during an active intake — home/consent/clinician menus stay logout-only. */
+  showProgress = false,
 }) {
   const router = useRouter();
   const [sheet, setSheet] = useState(null);
@@ -86,17 +88,19 @@ export default function PatientBar({
               {sheet === "menu" && (
                 <>
                   <p className="font-serif text-[26px] leading-tight mb-4">Menu</p>
-                  <button type="button" onClick={seeProgress} className="w-full text-left rounded-card bg-panel2 px-4 py-3.5 mb-2">
-                    <p className="text-[15px] font-medium">See progress</p>
-                    <p className="text-[11px] text-dim mt-0.5">What this intake has covered, and what is left</p>
-                  </button>
+                  {showProgress ? (
+                    <button type="button" onClick={seeProgress} className="w-full text-left rounded-card bg-panel2 px-4 py-3.5 mb-2">
+                      <p className="text-[15px] font-medium">See progress</p>
+                      <p className="text-[11px] text-dim mt-0.5">What this intake has covered, and what is left</p>
+                    </button>
+                  ) : null}
                   <button type="button" onClick={logout} className="w-full text-left rounded-card bg-panel2 px-4 py-3.5">
                     <p className="text-[15px] font-medium">Logout</p>
                     <p className="text-[11px] text-dim mt-0.5">Clears this device and returns to the door</p>
                   </button>
                 </>
               )}
-              {sheet === "progress" && (
+              {showProgress && sheet === "progress" && (
                 <>
                   <div className="flex items-center justify-between mb-3">
                     <p className="font-serif text-[26px] leading-tight">Progress</p>

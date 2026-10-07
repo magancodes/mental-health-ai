@@ -17,7 +17,7 @@ const DEMO = [
 
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("dr.mehta");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -48,12 +48,15 @@ export default function LoginPage() {
             subtitle={clinician.clinic}
           />
 
-          <form onSubmit={demoSubmit} className="mt-10 pt-8 border-t border-line">
+          <form onSubmit={demoSubmit} className="mt-10 pt-8 border-t border-line" autoComplete="off">
             <p className="eyebrow mb-3">Demo accounts</p>
             <div className="flex gap-2 mb-3">
               <input
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
+                placeholder="username"
+                name="karma_demo_clinician_user"
+                autoComplete="off"
                 className="flex-1 rounded-xl border border-line bg-transparent px-3 py-2.5 text-sm outline-none"
               />
               <input
@@ -61,6 +64,8 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="password"
+                name="karma_demo_clinician_pass"
+                autoComplete="new-password"
                 className="w-[120px] rounded-xl border border-line bg-transparent px-3 py-2.5 text-sm outline-none"
               />
             </div>

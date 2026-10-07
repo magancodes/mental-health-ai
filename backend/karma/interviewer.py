@@ -613,12 +613,8 @@ MAX_TURNS = 20
 
 
 def _blocking_gaps(session: Session) -> bool:
-    """Call cannot end while core, important pathway, or safety gaps remain."""
-    if session.core_gaps():
-        return True
-    if safety_gate_open(session.answers, session.safety_flags):
-        return True
-    return False
+    """Call cannot end while the Mood MVP route still has a next question."""
+    return session.next_question_id() is not None
 
 
 def _maybe_complete(
@@ -626,10 +622,9 @@ def _maybe_complete(
     msg: str,
     decision: RoutingDecision | None = None,
 ) -> bool:
-    """End only when the spine and important opened-pathway items are resolved.
+    """End when the Mood MVP route has nothing left to ask.
 
-    Coverage percent and turn count must not skip unanswered CORE_REQUIRED
-    items, required active-pathway discriminators, or an open safety gate.
+    Matches coverage_pct / next_question_id — not the legacy inventory spine.
     """
     if not any(t.role == "user" for t in session.turns):
         return False
@@ -899,7 +894,14 @@ async def stream_voice_turn(
 
     session.turns.append(Turn(role="assistant", text=msg))
     # Mood MVP turn path does not build a RoutingDecision; completion uses gaps only.
-    _maybe_complete(session, msg, None)
+    became_complete = _maybe_complete(session, msg, None)
+    if became_complete and not (session.patient_summary or "").strip():
+        try:
+            from karma.notes import write_patient_journal
+
+            await write_patient_journal(client, session)
+        except Exception as exc:  # noqa: BLE001
+            print(f"patient journal write skipped: {exc}")
     try:
         from karma.notes import refresh_and_save
 

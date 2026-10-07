@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
-import { token, adoptUser } from "@/lib/api";
+import { token, adoptUser, patientHomePath } from "@/lib/api";
 
 const INTENT_KEY = "karma_role_intent";
 
@@ -16,6 +16,20 @@ export default function AuthPanel({ role, next, title, subtitle }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // Chrome ignores autocomplete=off on login forms; unlock on focus instead.
+  const [fieldsOpen, setFieldsOpen] = useState(false);
+
+  useEffect(() => {
+    setName("");
+    setEmail("");
+    setPassword("");
+    // Autofill often lands after first paint — clear again shortly after.
+    const id = window.setTimeout(() => {
+      setEmail("");
+      setPassword("");
+    }, 50);
+    return () => window.clearTimeout(id);
+  }, [mode]);
 
   const configured = isSupabaseConfigured();
 
@@ -39,7 +53,7 @@ export default function AuthPanel({ role, next, title, subtitle }) {
       throw new Error(data.detail || data.error || "Could not save your profile");
     }
     adoptUser(data.user);
-    router.replace(next);
+    router.replace(role === "patient" ? patientHomePath(data.user) : next);
   }
 
   async function onSubmit(e) {
@@ -105,8 +119,12 @@ export default function AuthPanel({ role, next, title, subtitle }) {
     if (err) setError(err.message);
   }
 
+  function unlockFields() {
+    if (!fieldsOpen) setFieldsOpen(true);
+  }
+
   return (
-    <form onSubmit={onSubmit} className="w-full max-w-[380px]">
+    <form onSubmit={onSubmit} className="w-full max-w-[380px]" autoComplete="off">
       <h1 className="font-serif text-[40.5px] leading-none mt-6 mb-2">{title}</h1>
       <p className="text-[12px] text-dim mb-7">{subtitle}</p>
 
@@ -131,6 +149,24 @@ export default function AuthPanel({ role, next, title, subtitle }) {
         </button>
       </div>
 
+      {/* Hidden decoys absorb browser password-manager autofill. */}
+      <input
+        type="text"
+        name="karma_decoy_user"
+        tabIndex={-1}
+        autoComplete="username"
+        aria-hidden="true"
+        className="absolute opacity-0 pointer-events-none h-0 w-0"
+      />
+      <input
+        type="password"
+        name="karma_decoy_pass"
+        tabIndex={-1}
+        autoComplete="current-password"
+        aria-hidden="true"
+        className="absolute opacity-0 pointer-events-none h-0 w-0"
+      />
+
       {mode === "signup" && (
         <>
           <label className="eyebrow block mb-2">Name</label>
@@ -138,6 +174,8 @@ export default function AuthPanel({ role, next, title, subtitle }) {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Your name"
+            name="karma_display_name"
+            autoComplete="off"
             className="w-full rounded-xl border border-line bg-transparent px-4 py-3.5 mb-3.5 text-sm outline-none focus:border-line2"
           />
         </>
@@ -145,21 +183,31 @@ export default function AuthPanel({ role, next, title, subtitle }) {
 
       <label className="eyebrow block mb-2">Email</label>
       <input
-        type="email"
-        autoComplete="email"
+        type="text"
+        inputMode="email"
+        name={`karma_${role}_email`}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        readOnly={!fieldsOpen}
+        onFocus={unlockFields}
         value={email}
         onChange={(e) => setEmail(e.target.value)}
-        placeholder="you@clinic.org"
+        placeholder="Email"
         className="w-full rounded-xl border border-line bg-transparent px-4 py-3.5 mb-3.5 text-sm outline-none focus:border-line2"
       />
 
       <label className="eyebrow block mb-2">Password</label>
       <input
         type="password"
-        autoComplete={mode === "signup" ? "new-password" : "current-password"}
+        name={`karma_${role}_password`}
+        autoComplete="new-password"
+        readOnly={!fieldsOpen}
+        onFocus={unlockFields}
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        placeholder="••••••••"
+        placeholder="Password"
         className="w-full rounded-xl border border-line bg-transparent px-4 py-3.5 mb-4 text-sm outline-none focus:border-line2"
       />
 

@@ -183,7 +183,25 @@ _VALUE_PLAIN = {
     "high": "high",
 }
 
-_JOURNAL_SPINE = ("M00", "M03", "D01", "D02", "D04", "D05", "B01", "F07", "D18")
+_JOURNAL_SPINE = (
+    "M00",
+    "M03",
+    "D01",
+    "D02",
+    "D03",
+    "D04",
+    "D10",
+    "D12",
+    "D14",
+    "D16",
+    "D17",
+    "D18",
+    "F07",
+    "B01",
+    "B02",
+    "SUB01",
+    "MED01",
+)
 
 
 def _plain_value(raw: Any) -> str:
@@ -198,12 +216,20 @@ def _plain_value(raw: Any) -> str:
             return f"about {weeks} week{'s' if weeks != 1 else ''}"
         return f"about {days} day{'s' if days != 1 else ''}"
     text = str(raw).strip()
-    key = text.upper() if text.upper() in _VALUE_PLAIN else text
-    if key in _VALUE_PLAIN:
-        return _VALUE_PLAIN[key]
-    if text.upper() in _VALUE_PLAIN:
-        return _VALUE_PLAIN[text.upper()]
-    return text.replace("_", " ").lower()
+    upper = text.upper()
+    if upper in _VALUE_PLAIN:
+        return _VALUE_PLAIN[upper]
+    if text in _VALUE_PLAIN:
+        return _VALUE_PLAIN[text]
+    return text.replace("_", " ").strip()
+
+
+def _yes(fact: dict[str, str] | None) -> bool:
+    return bool(fact) and str(fact.get("value") or "").strip().lower() in {"yes", "present"}
+
+
+def _no(fact: dict[str, str] | None) -> bool:
+    return bool(fact) and str(fact.get("value") or "").strip().lower() in {"no", "absent"}
 
 
 def _journal_facts(session: Session) -> list[dict[str, str]]:
@@ -212,14 +238,19 @@ def _journal_facts(session: Session) -> list[dict[str, str]]:
         a = session.answers.get(qid)
         if not a or a.get("value") in _EMPTY:
             continue
-        facts.append(
-            {
-                "id": qid,
-                "label": _label(qid),
-                "value": _plain_value(a.get("value")),
-                "evidence": str(a.get("evidence") or a.get("raw") or "")[:120],
-            }
-        )
+        evidence = str(a.get("evidence") or a.get("raw") or "").strip()[:160]
+        value = _plain_value(a.get("value"))
+        # For free-text entry (M00), prefer the patient's own words as the value.
+        if qid == "M00" and evidence and (not value or value.lower() in {"yes", "no", "present", "absent"}):
+            value = evidence[:120]
+        row = {
+            "id": qid,
+            "label": _label(qid),
+            "value": value,
+        }
+        if evidence and evidence.lower() != str(value).lower():
+            row["patient_said"] = evidence
+        facts.append(row)
     return facts
 
 
@@ -227,78 +258,114 @@ def build_patient_journal_fallback(session: Session) -> tuple[str, str]:
     """Deterministic patient-facing topic + summary (no clinical tokens)."""
     facts = {f["id"]: f for f in _journal_facts(session)}
     themes: list[str] = []
-    if "D01" in facts or "D02" in facts or (facts.get("M00") or {}).get("value") == "low":
+    if facts.get("M00") or _yes(facts.get("D01")) or _yes(facts.get("D02")):
         themes.append("mood")
-    if "D05" in facts or any(
-        "sleep" in str((session.answers.get(q) or {}).get("feature") or "").lower()
-        for q in session.answers
-    ):
+    if _yes(facts.get("D04")) or "sleep" in str((facts.get("D04") or {}).get("value") or "").lower():
         themes.append("sleep")
-    if "D04" in facts:
+    if _yes(facts.get("D03")):
         themes.append("energy")
-    if "F07" in facts:
+    if facts.get("F07"):
         themes.append("daily life")
+    if _yes(facts.get("B01")):
+        themes.append("high energy spells")
     if not themes:
         themes = ["how you've been feeling"]
-    topic = " · ".join(t.capitalize() if i == 0 else t for i, t in enumerate(themes[:3]))
+    topic = " and ".join(themes[:2]).capitalize() if len(themes) <= 2 else f"{themes[0].capitalize()}, {themes[1]}, and {themes[2]}"
 
     sentences: list[str] = []
-    mood = facts.get("M00")
+    m00 = facts.get("M00")
     dur = facts.get("M03")
-    if mood:
-        line = f"You shared that your mood has been {mood['value']}"
-        if dur and dur["value"]:
-            line += f" for {dur['value']}"
-        sentences.append(line + ".")
-    low = facts.get("D01")
-    interest = facts.get("D02")
+    if m00 and m00.get("value"):
+        concern = str(m00.get("patient_said") or m00.get("value") or "").strip().rstrip(".")
+        if concern:
+            line = f"You came in talking about {concern[:140]}"
+            if dur and dur.get("value"):
+                line += f", for {dur['value']}"
+            sentences.append(line + ".")
+    elif dur and dur.get("value"):
+        sentences.append(f"You said these changes have been going on for {dur['value']}.")
+
     bits: list[str] = []
-    if low and low["value"] == "yes":
-        bits.append("low mood")
-    if interest and interest["value"] == "yes":
+    if _yes(facts.get("D01")):
+        bits.append("feeling low")
+    if _yes(facts.get("D02")):
         bits.append("less interest in things you usually enjoy")
+    if _yes(facts.get("D03")):
+        bits.append("low energy")
     if bits:
-        sentences.append("You also noticed " + " and ".join(bits) + ".")
-    sleep = facts.get("D05")
-    if sleep and sleep["value"] == "yes":
-        sentences.append("Sleep has been harder than usual.")
-    energy = facts.get("B01")
-    if energy:
-        if energy["value"] == "yes":
-            sentences.append("You mentioned periods of unusually high energy.")
-        elif energy["value"] == "no":
-            sentences.append("You did not describe high-energy spells.")
-    daily = facts.get("F07")
-    if daily and daily["value"]:
-        sentences.append(f"Day-to-day, the impact felt {daily['value']}.")
-    safety = facts.get("D18")
-    if safety:
-        if safety["value"] == "no":
-            sentences.append("You said you have been feeling safe with yourself.")
-        elif safety["value"] == "yes":
-            sentences.append(
-                "You shared some heavier safety concerns — your clinician will review these carefully."
-            )
+        sentences.append("You also noticed " + ", ".join(bits[:-1] + ([f"and {bits[-1]}"] if len(bits) > 1 else bits)) + ".")
+
+    sleep = facts.get("D04")
+    if _yes(sleep):
+        said = str((sleep or {}).get("patient_said") or "").lower()
+        if "more" in said:
+            sentences.append("Sleep has been heavier or longer than usual.")
+        elif "less" in said:
+            sentences.append("Sleep has been shorter or more broken than usual.")
         else:
-            sentences.append("We touched on safety so your clinician has the full picture.")
+            sentences.append("Your sleep has changed from what is normal for you.")
+    elif sleep and sleep.get("value") and not _no(sleep):
+        sentences.append(f"On sleep, you said it has been {sleep['value']}.")
+
+    appetite = facts.get("D10")
+    if _yes(appetite):
+        sentences.append("Appetite has shifted as well.")
+
+    daily = facts.get("F07")
+    if daily and daily.get("value"):
+        sentences.append(f"Day to day, this has felt {daily['value']}.")
+
+    if _yes(facts.get("B01")):
+        sentences.append("You also mentioned times when your energy or mood felt unusually high.")
+
+    safety = facts.get("D18")
+    if _no(safety):
+        sentences.append("You said you have been feeling safe with yourself.")
+    elif _yes(safety):
+        sentences.append(
+            "You shared some heavier worries about safety — your clinician will review these carefully."
+        )
+    elif safety:
+        sentences.append("You and Karma also touched on safety so your clinician has the full picture.")
+
     if not sentences:
         sentences.append(
-            "You finished a check-in about how you've been feeling. Your clinician can review the details with you."
+            "You finished a check-in about how you've been feeling. The details are ready for your clinician to review with you."
         )
-    sentences.append("This is a pre-consult summary for you and your clinician — not a diagnosis.")
+    doctor = (session.assigned_name or "").strip()
+    if doctor:
+        sentences.append(f"This note is for your visit with {doctor} — it is not a diagnosis.")
+    else:
+        sentences.append("This note is for your upcoming visit with your clinician — it is not a diagnosis.")
     return topic[:80], " ".join(sentences)[:720]
 
 
-_JOURNAL_PROMPT = """You write a short patient journal card after a mood pre-consult intake.
-Return JSON only: {"topic":"...","summary":"..."}
-Rules:
-- topic: 2–5 warm plain words (e.g. "Mood and sleep"), no clinical jargon
-- summary: 2–4 short sentences, second person ("you"), calm and professional
-- Use ONLY the facts provided — do not invent symptoms
-- Never write diagnoses, ICD codes, or tokens like PRESENT, ABSENT, CLEAR_BUT_MANAGEABLE
-- Never quote suicide methods; if safety is concerning, say a clinician will review carefully
-- End without asking a question
-Facts (JSON):
+_JOURNAL_PROMPT = """You write the short journal card a patient sees on their home screen after a Karma mood pre-consult.
+
+Return JSON only:
+{{"topic":"...","summary":"..."}}
+
+topic:
+- 2–5 warm, everyday words naming what this check-in was about
+- Good examples: "Low mood and sleep", "Feeling stuck", "Energy and work stress"
+- No diagnoses, no clinical jargon, no ALL-CAPS tokens
+
+summary:
+- 3–5 short sentences in second person ("you")
+- Sound like a calm, caring note the patient would recognize as their own story
+- Open with what they came to talk about; prefer their own words from patient_said / evidence when present
+- Include duration, sleep, energy, appetite, daily impact, or high-energy spells ONLY when those facts exist
+- If safety is concerning: say only that their clinician will review this carefully — never methods or graphic detail
+- If they said they feel safe, you may acknowledge that gently
+- Use ONLY the Facts JSON — do not invent symptoms, timelines, people, or outcomes
+- Never write PRESENT, ABSENT, UNCERTAIN, CLEAR_BUT_MANAGEABLE, MDD, bipolar, ICD codes, or any diagnosis
+- Do not suggest medication or treatment
+- Close by saying this summary is for their upcoming clinician visit, not a diagnosis
+- No questions at the end
+
+{clinician_line}
+
+Facts (JSON — id, plain label, plain value, optional patient_said quote):
 {facts}
 """
 
@@ -311,29 +378,40 @@ async def write_patient_journal(client: Any, session: Session) -> tuple[str, str
         session.patient_topic = topic
         session.patient_summary = summary
         return topic, summary
+    doctor = (session.assigned_name or "").strip()
+    clinician_line = (
+        f'If you mention the clinician, use the name "{doctor}".'
+        if doctor
+        else "Refer to their clinician without inventing a name."
+    )
     try:
         data = await client.chat_json(
             [
                 {
                     "role": "system",
-                    "content": "You write warm patient-facing journal text. JSON only. English only.",
+                    "content": (
+                        "You write warm, specific patient-facing journal text for a mental-health "
+                        "pre-consult app. JSON only. Everyday Indian English. Never diagnose."
+                    ),
                 },
                 {
                     "role": "user",
                     "content": _JOURNAL_PROMPT.format(
-                        facts=json.dumps(facts, ensure_ascii=False)[:1800]
+                        facts=json.dumps(facts, ensure_ascii=False)[:2200],
+                        clinician_line=clinician_line,
                     ),
                 },
             ],
-            temperature=0.4,
-            max_tokens=280,
+            temperature=0.35,
+            max_tokens=360,
         )
         if isinstance(data, dict):
             t = str(data.get("topic") or "").strip()
             s = str(data.get("summary") or "").strip()
-            if t:
+            banned = ("PRESENT", "ABSENT", "UNCERTAIN", "CLEAR_BUT_MANAGEABLE", "MDD")
+            if t and not any(tok in t.upper() for tok in banned):
                 topic = t[:80]
-            if s and "PRESENT" not in s.upper() and "ABSENT" not in s.upper():
+            if s and not any(tok in s.upper() for tok in banned):
                 summary = s[:720]
     except Exception as exc:  # noqa: BLE001
         print(f"write_patient_journal failed: {exc}")
@@ -1417,6 +1495,8 @@ def _record(session: Session) -> dict[str, Any]:
             "safety_trigger_evidence": session.safety_trigger_evidence,
             "safety_trigger_reason": session.safety_trigger_reason,
             "diagnosis": session.diagnosis,
+            "diagnosis_report": session.diagnosis_report,
+            "impression": dx,
             "cds_ai_rationale": session.cds_ai_rationale,
         },
     }
@@ -1655,6 +1735,7 @@ def group_patient_profiles(records: list[dict[str, Any]]) -> list[dict[str, Any]
                 "note": r.get("note") or r.get("intakeNote") or r.get("latest_note") or "",
                 "complete": bool(r.get("complete")),
                 "coverage_pct": r.get("coverage_pct") or 0,
+                "impression": r.get("impression") or r.get("direction") or "",
             }
             for r in rows
         ]
@@ -1782,12 +1863,12 @@ def session_from_record(row: dict[str, Any]) -> Session:
     s.patient_user_id = row.get("patient_user_id")
     s.patient_name = row.get("patient_name")
     s.current_qid = row.get("current_qid")
-    s.diagnosis = row.get("diagnosis")
-    s.diagnosis_report = row.get("diagnosis_report")
+    meta = row.get("clinician_meta") if isinstance(row.get("clinician_meta"), dict) else {}
+    s.diagnosis = row.get("diagnosis") or meta.get("diagnosis")
+    s.diagnosis_report = row.get("diagnosis_report") or meta.get("diagnosis_report")
     s.bipolar_block_open = bool(row.get("bipolar_block_open"))
     s.features = dict(row.get("features") or {})
     s.pathway = list(row.get("pathway") or [])
-    meta = row.get("clinician_meta") if isinstance(row.get("clinician_meta"), dict) else {}
     s.safety_triggered = bool(
         row.get("safety_triggered")
         or meta.get("safety_triggered")
@@ -1823,6 +1904,11 @@ def session_from_record(row: dict[str, Any]) -> Session:
     if s.answers and not s.features:
         try:
             s.update_clinical_state()
+        except Exception:
+            pass
+    if s.complete and s.answers and (not s.diagnosis or s.diagnosis == "None"):
+        try:
+            s.finalize_diagnosis()
         except Exception:
             pass
     transcript = row.get("transcript") or []

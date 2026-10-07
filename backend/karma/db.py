@@ -93,15 +93,18 @@ def _epoch(value: Any) -> float | None:
 
 def _intake_row(row: dict[str, Any]) -> dict[str, Any]:
     meta = row.get("clinician_meta") or {}
-    journal = meta.get("patient_journal") if isinstance(meta, dict) else None
-    journal = journal if isinstance(journal, dict) else {}
-    rationale = None
-    if isinstance(meta, dict) and isinstance(meta.get("cds_ai_rationale"), dict):
-        rationale = meta.get("cds_ai_rationale")
+    meta = meta if isinstance(meta, dict) else {}
+    journal = meta.get("patient_journal") if isinstance(meta.get("patient_journal"), dict) else {}
+    rationale = meta.get("cds_ai_rationale") if isinstance(meta.get("cds_ai_rationale"), dict) else None
+    assigned_to = row.get("clinician_id") or row.get("assigned_to") or meta.get("assigned_to")
+    assigned_name = (
+        str(meta.get("assigned_name") or row.get("assigned_name") or "").strip() or None
+    )
     return {
         "session_id": row.get("id") or row.get("session_id"),
         "patient_user_id": row.get("patient_id") or row.get("patient_user_id"),
-        "assigned_to": row.get("clinician_id") or row.get("assigned_to"),
+        "assigned_to": assigned_to,
+        "assigned_name": assigned_name,
         "patient_name": row.get("patient_name"),
         "created_at": _epoch(row.get("created_at")) or 0,
         "updated_at": _epoch(row.get("updated_at")) or 0,
@@ -114,6 +117,9 @@ def _intake_row(row: dict[str, Any]) -> dict[str, Any]:
         "patient_topic": journal.get("topic") or row.get("patient_topic") or "",
         "patient_summary": journal.get("summary") or row.get("patient_summary") or "",
         "cds_ai_rationale": rationale,
+        "impression": meta.get("impression") or row.get("impression") or "",
+        "diagnosis": meta.get("diagnosis") or row.get("diagnosis"),
+        "diagnosis_report": meta.get("diagnosis_report") or row.get("diagnosis_report"),
         "coverage_pct": row.get("coverage") if row.get("coverage") is not None else row.get("coverage_pct") or 0,
         "answered_count": row.get("answered_count") or 0,
         "recent_utterances": row.get("recent_utterances") or [],
@@ -121,8 +127,10 @@ def _intake_row(row: dict[str, Any]) -> dict[str, Any]:
         "left_gates": row.get("left_gates") or [],
         "clinician_meta": meta,
         "transcript": row.get("transcript") or [],
-        "current_qid": (meta if isinstance(meta, dict) else {}).get("current_qid")
-        or row.get("current_qid"),
+        "current_qid": meta.get("current_qid") or row.get("current_qid"),
+        "safety_triggered": bool(
+            row.get("safety_triggered") or meta.get("safety_triggered")
+        ),
     }
 
 
@@ -263,6 +271,17 @@ def upsert_intake(rec: dict[str, Any]) -> None:
         }
     if rec.get("cds_ai_rationale"):
         meta["cds_ai_rationale"] = rec.get("cds_ai_rationale")
+    # Intakes table has clinician_id but no name column — keep the display name in meta.
+    if rec.get("assigned_to"):
+        meta["assigned_to"] = rec.get("assigned_to")
+    if rec.get("assigned_name"):
+        meta["assigned_name"] = str(rec.get("assigned_name"))[:120]
+    if rec.get("impression"):
+        meta["impression"] = str(rec.get("impression"))[:240]
+    if rec.get("diagnosis"):
+        meta["diagnosis"] = rec.get("diagnosis")
+    if rec.get("diagnosis_report"):
+        meta["diagnosis_report"] = rec.get("diagnosis_report")
     with connect() as conn:
         conn.execute(
             """

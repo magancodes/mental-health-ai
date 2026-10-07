@@ -305,6 +305,20 @@ async def link_patient_clinician(
     return {"ok": True, "clinician": match}
 
 
+def _resolve_assigned_clinician(
+    assigned_to: str | None,
+    assigned_name: str | None,
+) -> tuple[str | None, str | None]:
+    """Return (id, display name), filling the name from the clinician directory when missing."""
+    cid = (assigned_to or "").strip() or None
+    name = (assigned_name or "").strip() or None
+    if cid and not name:
+        match = _clinician_row(cid)
+        if match:
+            name = match.get("name") or None
+    return cid, name
+
+
 @app.get("/api/patient/journal")
 async def patient_journal(
     authorization: str | None = Header(default=None),
@@ -319,8 +333,11 @@ async def patient_journal(
     for s in sorted(SESSIONS.values(), key=lambda x: x.created_at, reverse=True):
         if s.patient_user_id != user.id:
             continue
-        if not linked and s.assigned_to:
-            linked = {"id": s.assigned_to, "name": s.assigned_name}
+        cid, cname = _resolve_assigned_clinician(s.assigned_to, s.assigned_name)
+        if cid and not s.assigned_name and cname:
+            s.assigned_name = cname
+        if not linked and cid:
+            linked = {"id": cid, "name": cname}
         seen.add(s.id)
         topic, note = patient_journal_fields(session=s)
         entries.append(
@@ -331,8 +348,8 @@ async def patient_journal(
                 "note": note,
                 "complete": s.complete,
                 "answered_count": len(s.answers),
-                "assigned_to": s.assigned_to,
-                "assigned_name": s.assigned_name,
+                "assigned_to": cid,
+                "assigned_name": cname,
             }
         )
     try:
@@ -343,8 +360,12 @@ async def patient_journal(
             if not sid or sid in seen:
                 continue
             seen.add(sid)
-            if not linked and row.get("assigned_to"):
-                linked = {"id": row["assigned_to"], "name": row.get("assigned_name")}
+            cid, cname = _resolve_assigned_clinician(
+                row.get("assigned_to"),
+                row.get("assigned_name"),
+            )
+            if not linked and cid:
+                linked = {"id": cid, "name": cname}
             note = row.get("note") or ""
             topic, body = patient_journal_fields(row=row)
             entries.append(
@@ -355,8 +376,8 @@ async def patient_journal(
                     "note": body or note,
                     "complete": bool(row.get("complete")),
                     "answered_count": row.get("answered_count") or 0,
-                    "assigned_to": row.get("assigned_to"),
-                    "assigned_name": row.get("assigned_name"),
+                    "assigned_to": cid,
+                    "assigned_name": cname,
                 }
             )
     except Exception:
@@ -659,20 +680,26 @@ async def clinician_sessions(
         if user.role == "clinician" and rec.get("assigned_to") != user.id:
             continue
         seen.add(sid)
-        dx = rec.get("impression")
+        meta = rec.get("clinician_meta") if isinstance(rec.get("clinician_meta"), dict) else {}
+        dx = rec.get("impression") or meta.get("impression")
         if not dx:
             from karma.clinical import impression_from_stored
 
-            dx, _ = impression_from_stored(rec.get("answers"), rec.get("safety_flags"))
+            dx, _ = impression_from_stored(
+                rec.get("answers"),
+                rec.get("safety_flags"),
+                diagnosis=rec.get("diagnosis") or meta.get("diagnosis"),
+                diagnosis_report=rec.get("diagnosis_report") or meta.get("diagnosis_report"),
+                complete=bool(rec.get("complete")),
+            )
         flags = set(rec.get("safety_flags") or [])
-        meta = rec.get("clinician_meta") if isinstance(rec.get("clinician_meta"), dict) else {}
         triggered = bool(
             rec.get("safety_triggered")
             or meta.get("safety_triggered")
             or "safety_triggered" in {str(x).lower() for x in flags}
         )
         urgent = bool(triggered or flags & {"suicidality", "violence", "psychosis"})
-        if triggered:
+        if triggered and (not dx or dx in {"Intake in progress", "Mood intake"}):
             dx = "Safety triggered"
         records.append(
             {
@@ -836,11 +863,67 @@ async def clinician_record(
         if not record.get("degraded"):
             RECORD_CACHE[session.id] = (len(session.turns), record)
     session.doctor_packet = build_doctor_packet(session)
-    from karma.notes import memory_for, signoff_for
+    from karma.notes import for_patient, is_useful, memory_for, signoff_for
+    from karma.clinical import impression_from_stored
 
-    header = patient_header(session)
+    header = patient_header(session, record)
+    # Prefer CDS direction on the open record so the rail matches the summary.
+    if record.get("impression") or record.get("direction"):
+        header["impression"] = record.get("impression") or record.get("direction")
+        header["direction"] = record.get("direction") or record.get("impression")
     header["sign_off"] = signoff_for(session.id)
     header["memory"] = memory_for(session.patient_user_id)
+
+    # All useful intakes for this patient, newest first — for the previous-intakes rail.
+    calls: list[dict] = []
+    seen_calls: set[str] = set()
+    if session.patient_user_id:
+        for c in for_patient(session.patient_user_id, useful_only=False):
+            if not is_useful(rec=c) and c.get("session_id") != session.id:
+                continue
+            sid = c.get("session_id")
+            if not sid or sid in seen_calls:
+                continue
+            if user.role == "clinician" and c.get("assigned_to") and c.get("assigned_to") != user.id:
+                continue
+            seen_calls.add(sid)
+            cdx = c.get("impression") or ""
+            if not cdx:
+                try:
+                    cdx, _ = impression_from_stored(
+                        c.get("answers"),
+                        c.get("safety_flags"),
+                        diagnosis=c.get("diagnosis"),
+                        complete=bool(c.get("complete")),
+                    )
+                except Exception:
+                    cdx = ""
+            calls.append(
+                {
+                    "session_id": sid,
+                    "when": c.get("created_at"),
+                    "note": c.get("note") or "",
+                    "complete": bool(c.get("complete")),
+                    "coverage_pct": c.get("coverage_pct") or 0,
+                    "impression": cdx,
+                }
+            )
+    if session.id not in seen_calls:
+        calls.insert(
+            0,
+            {
+                "session_id": session.id,
+                "when": session.created_at,
+                "note": session.note or "",
+                "complete": bool(session.complete),
+                "coverage_pct": session.coverage_pct(),
+                "impression": header.get("impression") or header.get("direction") or "",
+            },
+        )
+    calls.sort(key=lambda r: r.get("when") or 0, reverse=True)
+    header["calls"] = calls
+    header["call_count"] = len(calls)
+    header["notes"] = calls
     return {
         "record": record,
         "patient": header,

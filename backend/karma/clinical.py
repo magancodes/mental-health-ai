@@ -52,14 +52,37 @@ def _answer_val(session: Session, qid: str) -> str | None:
 
 def simple_impression(session: Session) -> tuple[str, str]:
     """Working label for caseload / headers — prefers Mood MVP rule-engine primary."""
-    if session.diagnosis and session.diagnosis != "None":
-        from karma.mood_rules import _DIRECTION_LABELS
+    from karma.mood_rules import _DIRECTION_LABELS, build_diagnosis_report
 
+    if session.diagnosis and session.diagnosis != "None":
         dx = _DIRECTION_LABELS.get(session.diagnosis, session.diagnosis)
         findings = session.diagnosis_report.get("disclaimer") if session.diagnosis_report else ""
         if not findings:
             findings = "Provisional Mood MVP screening result — clinician verification required."
         return dx, findings[:360]
+
+    # Derive provisional direction from structured answers without waiting for
+    # the clinician to open the full record (which only then fills RECORD_CACHE).
+    try:
+        enough = bool(
+            session.complete
+            or session.mvp_complete()
+            or len(session.answers) >= 6
+        )
+        if enough and session.answers:
+            report = session.diagnosis_report or build_diagnosis_report(session.answers)
+            primary = (report or {}).get("primary") or (report or {}).get("engine_key")
+            if primary and primary not in {"None", "", None}:
+                engine_key = (report or {}).get("engine_key") or primary
+                dx = _DIRECTION_LABELS.get(
+                    engine_key, _DIRECTION_LABELS.get(primary, primary)
+                )
+                findings = (report or {}).get("disclaimer") or (
+                    "Provisional Mood MVP screening result — clinician verification required."
+                )
+                return dx, str(findings)[:360]
+    except Exception:
+        pass
 
     # Fall back to lightweight heuristics while the interview is still open.
     open_ = _answer_val(session, "OPEN") or _answer_val(session, "M00")
@@ -102,10 +125,20 @@ def simple_impression(session: Session) -> tuple[str, str]:
     return dx, findings
 
 
-def impression_from_stored(answers: dict[str, Any] | None, flags: list[str] | None = None) -> tuple[str, str]:
+def impression_from_stored(
+    answers: dict[str, Any] | None,
+    flags: list[str] | None = None,
+    *,
+    diagnosis: str | None = None,
+    diagnosis_report: dict[str, Any] | None = None,
+    complete: bool = False,
+) -> tuple[str, str]:
     session = Session()
     session.answers = answers or {}
     session.safety_flags = list(flags or [])
+    session.diagnosis = diagnosis
+    session.diagnosis_report = diagnosis_report
+    session.complete = bool(complete)
     return simple_impression(session)
 
 
@@ -567,12 +600,25 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
         for row in stored:
             if not is_useful(rec=row):
                 continue
+            call_dx = row.get("impression") or ""
+            if not call_dx:
+                try:
+                    call_dx, _ = impression_from_stored(
+                        row.get("answers"),
+                        row.get("safety_flags"),
+                        diagnosis=row.get("diagnosis"),
+                        complete=bool(row.get("complete")),
+                    )
+                except Exception:
+                    call_dx = ""
             item = {
                 "session_id": row.get("session_id"),
                 "when": row.get("created_at"),
                 "title": time.strftime("%d %b %Y", time.localtime(row.get("created_at") or 0)),
                 "note": row.get("note") or "",
                 "complete": row.get("complete"),
+                "impression": call_dx,
+                "coverage_pct": row.get("coverage_pct") or 0,
             }
             notes.append(item)
             if row.get("session_id") != session.id:
@@ -589,8 +635,14 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
                 "title": time.strftime("%d %b %Y", time.localtime(session.created_at or time.time())),
                 "note": note,
                 "complete": session.complete,
+                "impression": dx,
+                "coverage_pct": coverage,
             },
         )
+    else:
+        for n in notes:
+            if n.get("session_id") == session.id and not n.get("impression"):
+                n["impression"] = dx
 
     if disposition == "urgent_stop" or session.diagnosis == "Safety urgent":
         safety_label = "Safety urgent"

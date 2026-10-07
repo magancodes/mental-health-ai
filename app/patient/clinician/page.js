@@ -23,11 +23,7 @@ export default function ClinicianPickerPage() {
     setStartingFresh(isNew);
     if (isNew) forceNewIntake.set(true);
 
-    const saved = assignedClinician.get();
-    if (saved?.id) {
-      setPicked(saved);
-      setQuery(saved.name || "");
-    }
+    // Doctor name stays empty by default — patient must choose each session.
     patientApi
       .clinicians()
       .then((data) => setDoctors(Array.isArray(data?.clinicians) ? data.clinicians : []))
@@ -80,7 +76,7 @@ export default function ClinicianPickerPage() {
     try {
       const status = await patientApi.intakeStatus();
       if (status?.has_complete_intake && !status?.has_open_intake) {
-        router.push("/patient/journal");
+        router.push("/patient/home");
         return;
       }
     } catch {
@@ -91,7 +87,7 @@ export default function ClinicianPickerPage() {
 
   return (
     <PatientShell className="h-[100dvh] max-h-[100dvh] overflow-hidden">
-      <PatientBar left="Back" leftHref={startingFresh ? "/patient/journal" : "/patient/consent"} />
+      <PatientBar left="Home" leftHref="/patient/home" />
       <div className="flex-1 min-h-0 flex flex-col justify-between px-5 pb-8">
         <div>
           <h1 className="font-serif text-[37px] leading-[1.05] mt-1">

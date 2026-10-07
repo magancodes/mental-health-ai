@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getSupabase } from "@/lib/supabase";
-import { token, adoptUser } from "@/lib/api";
+import { token, adoptUser, patientHomePath, storedUser } from "@/lib/api";
 
 const INTENT_KEY = "karma_role_intent";
 
@@ -74,7 +74,11 @@ export default function AuthCallbackPage() {
         adoptUser({ id: session.user?.id, name: session.user?.email, role });
       }
       localStorage.removeItem(INTENT_KEY);
-      router.replace(next);
+      if (role === "patient" || (typeof next === "string" && next.includes("/patient"))) {
+        router.replace(patientHomePath(storedUser.get()));
+      } else {
+        router.replace(next);
+      }
     })();
     return () => {
       live = false;
