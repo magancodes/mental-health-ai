@@ -347,6 +347,7 @@ async def patient_journal(
                 "topic": topic,
                 "note": note,
                 "complete": s.complete,
+                "coverage_pct": s.coverage_pct(),
                 "answered_count": len(s.answers),
                 "assigned_to": cid,
                 "assigned_name": cname,
@@ -366,15 +367,15 @@ async def patient_journal(
             )
             if not linked and cid:
                 linked = {"id": cid, "name": cname}
-            note = row.get("note") or ""
             topic, body = patient_journal_fields(row=row)
             entries.append(
                 {
                     "id": sid,
                     "created_at": row.get("created_at"),
                     "topic": topic,
-                    "note": body or note,
+                    "note": body,
                     "complete": bool(row.get("complete")),
+                    "coverage_pct": row.get("coverage_pct") or 0,
                     "answered_count": row.get("answered_count") or 0,
                     "assigned_to": cid,
                     "assigned_name": cname,

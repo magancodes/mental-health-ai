@@ -136,30 +136,32 @@ export default function PatientHomePage() {
                 : []
             ).map((e) => {
                 const when = partsFrom(e.created_at);
+                const pct = Math.max(0, Math.min(100, Math.round(Number(e.coverage_pct) || 0)));
                 return (
                   <div key={e.id} className="rounded-card bg-panel border border-amber/30 p-4 mb-3">
                     <div className="flex items-start justify-between gap-3 mb-2">
                       <div>
-                        <p className="font-serif text-[20px] leading-snug">
-                          {e.topic || "Intake in progress"}
-                        </p>
+                        <p className="font-serif text-[20px] leading-snug">Intake in progress</p>
                         {e.created_at ? (
                           <p className="font-mono text-[9px] text-faint tracking-[0.1em] mt-1">
                             {when.m} {when.d} · {when.time}
                           </p>
                         ) : null}
                       </div>
-                      <Tag tone="amber">In progress</Tag>
+                      <Tag tone="amber">{pct}% complete</Tag>
                     </div>
-                    {e.note ? (
-                      <p className="text-[12px] text-dim leading-relaxed mb-3 whitespace-pre-wrap">
-                        {e.note}
+                    <div className="mb-3">
+                      <div className="h-1.5 rounded-full bg-panel3 overflow-hidden mb-2">
+                        <div
+                          className="h-full rounded-full bg-lime transition-[width] duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <p className="text-[12px] text-dim leading-relaxed">
+                        This assessment is {pct}% complete. Please continue so we can finish it
+                        properly before sharing a screening summary or provisional clinical impression.
                       </p>
-                    ) : (
-                      <p className="text-[12px] text-dim leading-relaxed mb-3">
-                        You can pick up where you left off, or discard this intake.
-                      </p>
-                    )}
+                    </div>
                     <p className="text-[12px] text-dim mb-3">
                       Going to{" "}
                       <span className="text-fg font-medium">
@@ -209,6 +211,7 @@ export default function PatientHomePage() {
             <p className="eyebrow mb-3">Past intakes</p>
             {pastEntries.map((e) => {
               const when = partsFrom(e.created_at);
+              const finished = Boolean(e.complete);
               return (
                 <div key={e.id} className="flex gap-3.5 mb-3.5">
                   <div className="shrink-0 w-11 text-center relative">
@@ -219,11 +222,22 @@ export default function PatientHomePage() {
                   <div className="flex-1 min-w-0">
                     <div className="rounded-card bg-panel p-3.5">
                       <div className="flex items-start justify-between gap-2 mb-2">
-                        <p className="font-serif text-[17px] leading-snug">{e.topic}</p>
-                        <Tag tone="lime">Finished</Tag>
+                        <div className="min-w-0">
+                          {finished ? (
+                            <>
+                              <p className="eyebrow mb-1">Provisional impression</p>
+                              <p className="font-serif text-[17px] leading-snug">{e.topic}</p>
+                            </>
+                          ) : (
+                            <p className="font-serif text-[17px] leading-snug">Intake in progress</p>
+                          )}
+                        </div>
+                        <Tag tone={finished ? "lime" : "amber"}>
+                          {finished ? "Finished" : `${Math.round(e.coverage_pct || 0)}% complete`}
+                        </Tag>
                       </div>
                       {e.note ? (
-                        <p className="text-[12px] text-dim leading-relaxed whitespace-pre-wrap">
+                        <p className="text-[12px] text-dim leading-relaxed whitespace-pre-wrap mt-2">
                           {e.note}
                         </p>
                       ) : null}

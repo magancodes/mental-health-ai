@@ -8,6 +8,7 @@ database is configured.
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -176,7 +177,9 @@ _VALUE_PLAIN = {
     "YES": "yes",
     "NO": "no",
     "CLEAR_BUT_MANAGEABLE": "noticeable but manageable",
-    "MAJOR": "a major disruption",
+    "MAJOR_DISRUPTION": "like a major disruption",
+    "NONE_OR_MINIMAL": "minimal",
+    "MAJOR": "like a major disruption",
     "MINIMAL": "barely getting in the way",
     "low": "low",
     "ok": "okay",
@@ -216,12 +219,12 @@ def _plain_value(raw: Any) -> str:
             return f"about {weeks} week{'s' if weeks != 1 else ''}"
         return f"about {days} day{'s' if days != 1 else ''}"
     text = str(raw).strip()
-    upper = text.upper()
+    upper = text.upper().replace(" ", "_")
     if upper in _VALUE_PLAIN:
         return _VALUE_PLAIN[upper]
     if text in _VALUE_PLAIN:
         return _VALUE_PLAIN[text]
-    return text.replace("_", " ").strip()
+    return text.replace("_", " ").strip().lower()
 
 
 def _yes(fact: dict[str, str] | None) -> bool:
@@ -230,6 +233,203 @@ def _yes(fact: dict[str, str] | None) -> bool:
 
 def _no(fact: dict[str, str] | None) -> bool:
     return bool(fact) and str(fact.get("value") or "").strip().lower() in {"no", "absent"}
+
+
+def _join_natural(parts: list[str]) -> str:
+    """Join with commas and a final 'and' — grammatically clean for 1–3 items."""
+    clean = [p for p in parts if p]
+    if not clean:
+        return ""
+    if len(clean) == 1:
+        return clean[0]
+    if len(clean) == 2:
+        return f"{clean[0]} and {clean[1]}"
+    return ", ".join(clean[:-1]) + f", and {clean[-1]}"
+
+
+# Bare "I" must not match the I in "It's" / "I'd" handled separately.
+_FIRST_PERSON_RE = re.compile(
+    r"(?i)\b(?:I'm|I've|I'd|I'll|me|my|myself|mine)\b|(?<![A-Za-z])I(?![A-Za-z'])"
+)
+
+
+def _to_second_person(text: str) -> str:
+    """Rewrite a short patient utterance into second person for summary prose."""
+    t = (text or "").strip()
+    if not t:
+        return ""
+    swaps = [
+        (r"(?i)\bmyself\b", "yourself"),
+        (r"(?i)\bI'm\b", "you're"),
+        (r"(?i)\bI am\b", "you are"),
+        (r"(?i)\bI've\b", "you've"),
+        (r"(?i)\bI have\b", "you have"),
+        (r"(?i)\bI'd\b", "you'd"),
+        (r"(?i)\bI'll\b", "you'll"),
+        (r"(?<![A-Za-z])I(?![A-Za-z'])", "you"),
+        (r"(?i)\bme\b", "you"),
+        (r"(?i)\bmy\b", "your"),
+        (r"(?i)\bmine\b", "yours"),
+    ]
+    for pat, rep in swaps:
+        t = re.sub(pat, rep, t)
+    t = re.sub(r"\s+", " ", t).strip().rstrip(" .,;:")
+    return t
+
+
+def _has_first_person(text: str) -> bool:
+    return bool(_FIRST_PERSON_RE.search(text or ""))
+
+
+def _opening_learned_sentence(concern: str, duration: str | None) -> list[str]:
+    """
+    Build second-person opening line(s). Never paste raw first-person quotes.
+    Duration is always its own sentence so it cannot glue onto garbled text.
+    """
+    out: list[str] = []
+    raw = (concern or "").strip()
+    if not raw:
+        out.append(
+            "From this intake, we learned about how your mood and day-to-day functioning have been lately."
+        )
+    else:
+        converted = _to_second_person(raw)
+        # Keep only the first clause/sentence to avoid dumping a long monologue.
+        first = re.split(r"[.!?]", converted)[0].strip()
+        if len(first) > 140:
+            first = first[:137].rstrip() + "…"
+        clause = (first[:1].lower() + first[1:]) if first else ""
+        if not clause:
+            out.append(
+                "From this intake, we learned about how your mood has been lately."
+            )
+        elif re.search(r"\byou\b|\byour\b", clause, re.I) or len(clause.split()) >= 8:
+            # Already a second-person clause after pronoun rewrite.
+            out.append(f"From this intake, we learned that {clause}.")
+        elif re.match(r"^(in|with|like|about)\b", clause, re.I):
+            out.append(
+                f"From this intake, we learned that you have been feeling {clause}."
+            )
+        else:
+            out.append(
+                f"From this intake, we learned that you have been dealing with {clause}."
+            )
+    if duration:
+        out.append(f"These changes have been going on for {duration}.")
+    return out
+
+
+def _patient_provisional(session: Session) -> dict[str, str]:
+    """
+    Patient-safe provisional impression from the Mood MVP result.
+
+    Returns short_label (for topic/cards) and impression_sentence (full clause).
+    """
+    from karma.mood_rules import _DIRECTION_LABELS, build_diagnosis_report
+
+    key = (session.diagnosis or "").strip()
+    report = session.diagnosis_report if isinstance(session.diagnosis_report, dict) else None
+    if (not key or key == "None") and session.answers:
+        try:
+            report = report or build_diagnosis_report(session.answers)
+            key = str((report or {}).get("primary") or (report or {}).get("engine_key") or "").strip()
+        except Exception:
+            key = ""
+
+    if session.safety_disposition == "urgent_stop" or key == "Safety urgent":
+        return {
+            "key": "Safety urgent",
+            "short_label": "Safety follow-up needed",
+            "impression_sentence": (
+                "Based on what you shared about safety, we believe urgent clinician "
+                "follow-up is needed so you are not left to manage this alone."
+            ),
+        }
+    if session.safety_triggered or key == "Safety triggered":
+        return {
+            "key": "Safety triggered",
+            "short_label": "Safety review needed",
+            "impression_sentence": (
+                "Based on what you shared about safety, we believe your clinician should "
+                "review this carefully at the start of your visit."
+            ),
+        }
+
+    mapping = {
+        "MDD": (
+            "Depressive symptoms",
+            "Based on what you shared, our provisional clinical impression is major depressive disorder.",
+        ),
+        "Bipolar I": (
+            "Bipolar I screening",
+            "Based on what you shared, our provisional clinical impression is bipolar I disorder.",
+        ),
+        "Bipolar I longitudinal": (
+            "Bipolar history review",
+            "Based on what you shared, our provisional clinical impression favours bipolar I disorder "
+            "when your longer history is taken into account.",
+        ),
+        "Bipolar II": (
+            "Bipolar II screening",
+            "Based on what you shared, our provisional clinical impression is bipolar II disorder.",
+        ),
+        "Longitudinal review": (
+            "Needs further review",
+            "Based on what you shared, bipolar II disorder is not clearly established yet, and we "
+            "believe further longitudinal review with your clinician is needed.",
+        ),
+        "Complete bipolar assessment": (
+            "Bipolar assessment needed",
+            "Based on what you shared, depressive symptoms are present, and we believe a fuller "
+            "bipolar assessment is needed before any depressive diagnosis is finalised.",
+        ),
+        "Causality hold": (
+            "Clinician review needed",
+            "Based on what you shared, we believe your clinician should review possible medical "
+            "or substance-related factors before settling on a mood diagnosis.",
+        ),
+        "Criteria not established": (
+            "Criteria not met",
+            "Based on what you shared, this screening did not meet criteria for a clear mood "
+            "episode at this time.",
+        ),
+        "Evaluate mania": (
+            "Mania assessment needed",
+            "Based on what you shared, we believe your clinician should carefully assess for a "
+            "manic episode.",
+        ),
+        "Incomplete assessment": (
+            "Incomplete screening",
+            "Based on this screening, we do not yet have enough information to suggest a clear "
+            "mood diagnosis.",
+        ),
+        "None": (
+            "No clear mood episode",
+            "Based on what you shared, this screening did not point to an established mood episode.",
+        ),
+    }
+    if key in mapping:
+        short, sentence = mapping[key]
+        return {"key": key, "short_label": short, "impression_sentence": sentence}
+
+    # Unknown engine label — use the clinician direction wording gently.
+    label = _DIRECTION_LABELS.get(key, key) if key else ""
+    if label:
+        return {
+            "key": key,
+            "short_label": "Mood screening",
+            "impression_sentence": (
+                f"Based on what you shared, our provisional clinical impression is: {label}."
+            ),
+        }
+    return {
+        "key": "",
+        "short_label": "Mood check-in",
+        "impression_sentence": (
+            "Based on what you shared, we have prepared a screening summary for your clinician "
+            "to review with you."
+        ),
+    }
 
 
 def _journal_facts(session: Session) -> list[dict[str, str]]:
@@ -255,89 +455,75 @@ def _journal_facts(session: Session) -> list[dict[str, str]]:
 
 
 def build_patient_journal_fallback(session: Session) -> tuple[str, str]:
-    """Deterministic patient-facing topic + summary (no clinical tokens)."""
+    """Deterministic patient-facing topic + summary with provisional impression."""
     facts = {f["id"]: f for f in _journal_facts(session)}
-    themes: list[str] = []
-    if facts.get("M00") or _yes(facts.get("D01")) or _yes(facts.get("D02")):
-        themes.append("mood")
-    if _yes(facts.get("D04")) or "sleep" in str((facts.get("D04") or {}).get("value") or "").lower():
-        themes.append("sleep")
-    if _yes(facts.get("D03")):
-        themes.append("energy")
-    if facts.get("F07"):
-        themes.append("daily life")
-    if _yes(facts.get("B01")):
-        themes.append("high energy spells")
-    if not themes:
-        themes = ["how you've been feeling"]
-    topic = " and ".join(themes[:2]).capitalize() if len(themes) <= 2 else f"{themes[0].capitalize()}, {themes[1]}, and {themes[2]}"
+    provisional = _patient_provisional(session)
+    topic = provisional["short_label"]
 
     sentences: list[str] = []
     m00 = facts.get("M00")
     dur = facts.get("M03")
-    if m00 and m00.get("value"):
-        concern = str(m00.get("patient_said") or m00.get("value") or "").strip().rstrip(".")
-        if concern:
-            line = f"You came in talking about {concern[:140]}"
-            if dur and dur.get("value"):
-                line += f", for {dur['value']}"
-            sentences.append(line + ".")
-    elif dur and dur.get("value"):
-        sentences.append(f"You said these changes have been going on for {dur['value']}.")
+    concern = ""
+    if m00:
+        concern = str(m00.get("patient_said") or m00.get("value") or "").strip()
+    duration = (dur or {}).get("value") if dur else None
+    duration_text = str(duration).strip() if duration else None
+    sentences.extend(_opening_learned_sentence(concern, duration_text))
 
     bits: list[str] = []
     if _yes(facts.get("D01")):
-        bits.append("feeling low")
+        bits.append("low mood")
     if _yes(facts.get("D02")):
-        bits.append("less interest in things you usually enjoy")
+        bits.append("reduced interest in things you usually enjoy")
     if _yes(facts.get("D03")):
         bits.append("low energy")
     if bits:
-        sentences.append("You also noticed " + ", ".join(bits[:-1] + ([f"and {bits[-1]}"] if len(bits) > 1 else bits)) + ".")
+        sentences.append(f"You also described {_join_natural(bits)}.")
 
     sleep = facts.get("D04")
     if _yes(sleep):
         said = str((sleep or {}).get("patient_said") or "").lower()
         if "more" in said:
-            sentences.append("Sleep has been heavier or longer than usual.")
+            sentences.append("Your sleep has been heavier or longer than usual.")
         elif "less" in said:
-            sentences.append("Sleep has been shorter or more broken than usual.")
+            sentences.append("Your sleep has been shorter or more broken than usual.")
         else:
             sentences.append("Your sleep has changed from what is normal for you.")
-    elif sleep and sleep.get("value") and not _no(sleep):
-        sentences.append(f"On sleep, you said it has been {sleep['value']}.")
 
-    appetite = facts.get("D10")
-    if _yes(appetite):
-        sentences.append("Appetite has shifted as well.")
+    if _yes(facts.get("D10")):
+        sentences.append("Your appetite has changed as well.")
 
     daily = facts.get("F07")
     if daily and daily.get("value"):
-        sentences.append(f"Day to day, this has felt {daily['value']}.")
+        sentences.append(f"Day to day, the impact has felt {daily['value']}.")
 
     if _yes(facts.get("B01")):
-        sentences.append("You also mentioned times when your energy or mood felt unusually high.")
+        sentences.append(
+            "You also mentioned periods when your energy or mood felt unusually high."
+        )
 
     safety = facts.get("D18")
-    if _no(safety):
+    if _no(safety) and provisional["key"] not in {"Safety triggered", "Safety urgent"}:
         sentences.append("You said you have been feeling safe with yourself.")
-    elif _yes(safety):
+    elif _yes(safety) and provisional["key"] not in {"Safety triggered", "Safety urgent"}:
         sentences.append(
-            "You shared some heavier worries about safety — your clinician will review these carefully."
+            "You also shared safety concerns that your clinician should review carefully."
         )
-    elif safety:
-        sentences.append("You and Karma also touched on safety so your clinician has the full picture.")
 
-    if not sentences:
-        sentences.append(
-            "You finished a check-in about how you've been feeling. The details are ready for your clinician to review with you."
-        )
+    sentences.append(provisional["impression_sentence"])
+
     doctor = (session.assigned_name or "").strip()
     if doctor:
-        sentences.append(f"This note is for your visit with {doctor} — it is not a diagnosis.")
+        sentences.append(
+            f"This is a screening summary to help {doctor} prepare for your visit — "
+            "it is not a final diagnosis."
+        )
     else:
-        sentences.append("This note is for your upcoming visit with your clinician — it is not a diagnosis.")
-    return topic[:80], " ".join(sentences)[:720]
+        sentences.append(
+            "This is a screening summary to help your clinician prepare for your visit — "
+            "it is not a final diagnosis."
+        )
+    return topic[:80], " ".join(sentences)[:900]
 
 
 _JOURNAL_PROMPT = """You write the short journal card a patient sees on their home screen after a Karma mood pre-consult.
@@ -345,27 +531,37 @@ _JOURNAL_PROMPT = """You write the short journal card a patient sees on their ho
 Return JSON only:
 {{"topic":"...","summary":"..."}}
 
-topic:
-- 2–5 warm, everyday words naming what this check-in was about
-- Good examples: "Low mood and sleep", "Feeling stuck", "Energy and work stress"
-- No diagnoses, no clinical jargon, no ALL-CAPS tokens
+VOICE (critical):
+- Write ONLY in second person about the patient: "you", "your"
+- NEVER use first person: I, I'm, I've, I'd, me, my, myself, mine
+- patient_said quotes are SOURCE MATERIAL only — paraphrase them into second person
+- Do NOT paste patient quotes verbatim into the summary
 
-summary:
-- 3–5 short sentences in second person ("you")
-- Sound like a calm, caring note the patient would recognize as their own story
-- Open with what they came to talk about; prefer their own words from patient_said / evidence when present
-- Include duration, sleep, energy, appetite, daily impact, or high-energy spells ONLY when those facts exist
-- If safety is concerning: say only that their clinician will review this carefully — never methods or graphic detail
-- If they said they feel safe, you may acknowledge that gently
-- Use ONLY the Facts JSON — do not invent symptoms, timelines, people, or outcomes
-- Never write PRESENT, ABSENT, UNCERTAIN, CLEAR_BUT_MANAGEABLE, MDD, bipolar, ICD codes, or any diagnosis
+topic:
+- Prefer this short label when sensible: "{short_label}"
+- Otherwise 2–5 plain words naming the check-in (no ALL-CAPS clinical tokens)
+
+summary (4–7 short sentences, calm professional tone):
+1. Open with what we learned, paraphrased in second person (e.g. "From this intake, we learned that you have been waking up already tired of the day.")
+2. Put duration in its own sentence when present (e.g. "These changes have been going on for about 3 weeks.")
+3. Mention sleep, energy, appetite, daily impact, or high-energy spells ONLY when present in Facts
+4. Include this provisional impression sentence almost verbatim (light grammar polish only — do not change meaning):
+   "{impression_sentence}"
+5. Close by saying this is a screening summary to help their clinician prepare — not a final diagnosis
+6. If safety is concerning: never describe methods or graphic detail
+
+Hard rules:
+- Use ONLY the Facts JSON plus the fixed provisional impression above
+- Do not invent symptoms, timelines, people, or a different diagnosis
+- Never write PRESENT, ABSENT, UNCERTAIN, CLEAR_BUT_MANAGEABLE, or ICD codes
 - Do not suggest medication or treatment
-- Close by saying this summary is for their upcoming clinician visit, not a diagnosis
 - No questions at the end
+- Correct grammar and natural professional English throughout
 
 {clinician_line}
 
-Facts (JSON — id, plain label, plain value, optional patient_said quote):
+Provisional result key: {provisional_key}
+Facts (JSON):
 {facts}
 """
 
@@ -374,13 +570,14 @@ async def write_patient_journal(client: Any, session: Session) -> tuple[str, str
     """AI patient journal blurb; falls back to plain-English template."""
     topic, summary = build_patient_journal_fallback(session)
     facts = _journal_facts(session)
-    if not facts:
+    provisional = _patient_provisional(session)
+    if not facts and not provisional.get("impression_sentence"):
         session.patient_topic = topic
         session.patient_summary = summary
         return topic, summary
     doctor = (session.assigned_name or "").strip()
     clinician_line = (
-        f'If you mention the clinician, use the name "{doctor}".'
+        f'If you name the clinician, use exactly "{doctor}".'
         if doctor
         else "Refer to their clinician without inventing a name."
     )
@@ -390,8 +587,12 @@ async def write_patient_journal(client: Any, session: Session) -> tuple[str, str
                 {
                     "role": "system",
                     "content": (
-                        "You write warm, specific patient-facing journal text for a mental-health "
-                        "pre-consult app. JSON only. Everyday Indian English. Never diagnose."
+                        "You write clear, professional patient-facing screening summaries for a "
+                        "mental-health pre-consult app. JSON only. Everyday Indian English. "
+                        "Always address the patient as you/your — never I/me/my. "
+                        "Paraphrase patient quotes; never paste first-person speech. "
+                        "State the given provisional clinical impression carefully; never invent "
+                        "a different diagnosis."
                     ),
                 },
                 {
@@ -399,20 +600,30 @@ async def write_patient_journal(client: Any, session: Session) -> tuple[str, str
                     "content": _JOURNAL_PROMPT.format(
                         facts=json.dumps(facts, ensure_ascii=False)[:2200],
                         clinician_line=clinician_line,
+                        short_label=provisional.get("short_label") or "Mood check-in",
+                        impression_sentence=provisional.get("impression_sentence") or "",
+                        provisional_key=provisional.get("key") or "unknown",
                     ),
                 },
             ],
-            temperature=0.35,
-            max_tokens=360,
+            temperature=0.25,
+            max_tokens=420,
         )
         if isinstance(data, dict):
             t = str(data.get("topic") or "").strip()
             s = str(data.get("summary") or "").strip()
-            banned = ("PRESENT", "ABSENT", "UNCERTAIN", "CLEAR_BUT_MANAGEABLE", "MDD")
+            banned = ("PRESENT", "ABSENT", "UNCERTAIN", "CLEAR_BUT_MANAGEABLE")
+            # Reject leaked first-person patient speech — keep the safe template instead.
+            if s and _has_first_person(s):
+                s = ""
             if t and not any(tok in t.upper() for tok in banned):
                 topic = t[:80]
             if s and not any(tok in s.upper() for tok in banned):
-                summary = s[:720]
+                # Keep the fixed impression if the model dropped it.
+                impress = provisional.get("impression_sentence") or ""
+                if impress and impress.split(",")[0][:24].lower() not in s.lower():
+                    s = f"{s.rstrip('. ')}. {impress}"
+                summary = s[:900]
     except Exception as exc:  # noqa: BLE001
         print(f"write_patient_journal failed: {exc}")
     session.patient_topic = topic
@@ -1218,39 +1429,74 @@ async def write_cds_ai_rationale(
     return rationale
 
 
+def _summary_has_provisional(text: str) -> bool:
+    low = (text or "").lower()
+    return (
+        "based on what you shared" in low
+        or "provisional clinical impression" in low
+        or "screening summary" in low
+        or "not yet have enough information" in low
+    )
+
+
+def _incomplete_patient_card(coverage_pct: float | int | None) -> tuple[str, str]:
+    """No provisional impression until the intake is fully complete."""
+    try:
+        pct = int(round(float(coverage_pct or 0)))
+    except (TypeError, ValueError):
+        pct = 0
+    pct = max(0, min(100, pct))
+    return (
+        "Intake in progress",
+        f"This assessment is {pct}% complete. Please continue so we can finish it properly "
+        "before sharing a screening summary or provisional clinical impression.",
+    )
+
+
 def patient_journal_fields(session: Session | None = None, row: dict[str, Any] | None = None) -> tuple[str, str]:
-    """Topic + body for the patient Journal UI."""
+    """Topic + body for the patient home / journal UI."""
     if session is not None:
-        if (session.patient_summary or "").strip():
-            return (
-                (session.patient_topic or "How you've been feeling").strip()[:80],
-                session.patient_summary.strip()[:720],
-            )
+        # Incomplete intakes: progress only — never a provisional diagnosis.
+        if not session.complete:
+            return _incomplete_patient_card(session.coverage_pct())
+        summary = (session.patient_summary or "").strip()
+        topic = (session.patient_topic or "").strip()
+        # Rebuild older cards that never stated the provisional impression.
+        if summary and _summary_has_provisional(summary):
+            return (topic or "Mood check-in")[:80], summary[:900]
         if session.answers:
-            return build_patient_journal_fallback(session)
+            t, s = build_patient_journal_fallback(session)
+            # Persist rebuild onto the live session so later saves keep it.
+            session.patient_topic = t
+            session.patient_summary = s
+            return t, s
         note = (session.note or "").strip()
-        return ("How you've been feeling", note[:480] if note else "")
+        return ("Mood check-in", note[:480] if note else "")
 
     row = row or {}
+    if not bool(row.get("complete")):
+        return _incomplete_patient_card(row.get("coverage_pct"))
     topic = str(row.get("patient_topic") or "").strip()
     summary = str(row.get("patient_summary") or "").strip()
-    if summary:
-        return (topic or "How you've been feeling")[:80], summary[:720]
+    if summary and _summary_has_provisional(summary):
+        return (topic or "Mood check-in")[:80], summary[:900]
     answers = row.get("answers") or {}
     if answers:
         try:
             return build_patient_journal_fallback(session_from_record(row))
         except Exception:
             pass
+    if summary:
+        return (topic or "Mood check-in")[:80], summary[:900]
     note = str(row.get("note") or "").strip()
     # Hide raw clinical dumps in the patient UI.
     if any(tok in note for tok in ("PRESENT", "ABSENT", "CLEAR_BUT_MANAGEABLE", "UNSURE")):
         return (
-            "How you've been feeling",
-            "You completed a check-in about your mood. Open the details with your clinician for a full review.",
+            "Mood check-in",
+            "You completed a check-in about your mood. The details are ready for your clinician to review with you.",
         )
-    first = note.split(";")[0].strip()[:80] if note else "How you've been feeling"
-    return first or "How you've been feeling", note[:480]
+    first = note.split(";")[0].strip()[:80] if note else "Mood check-in"
+    return first or "Mood check-in", note[:480]
 
 
 def prior_brief(row: dict[str, Any] | None) -> str:
