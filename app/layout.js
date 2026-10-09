@@ -1,23 +1,31 @@
-import { Cormorant_Garamond, Inter, JetBrains_Mono } from "next/font/google";
+import { IBM_Plex_Mono, Inter } from "next/font/google";
+import ThemeProvider, { THEME_BOOT_SCRIPT } from "@/components/ThemeProvider";
 import "./globals.css";
 
-const cormorant = Cormorant_Garamond({
+const sans = Inter({
   subsets: ["latin"],
-  weight: ["300", "400", "500"],
-  style: ["normal", "italic"],
-  variable: "--font-cormorant",
+  variable: "--font-sans",
   display: "swap",
 });
-const sans = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap" });
+
+const mono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-mono",
+  display: "swap",
+});
 
 export const metadata = {
   title: "Karma AI",
-  description: "The structured psychiatric assessment layer between patient intake and clinician judgment.",
+  description:
+    "The structured psychiatric assessment layer between patient intake and clinician judgment.",
 };
 
 export const viewport = {
-  themeColor: "#0A0A0B",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F6F8F9" },
+    { media: "(prefers-color-scheme: dark)", color: "#10161a" },
+  ],
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -25,8 +33,13 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={`${cormorant.variable} ${sans.variable} ${mono.variable}`}>
-      <body className="font-sans bg-ink text-fg antialiased">{children}</body>
+    <html lang="en" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
+      <body className="font-sans bg-ink text-fg antialiased" data-theme="clinician">
+        <ThemeProvider>{children}</ThemeProvider>
+      </body>
     </html>
   );
 }

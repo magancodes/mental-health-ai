@@ -598,6 +598,7 @@ async def session_voice_stream(
     authorization: str | None = Header(default=None),
     x_karma_token: str | None = Header(default=None),
 ):
+    """Retired SSE voice turn. Clients must use POST /api/session/message."""
     raise HTTPException(410, VOICE_DISABLED_DETAIL)
 
 

@@ -86,7 +86,7 @@ export default function Waveform({ analyserRef, active = false, className = "" }
           }}
           style={{ height: `${MIN_H}px` }}
           className={`w-[7px] rounded-full transition-colors ${
-            i < 6 ? "bg-lime" : i < 10 ? "bg-purple" : "bg-pink"
+            i < 6 ? "bg-action" : i < 10 ? "bg-brand" : "bg-accent"
           }`}
         />
       ))}

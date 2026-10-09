@@ -29,54 +29,48 @@ export default function DonePage() {
   }, []);
 
   return (
-    <PatientShell className="bg-mint">
-      <div className="flex-1 flex flex-col justify-between px-5 pt-6 pb-8 bg-mint text-[#0A2019]">
+    <PatientShell>
+      <div className="flex-1 flex flex-col justify-between px-5 pt-6 pb-8 bg-accent">
         <div className="text-center">
-          <p className="font-mono text-[9px] tracking-[0.18em] uppercase text-[#0A2019]/55">
-            Intake complete
-          </p>
-          <h1 className="font-serif text-[37px] leading-[1.05] mt-4">
+          <p className="type-meta">Intake complete</p>
+          <h1 className="type-page mt-4">
             Your clinician has what they need before you meet.
           </h1>
         </div>
 
         <div className="grid place-items-center py-4">
           <svg viewBox="0 0 240 240" className="w-full max-w-[240px]" aria-hidden="true">
-            <circle cx="120" cy="120" r="92" fill="rgba(10,32,25,.07)" />
-            <path d="M120 28a92 92 0 1 1-65 157l30-30a50 50 0 1 0 35-85z" fill="#DCF35A" />
-            <circle cx="120" cy="120" r="34" fill="#D6EFE1" />
-            <circle cx="152" cy="66" r="20" fill="#0A2019" />
-            <circle cx="152" cy="66" r="8" fill="#DCF35A" />
+            <circle cx="120" cy="120" r="92" fill="rgba(21,94,88,.08)" />
+            <path d="M120 28a92 92 0 1 1-65 157l30-30a50 50 0 1 0 35-85z" fill="#D7F36D" />
+            <circle cx="120" cy="120" r="34" fill="#FFFFFF" />
+            <circle cx="152" cy="66" r="20" fill="#155E58" />
+            <circle cx="152" cy="66" r="8" fill="#D7F36D" />
           </svg>
         </div>
 
         <div>
           <div className="grid grid-cols-2 gap-2.5 mb-4">
-            <div className="bg-[#0A2019]/[0.07] rounded-[18px] p-3.5">
-              <p className="font-mono text-[9px] tracking-[0.14em] uppercase text-[#0A2019]/55 mb-1.5">
-                Answered
-              </p>
-              <p className="font-serif text-[31.5px] leading-none tabular-nums">
+            <div className="bg-panel border border-line rounded-xl p-4">
+              <p className="type-meta mb-1.5">Answered</p>
+              <p className="type-section tabular-nums">
                 {stats.answers ?? "—"}
               </p>
             </div>
-            <div className="bg-[#0A2019]/[0.07] rounded-[18px] p-3.5">
-              <p className="font-mono text-[9px] tracking-[0.14em] uppercase text-[#0A2019]/55 mb-1.5">
-                Time
-              </p>
-              <p className="font-serif text-[31.5px] leading-none tabular-nums">
+            <div className="bg-panel border border-line rounded-xl p-4">
+              <p className="type-meta mb-1.5">Time</p>
+              <p className="type-section tabular-nums">
                 {stats.secs != null ? clock(stats.secs) : "—"}
               </p>
             </div>
           </div>
 
-          <p className="text-[11px] text-[#0A2019]/60 leading-relaxed mb-4">
+          <p className="type-support text-dim leading-relaxed mb-4">
             Karma does not diagnose. Everything you said goes to your clinician as
             notes for them to review, along with anything it could not resolve.
           </p>
 
           <Link href="/patient/home" className="block">
-            <button className="pill w-full bg-[#0A2019] text-mint hover:bg-[#0d2a22]">
+            <button type="button" className="pill pill-primary w-full">
               Back to home
             </button>
           </Link>

@@ -318,55 +318,29 @@
     let spokenUpto = 0;
 
     try {
-      const res = await fetch("/api/session/voice_stream", {
+      // Mood MVP uses /session/message; /session/voice_stream is retired (410).
+      const res = await fetch("/api/session/message", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: state.sessionId, text, source }),
+        body: JSON.stringify({
+          session_id: state.sessionId,
+          text,
+          source,
+          want_chips: true,
+        }),
       });
       if (!res.ok) throw new Error(await res.text());
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = "";
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const parts = buf.split("\n\n");
-        buf = parts.pop() || "";
-        for (const part of parts) {
-          const line = part.trim();
-          if (!line.startsWith("data:")) continue;
-          const event = JSON.parse(line.slice(5).trim());
-          if (event.type === "assistant_delta") {
-            full += event.delta;
-            bodyEl.textContent = full;
-            $("transcript").scrollTop = $("transcript").scrollHeight;
-            // Speak complete sentences as they arrive
-            const slice = full.slice(spokenUpto);
-            const m = slice.match(/^(.*?[\.!\?](?:\s|$))/);
-            if (m && m[1].trim().length > 12) {
-              enqueueSpeakChunk(m[1]);
-              spokenUpto += m[1].length;
-            }
-          } else if (event.type === "final") {
-            // flush remainder to TTS
-            const rest = full.slice(spokenUpto).trim();
-            if (rest) enqueueSpeakChunk(rest);
-            else if (!state.speakQueue.length && !state.speaking) {
-              // nothing spoken yet (tiny reply) — speak all
-              if (full.trim()) enqueueSpeakChunk(full.trim());
-            }
-            state.partialBubble = null;
-            applySession(event.session);
-            if (event.focus) $("kpiFocus").textContent = `Focus: ${event.focus.join(", ")}`;
-            setStatus(event.done ? "Packet ready" : "In call", "voice");
-            if (!$("chkSpeak").checked && state.continuous && $("chkAutoListen").checked) {
-              startListening();
-            }
-          } else if (event.type === "error") {
-            throw new Error(event.error || "stream error");
-          }
-        }
+      const event = await res.json();
+      full = event.assistant || "";
+      bodyEl.textContent = full;
+      $("transcript").scrollTop = $("transcript").scrollHeight;
+      if (full.trim()) enqueueSpeakChunk(full.trim());
+      state.partialBubble = null;
+      applySession(event.session);
+      if (event.focus) $("kpiFocus").textContent = `Focus: ${event.focus.join(", ")}`;
+      setStatus(event.done ? "Packet ready" : "In call", "voice");
+      if (!$("chkSpeak").checked && state.continuous && $("chkAutoListen").checked) {
+        startListening();
       }
     } catch (err) {
       toast(err.message);

@@ -18,7 +18,7 @@ export default function Evidence() {
 
       <div className="flex flex-wrap items-end justify-between gap-3 mb-3.5">
         <div>
-          <h2 className="font-serif text-[24px] lg:text-[27.5px] leading-none">
+          <h2 className="type-page">
             {rows.length ? "Criterion by criterion" : "No criteria assessed yet"}
           </h2>
           <p className="text-[12px] text-dim mt-1.5 max-w-[70ch]">

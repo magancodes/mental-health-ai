@@ -815,6 +815,43 @@ def _domain_rows(answers: dict[str, Any], features: dict[str, Any]) -> list[dict
     return rows
 
 
+def _activation_domain_rows(
+    answers: dict[str, Any], features: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Associated activation (Criterion B) domains with status + quotes."""
+    rows: list[dict[str, Any]] = []
+    for domain, qids in ACTIVATION_ASSOCIATED_DOMAINS.items():
+        present = _domain_present(features, qids)
+        quotes: list[str] = []
+        values: list[str] = []
+        for qid in qids:
+            payload = answers.get(qid) if isinstance(answers.get(qid), dict) else None
+            if not payload or payload.get("value") in (None, "", "unknown"):
+                continue
+            values.append(f"{qid}={payload.get('value')}")
+            quote = _payload_quote(payload)
+            if quote:
+                quotes.append(quote[:180])
+        if present:
+            status = "present"
+        elif values:
+            status = "absent"
+        else:
+            status = "not_asked"
+        rows.append(
+            {
+                "id": domain,
+                "label": _ACTIVATION_DOMAIN_LABELS.get(domain, domain.replace("_", " ")),
+                "status": status,
+                "ok": present,
+                "question_ids": list(qids),
+                "values": values,
+                "quotes": quotes[:2],
+            }
+        )
+    return rows
+
+
 def _findings_inventory(answers: dict[str, Any]) -> list[dict[str, Any]]:
     """Every stored structured answer — value, feature, evidence — for clinician scan."""
     from .mood_mvp_questions import mvp_required_ids, patient_facing_text
@@ -1401,7 +1438,10 @@ def build_clinician_cds(
             )
         )
         for key, label in _ACTIVATION_DOMAIN_LABELS.items():
-            activation_items.append(_status_row(_present(features, key), label))
+            qids = ACTIVATION_ASSOCIATED_DOMAINS.get(key, ())
+            activation_items.append(
+                _status_row(_domain_present(features, qids), label)
+            )
         activation_items.append(
             _status_row(
                 features.get("activation_baseline_change") == "YES",
@@ -1497,6 +1537,11 @@ def build_clinician_cds(
     mood_now = features.get("presenting_mood_concern") or features.get("current_mood") or "—"
     domain_rows = _domain_rows(answers, features)
     present_n = sum(1 for r in domain_rows if r["status"] == "present")
+    activation_domain_rows = _activation_domain_rows(answers, features)
+    activation_present_n = sum(1 for r in activation_domain_rows if r["status"] == "present")
+    activation_duration_days = int(
+        hypo.get("duration_days") or mania.get("duration_days") or 0
+    )
 
     def _status_label(status: str | None, *, met_word: str = "MET") -> str:
         mapping = {
@@ -1544,6 +1589,10 @@ def build_clinician_cds(
         "activation": {
             "shown": bool(activation_items),
             "items": activation_items,
+            "domains": activation_domain_rows,
+            "associated_count": activation_present_n,
+            "associated_total": len(ACTIVATION_ASSOCIATED_DOMAINS),
+            "duration_days": activation_duration_days,
             "mania_status": mania.get("status"),
             "hypomania_status": hypo.get("status"),
         },

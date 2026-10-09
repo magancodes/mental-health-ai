@@ -8,34 +8,34 @@ import { patientConsent, storedUser, token } from "@/lib/api";
 
 const promises = [
   {
-    bg: "bg-purple",
+    bg: "bg-action text-action-fg",
     title: "Only your doctor reads this",
     body: "Your clinician sees your answers before your appointment. Nobody else does.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-        <rect x="4" y="8" width="12" height="9" rx="2" fill="#fff" />
-        <path d="M7 8V6a3 3 0 0 1 6 0v2" stroke="#fff" strokeWidth="1.8" />
+        <rect x="4" y="8" width="12" height="9" rx="2" fill="currentColor" opacity=".25" />
+        <path d="M7 8V6a3 3 0 0 1 6 0v2" stroke="currentColor" strokeWidth="1.8" />
       </svg>
     ),
   },
   {
-    bg: "bg-lime",
+    bg: "bg-accent text-fg border border-line",
     title: "A short conversation",
     body: "A few minutes, in pieces. Stop whenever you want. We pick up where you left off and never ask the same thing twice.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-        <circle cx="10" cy="10" r="7" fill="none" stroke="#0A0A0B" strokeWidth="1.8" />
-        <path d="M10 6v4l3 2" stroke="#0A0A0B" strokeWidth="1.8" strokeLinecap="round" />
+        <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <path d="M10 6v4l3 2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
       </svg>
     ),
   },
   {
-    bg: "bg-pink",
+    bg: "bg-[color:var(--color-danger-bg)] text-[color:var(--color-danger)] border border-[color:var(--color-danger)]",
     title: "If something is urgent, say so",
     body: "Tell Karma at any point and we will stop the questions and get a person to you.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M10 3v9M10 15.5v.5" stroke="#0A0A0B" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M10 3v9M10 15.5v.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
       </svg>
     ),
   },
@@ -67,7 +67,7 @@ export default function ConsentPage() {
       <PatientBar left="Back" leftHref="/patient/login" />
       <div className="flex-1 flex flex-col justify-between px-5 pb-8">
         <div>
-          <h1 className="font-serif text-[37px] leading-[1.05] mt-1 mb-6">
+          <h1 className="type-page mt-1 mb-6">
             Before we start,
             <br />
             three things.
@@ -75,10 +75,10 @@ export default function ConsentPage() {
 
           {promises.map((p) => (
             <div key={p.title} className="flex gap-3.5 mb-5">
-              <div className={`shrink-0 w-11 h-11 rounded-2xl ${p.bg} grid place-items-center`}>{p.icon}</div>
+              <div className={`shrink-0 w-11 h-11 rounded-lg ${p.bg} grid place-items-center`}>{p.icon}</div>
               <div>
-                <p className="font-semibold text-[14px] mb-1">{p.title}</p>
-                <p className="text-[12px] text-dim leading-relaxed">{p.body}</p>
+                <p className="font-semibold text-[17px] mb-1">{p.title}</p>
+                <p className="type-support text-dim leading-relaxed">{p.body}</p>
               </div>
             </div>
           ))}
@@ -87,22 +87,22 @@ export default function ConsentPage() {
             type="button"
             onClick={() => setAgreed((v) => !v)}
             aria-pressed={agreed}
-            className={`w-full text-left rounded-card border p-3.5 flex gap-3 items-start transition-colors ${
-              agreed ? "border-lime/50 bg-lime/[0.06]" : "border-line hover:bg-white/5"
+            className={`w-full text-left rounded-xl border p-4 flex gap-3 items-start transition-colors ${
+              agreed ? "border-action bg-accent" : "border-line2 hover:bg-panel"
             }`}
           >
             <span
-              className={`w-5 h-5 rounded-md grid place-items-center shrink-0 mt-px ${
-                agreed ? "bg-lime" : "border border-line2"
+              className={`w-5 h-5 rounded-sm grid place-items-center shrink-0 mt-px ${
+                agreed ? "bg-action text-action-fg" : "border border-line2"
               }`}
             >
               {agreed && (
                 <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-                  <path d="M2.5 6.3l2.3 2.3L9.5 4" stroke="#0A0A0B" strokeWidth="2" fill="none" strokeLinecap="round" />
+                  <path d="M2.5 6.3l2.3 2.3L9.5 4" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" />
                 </svg>
               )}
             </span>
-            <p className="text-[12px] text-dim leading-relaxed">
+            <p className="type-support text-dim leading-relaxed">
               I understand Karma AI helps my clinician prepare and does not give me a diagnosis.
             </p>
           </button>
@@ -111,7 +111,7 @@ export default function ConsentPage() {
         <button
           onClick={continueAfterConsent}
           disabled={!agreed}
-          className="pill pill-lime w-full mt-8 disabled:opacity-40"
+          className="pill pill-primary w-full mt-8 disabled:opacity-40"
         >
           Continue to home
         </button>

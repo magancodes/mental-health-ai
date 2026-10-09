@@ -46,11 +46,35 @@ export default function DoctorGate({ children }) {
     };
   }, [router]);
 
-  if (state === "ready") return children;
+  // Kill the document scrollbar so only the console's inner pane scrolls.
+  useEffect(() => {
+    if (state !== "ready") return undefined;
+    const html = document.documentElement;
+    const { body } = document;
+    const prevHtml = html.style.overflow;
+    const prevBody = body.style.overflow;
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    return () => {
+      html.style.overflow = prevHtml;
+      body.style.overflow = prevBody;
+    };
+  }, [state]);
+
+  if (state === "ready") {
+    return (
+      <div
+        data-theme="clinician"
+        className="bg-ink text-fg fixed inset-0 overflow-hidden flex flex-col"
+      >
+        {children}
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-[100dvh] grid place-items-center px-6">
-      <p className="eyebrow">
+    <div data-theme="clinician" className="min-h-[100dvh] grid place-items-center px-6 bg-ink text-fg">
+      <p className="type-meta">
         {state === "checking" ? "Checking your session" : "Signing you in first"}
       </p>
     </div>

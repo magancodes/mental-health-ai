@@ -61,7 +61,7 @@ export default function Timeline() {
 
       <div className="flex flex-wrap items-end justify-between gap-3 mb-3.5">
         <div>
-          <h2 className="font-serif text-[24px] lg:text-[27.5px] leading-none">{heading}</h2>
+          <h2 className="type-page">{heading}</h2>
           <p className="text-[12px] text-dim mt-1.5 max-w-[60ch]">
             {episodes.length
               ? "Above the line is raised energy, below is low mood. Bar depth is the reported severity, width is duration."

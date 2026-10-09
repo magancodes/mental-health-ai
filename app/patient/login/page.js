@@ -3,10 +3,18 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Fraunces } from "next/font/google";
 import Mark from "@/components/Mark";
 import PatientShell from "@/components/PatientShell";
 import AuthPanel from "@/components/AuthPanel";
 import { patientApi, patientHomePath } from "@/lib/api";
+
+const display = Fraunces({
+  subsets: ["latin"],
+  weight: ["500", "600"],
+  display: "swap",
+  variable: "--font-role-display",
+});
 
 const DEMO = [
   ["patient", "patient"],
@@ -15,6 +23,8 @@ const DEMO = [
   ["leela", "leela"],
   ["kabir", "kabir"],
 ];
+
+const displayFont = { fontFamily: "var(--font-role-display), Georgia, serif" };
 
 export default function PatientLoginPage() {
   const router = useRouter();
@@ -39,18 +49,42 @@ export default function PatientLoginPage() {
 
   return (
     <PatientShell>
-      <div className="flex-1 flex flex-col justify-between px-5 pt-10 pb-8">
-        <div>
-          <Mark size={30} />
-          <AuthPanel
-            role="patient"
-            next="/patient/home"
-            title="Patient sign in"
-            subtitle="Create an account or continue with Google. Your intake stays with your clinic."
-          />
+      <div
+        className={`${display.variable} patient-atmosphere flex-1 flex flex-col min-h-[100dvh]`}
+      >
+        <div className="flex-1 flex flex-col px-5 pt-10 pb-8">
+          <header className="role-enter role-enter-1 pr-12">
+            <Mark size={36} />
+            <p className="mt-4 text-[12px] font-semibold uppercase tracking-[0.14em] text-dim">
+              Karma AI
+            </p>
+          </header>
 
-          <form onSubmit={demoSubmit} className="mt-10 pt-8 border-t border-line max-w-[380px]" autoComplete="off">
-            <p className="eyebrow mb-3">Demo accounts</p>
+          <div className="role-enter role-enter-2 mt-2">
+            <AuthPanel
+              role="patient"
+              next="/patient/home"
+              title={
+                <>
+                  Patient
+                  <br />
+                  sign in
+                </>
+              }
+              titleClassName="mt-4 mb-3 text-[34px] font-medium leading-[1.12] tracking-[-0.03em] text-fg"
+              titleStyle={displayFont}
+              subtitle="Create an account or continue with Google. Your intake stays with your clinic."
+            />
+          </div>
+
+          <form
+            onSubmit={demoSubmit}
+            className="role-enter role-enter-3 mt-8 pt-7 border-t border-line max-w-[380px]"
+            autoComplete="off"
+          >
+            <p className="text-[12px] font-medium text-faint mb-3 tracking-[0.02em]">
+              Demo accounts
+            </p>
             <div className="flex gap-2 mb-3">
               <input
                 value={username}
@@ -58,7 +92,7 @@ export default function PatientLoginPage() {
                 placeholder="username"
                 name="karma_demo_patient_user"
                 autoComplete="off"
-                className="flex-1 rounded-xl border border-line bg-transparent px-3 py-2.5 text-sm outline-none"
+                className="flex-1 rounded-xl border border-line bg-panel/80 px-3 py-2.5 text-sm outline-none focus:border-[color:var(--color-action)]"
               />
               <input
                 type="password"
@@ -67,7 +101,7 @@ export default function PatientLoginPage() {
                 placeholder="password"
                 name="karma_demo_patient_pass"
                 autoComplete="new-password"
-                className="w-[120px] rounded-xl border border-line bg-transparent px-3 py-2.5 text-sm outline-none"
+                className="w-[120px] rounded-xl border border-line bg-panel/80 px-3 py-2.5 text-sm outline-none focus:border-[color:var(--color-action)]"
               />
             </div>
             <div className="flex flex-wrap gap-1.5 mb-3">
@@ -80,21 +114,27 @@ export default function PatientLoginPage() {
                     setPassword(pass);
                     setError("");
                   }}
-                  className="qref hover:text-fg"
+                  className="rounded-lg border border-line bg-panel/70 px-2.5 py-1 font-mono text-[11px] text-dim hover:text-fg hover:border-[color:var(--color-action)] transition-colors"
                 >
                   {id} / {pass}
                 </button>
               ))}
             </div>
-            {error && <p className="text-[11.5px] text-[#FF8875] mb-3">{error}</p>}
-            <button type="submit" disabled={busy} className="pill pill-ghost w-full h-11 text-[10px]">
+            {error && (
+              <p className="type-meta text-[color:var(--color-danger)] mb-3">{error}</p>
+            )}
+            <button type="submit" disabled={busy} className="pill pill-secondary w-full rounded-xl">
               {busy ? "Signing in" : "Sign in with demo account"}
             </button>
           </form>
+
+          <Link
+            href="/"
+            className="inline-block mt-auto pt-8 text-[12px] font-medium text-dim hover:text-fg"
+          >
+            ← Back
+          </Link>
         </div>
-        <Link href="/" className="inline-block mt-6 text-[11px] text-dim hover:text-fg">
-          Back
-        </Link>
       </div>
     </PatientShell>
   );

@@ -22,9 +22,9 @@ export function PanelSkeleton({ lines = 3, className = "" }) {
  */
 export function EmptyNote({ label = "Nothing here yet", children, className = "" }) {
   return (
-    <div className={`panelc border-dashed ${className}`}>
-      <p className="eyebrow mb-1.5">{label}</p>
-      <p className="text-[11px] text-dim leading-relaxed">{children}</p>
+    <div className={`clinician-surface border-dashed p-5 ${className}`}>
+      <p className="text-sm font-semibold mb-1.5">{label}</p>
+      <p className="text-[14px] text-dim leading-relaxed">{children}</p>
     </div>
   );
 }
@@ -33,15 +33,15 @@ export function EmptyNote({ label = "Nothing here yet", children, className = ""
 export function DegradedNotice({ reason, className = "" }) {
   return (
     <div
-      className={`panelc border-caution/40 bg-caution/[0.06] flex flex-wrap items-start gap-3 ${className}`}
+      className={`panelc border-[color:var(--color-warning)] bg-[color:var(--color-warning-bg)] flex flex-wrap items-start gap-3 ${className}`}
     >
       <Tag tone="amber">Formulation unavailable</Tag>
       <div className="flex-1 min-w-[220px]">
-        <p className="text-[11.5px] leading-relaxed">
+        <p className="type-support leading-relaxed">
           Karma could not build a formulation for this intake, so the raw answers are all that is
           available. Read the Transcript tab and treat every other tab as empty rather than negative.
         </p>
-        {reason ? <p className="text-[10px] text-faint mt-1.5 font-mono">{reason}</p> : null}
+        {reason ? <p className="type-meta mt-1.5 font-mono">{reason}</p> : null}
       </div>
     </div>
   );
@@ -51,14 +51,15 @@ export function DegradedNotice({ reason, className = "" }) {
 export function ErrorPanel({ message, onRetry, className = "" }) {
   return (
     <div
-      className={`panelc border-alarm/40 bg-alarm/[0.05] flex flex-wrap items-center gap-3.5 ${className}`}
+      role="alert"
+      className={`panelc border-[color:var(--color-danger)] bg-[color:var(--color-danger-bg)] flex flex-wrap items-center gap-3.5 ${className}`}
     >
       <div className="flex-1 min-w-[220px]">
-        <p className="text-[12px] font-semibold mb-1">Could not load this from Karma</p>
-        <p className="text-[11px] text-dim leading-relaxed">{message || "The request failed."}</p>
+        <p className="text-sm font-semibold mb-1">Could not load this from Karma</p>
+        <p className="type-support text-dim leading-relaxed">{message || "The request failed."}</p>
       </div>
       {onRetry ? (
-        <button onClick={onRetry} className="pill pill-ghost pill-sm">
+        <button onClick={onRetry} className="pill pill-secondary pill-sm">
           Try again
         </button>
       ) : null}
@@ -69,8 +70,8 @@ export function ErrorPanel({ message, onRetry, className = "" }) {
 /** Actions with no backend yet must say so rather than pretend they saved. */
 export function NotPersistedNotice({ children, className = "" }) {
   return (
-    <div className={`rounded-xl border border-caution/35 bg-caution/[0.06] px-4 py-3 ${className}`}>
-      <p className="text-[11.5px] text-caution leading-relaxed">
+    <div className={`rounded-lg border border-[color:var(--color-warning)] bg-[color:var(--color-warning-bg)] px-4 py-3 ${className}`}>
+      <p className="type-support text-[color:var(--color-warning)] leading-relaxed">
         Not yet persisted — Supabase next. {children}
       </p>
     </div>

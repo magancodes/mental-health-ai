@@ -7,7 +7,14 @@ import { token, adoptUser, patientHomePath } from "@/lib/api";
 
 const INTENT_KEY = "karma_role_intent";
 
-export default function AuthPanel({ role, next, title, subtitle }) {
+export default function AuthPanel({
+  role,
+  next,
+  title,
+  subtitle,
+  titleClassName = "type-page mt-6 mb-2",
+  titleStyle,
+}) {
   const router = useRouter();
   const [mode, setMode] = useState("signin");
   const [name, setName] = useState("");
@@ -125,24 +132,36 @@ export default function AuthPanel({ role, next, title, subtitle }) {
 
   return (
     <form onSubmit={onSubmit} className="w-full max-w-[380px]" autoComplete="off">
-      <h1 className="font-serif text-[40.5px] leading-none mt-6 mb-2">{title}</h1>
-      <p className="text-[12px] text-dim mb-7">{subtitle}</p>
+      {title ? (
+        <h1 className={titleClassName} style={titleStyle}>
+          {title}
+        </h1>
+      ) : null}
+      {subtitle ? <p className="type-support text-dim mb-7 leading-relaxed">{subtitle}</p> : null}
 
-      <div className="flex gap-2 mb-6">
+      <div className="flex gap-2 mb-6" role="tablist" aria-label="Account mode">
         <button
           type="button"
+          role="tab"
+          aria-selected={mode === "signin"}
           onClick={() => setMode("signin")}
-          className={`flex-1 h-11 rounded-pill font-mono text-[10px] tracking-[0.12em] uppercase ${
-            mode === "signin" ? "bg-lime text-ink" : "border border-line2 text-dim"
+          className={`flex-1 min-h-[44px] rounded-xl text-sm font-semibold transition-colors ${
+            mode === "signin"
+              ? "bg-action text-action-fg"
+              : "bg-panel/90 border border-line text-dim hover:text-fg"
           }`}
         >
           Sign in
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={mode === "signup"}
           onClick={() => setMode("signup")}
-          className={`flex-1 h-11 rounded-pill font-mono text-[10px] tracking-[0.12em] uppercase ${
-            mode === "signup" ? "bg-lime text-ink" : "border border-line2 text-dim"
+          className={`flex-1 min-h-[44px] rounded-xl text-sm font-semibold transition-colors ${
+            mode === "signup"
+              ? "bg-action text-action-fg"
+              : "bg-panel/90 border border-line text-dim hover:text-fg"
           }`}
         >
           Create account
@@ -169,19 +188,19 @@ export default function AuthPanel({ role, next, title, subtitle }) {
 
       {mode === "signup" && (
         <>
-          <label className="eyebrow block mb-2">Name</label>
+          <label className="block type-meta font-medium text-fg mb-2">Name</label>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Your name"
             name="karma_display_name"
             autoComplete="off"
-            className="w-full rounded-xl border border-line bg-transparent px-4 py-3.5 mb-3.5 text-sm outline-none focus:border-line2"
+            className="field mb-3.5"
           />
         </>
       )}
 
-      <label className="eyebrow block mb-2">Email</label>
+      <label className="block type-meta font-medium text-fg mb-2">Email</label>
       <input
         type="text"
         inputMode="email"
@@ -195,10 +214,10 @@ export default function AuthPanel({ role, next, title, subtitle }) {
         value={email}
         onChange={(e) => setEmail(e.target.value)}
         placeholder="Email"
-        className="w-full rounded-xl border border-line bg-transparent px-4 py-3.5 mb-3.5 text-sm outline-none focus:border-line2"
+        className="field mb-3.5"
       />
 
-      <label className="eyebrow block mb-2">Password</label>
+      <label className="block type-meta font-medium text-fg mb-2">Password</label>
       <input
         type="password"
         name={`karma_${role}_password`}
@@ -208,19 +227,19 @@ export default function AuthPanel({ role, next, title, subtitle }) {
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         placeholder="Password"
-        className="w-full rounded-xl border border-line bg-transparent px-4 py-3.5 mb-4 text-sm outline-none focus:border-line2"
+        className="field mb-4"
       />
 
       {error && (
-        <div className="rounded-xl border border-alarm/40 bg-alarm/[0.06] px-4 py-3 mb-3.5">
-          <p className="text-[11.5px] text-[#FF8875] leading-relaxed">{error}</p>
+        <div role="alert" className="rounded-lg border border-[color:var(--color-danger)] bg-[color:var(--color-danger-bg)] px-4 py-3 mb-3.5">
+          <p className="type-support text-[color:var(--color-danger)] leading-relaxed">{error}</p>
         </div>
       )}
       {notice && (
-        <p className="text-[12px] text-green leading-relaxed mb-3.5">{notice}</p>
+        <p role="status" className="type-support text-green leading-relaxed mb-3.5">{notice}</p>
       )}
 
-      <button type="submit" disabled={busy} className="pill pill-lime w-full h-[52px] disabled:opacity-50">
+      <button type="submit" disabled={busy} className="pill pill-primary w-full disabled:opacity-50">
         {busy ? "Working" : mode === "signup" ? "Create account" : "Sign in"}
       </button>
 
@@ -228,7 +247,7 @@ export default function AuthPanel({ role, next, title, subtitle }) {
         type="button"
         onClick={onGoogle}
         disabled={busy}
-        className="pill pill-ghost w-full h-[52px] mt-3 disabled:opacity-50"
+        className="pill pill-secondary w-full mt-3 disabled:opacity-50"
       >
         Continue with Google
       </button>

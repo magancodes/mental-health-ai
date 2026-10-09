@@ -2,76 +2,450 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Heading serif from Magan portfolio: Tobias (local) + Cormorant Garamond fallback */
-@font-face {
-  font-family: "Tobias";
-  src: url("/fonts/Tobias/TobiasVF-TRIAL.woff2") format("woff2-variations"),
-       url("/fonts/Tobias/TobiasVF-TRIAL.woff2") format("woff2");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
+/*
+  Dual-portal design tokens.
+  Patient: soft clinical neutrals (do not alter without explicit request).
+  Clinician: light clinical workspace with deep slate navigation.
+  Legacy utility names (ink/panel/lime) map to these variables in tailwind.config.js.
+*/
+
+:root,
+[data-theme="clinician"] {
+  color-scheme: light;
+
+  --color-bg: #f6f8f9;
+  --color-surface: #ffffff;
+  --color-raised: #eef3f5;
+  --color-raised-2: #e4ebef;
+  --color-text: #182830;
+  --color-text-secondary: #5d707a;
+  --color-text-muted: #7a8d96;
+  --color-action: #137d74;
+  --color-action-hover: #10685f;
+  --color-action-text: #ffffff;
+  --color-brand: #137d74;
+  --color-on-brand: #ffffff;
+  --color-accent: #e4f3ef;
+  --color-border: #dce5e9;
+  --color-border-control: #9aadb6;
+  --color-focus: #137d74;
+  --color-success: #247a5a;
+  --color-success-bg: #e4f3ef;
+  --color-warning: #a56517;
+  --color-warning-bg: #f8efdf;
+  --color-danger: #b42336;
+  --color-danger-bg: #f8e8ea;
+  --color-overlay: rgba(24, 39, 47, 0.45);
+  --scrollbar-thumb: rgba(24, 40, 48, 0.22);
+
+  --color-sidebar: #18272f;
+  --color-sidebar-text: #edf4f4;
+  --color-sidebar-muted: #9bb0b8;
+  --color-sidebar-border: rgba(237, 244, 244, 0.12);
+  --color-sidebar-hover: rgba(237, 244, 244, 0.06);
+  --color-sidebar-active: rgba(19, 125, 116, 0.28);
+
+  --type-page: 28px;
+  --type-section: 20px;
+  --type-card: 16px;
+  --type-body: 15px;
+  --btn-min-h: 40px;
 }
 
-@font-face {
-  font-family: "Tobias";
-  src: url("/fonts/Tobias/Tobias-TRIAL-RegularItalic.woff2") format("woff2");
-  font-weight: 200 600;
-  font-style: italic;
-  font-display: swap;
+[data-theme="patient"] {
+  color-scheme: light;
+
+  --color-bg: #f7f9f7;
+  --color-surface: #ffffff;
+  --color-raised: #ddefea;
+  --color-raised-2: #c9d5d0;
+  --color-text: #1d2928;
+  --color-text-secondary: #485956;
+  --color-text-muted: #70847e;
+  --color-action: #155e58;
+  --color-action-hover: #114e49;
+  --color-action-text: #ffffff;
+  --color-brand: #d7f36d;
+  --color-on-brand: #1d2928;
+  --color-accent: #ddefea;
+  --color-border: #c9d5d0;
+  --color-border-control: #70847e;
+  --color-focus: #155ead;
+  --color-success: #20654b;
+  --color-success-bg: #ddefea;
+  --color-warning: #805400;
+  --color-warning-bg: #f5edd8;
+  --color-danger: #982d3b;
+  --color-danger-bg: #f8e8ea;
+  --color-overlay: rgba(29, 41, 40, 0.45);
+  --scrollbar-thumb: rgba(29, 41, 40, 0.2);
+
+  --type-page: 32px;
+  --type-section: 24px;
+  --type-card: 20px;
+  --type-body: 17px;
+  --btn-min-h: 48px;
 }
 
-:root {
+/* ---- Dark mode (html[data-mode="dark"]) ---- */
+html[data-mode="dark"],
+html[data-mode="dark"] [data-theme="clinician"] {
   color-scheme: dark;
-  --font-serif: "Tobias", var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
+
+  --color-bg: #10161a;
+  --color-surface: #182228;
+  --color-raised: #141b20;
+  --color-raised-2: #1e2a31;
+  --color-text: #e8eef1;
+  --color-text-secondary: #9bb0b8;
+  --color-text-muted: #7a8d96;
+  --color-action: #2a9d94;
+  --color-action-hover: #34b3a9;
+  --color-action-text: #06201e;
+  --color-brand: #2a9d94;
+  --color-on-brand: #06201e;
+  --color-accent: #1a3331;
+  --color-border: #2a3840;
+  --color-border-control: #5d707a;
+  --color-focus: #2a9d94;
+  --color-success: #4ecf9a;
+  --color-success-bg: #14352c;
+  --color-warning: #e0a84a;
+  --color-warning-bg: #3a2c14;
+  --color-danger: #f0717e;
+  --color-danger-bg: #3a1820;
+  --color-overlay: rgba(0, 0, 0, 0.55);
+  --scrollbar-thumb: rgba(232, 238, 241, 0.22);
+
+  --color-sidebar: #0c1115;
+  --color-sidebar-text: #edf4f4;
+  --color-sidebar-muted: #8aa0a8;
+  --color-sidebar-border: rgba(237, 244, 244, 0.1);
+  --color-sidebar-hover: rgba(237, 244, 244, 0.06);
+  --color-sidebar-active: rgba(42, 157, 148, 0.28);
 }
 
-/* Keeps the rem-based Tailwind sizes in step with the explicit px ones. */
+html[data-mode="dark"] [data-theme="patient"] {
+  color-scheme: dark;
+
+  --color-bg: #0e1413;
+  --color-surface: #16201e;
+  --color-raised: #101816;
+  --color-raised-2: #1c2926;
+  --color-text: #e8efed;
+  --color-text-secondary: #9bb0aa;
+  --color-text-muted: #7a908a;
+  --color-action: #3d9b92;
+  --color-action-hover: #4aafa5;
+  --color-action-text: #06201e;
+  --color-brand: #d7f36d;
+  --color-on-brand: #1d2928;
+  --color-accent: #1a2e2b;
+  --color-border: #2a3a36;
+  --color-border-control: #6a807a;
+  --color-focus: #5eb0e0;
+  --color-success: #4ecf9a;
+  --color-success-bg: #14352c;
+  --color-warning: #e0a84a;
+  --color-warning-bg: #3a2c14;
+  --color-danger: #f0717e;
+  --color-danger-bg: #3a1820;
+  --color-overlay: rgba(0, 0, 0, 0.55);
+  --scrollbar-thumb: rgba(232, 239, 237, 0.2);
+}
+
 html {
-  font-size: 15px;
+  font-size: 100%;
 }
 
-html, body {
-  background: #0a0a0b;
-  color: #f4f2ed;
+html,
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-h1, h2, h3, .font-serif {
-  font-family: var(--font-serif);
+* {
+  -webkit-tap-highlight-color: transparent;
 }
 
-* { -webkit-tap-highlight-color: transparent; }
-
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 4px; }
-::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  * { animation: none !important; transition: none !important; }
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 @layer components {
-  .eyebrow { @apply font-mono text-[10px] tracking-[0.18em] uppercase text-dim; }
-  .pill { @apply inline-flex items-center justify-center gap-2 h-14 px-7 rounded-pill font-mono text-[12px] tracking-[0.1em] uppercase font-bold cursor-pointer transition-colors; }
-  .pill-lime { @apply bg-lime text-ink hover:bg-[#e7ff6d]; }
-  .pill-ghost { @apply bg-transparent border border-line2 text-fg hover:bg-white/5; }
-  .pill-dark { @apply bg-panel2 text-fg hover:bg-panel3; }
-  .pill-purple { @apply bg-purple text-white hover:bg-[#7a50f7]; }
-  .pill-danger { @apply bg-alarm text-white hover:bg-[#ff6d5a]; }
-  .pill-sm { @apply h-9 px-4 text-[10px]; }
-  .panelc { @apply bg-panel border border-line rounded-panel p-4; }
-  .qref { @apply inline-block font-mono text-[9.5px] px-1.5 py-0.5 rounded-[5px] bg-panel3 text-dim border border-line; }
-  .tag { @apply inline-flex items-center gap-1 px-2 py-[3px] rounded-md font-mono text-[9.5px] tracking-[0.08em] uppercase font-bold; }
+  .type-page {
+    font-size: var(--type-page);
+    line-height: 1.2;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .type-section {
+    font-size: var(--type-section);
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+  .type-card {
+    font-size: var(--type-card);
+    line-height: 1.35;
+    font-weight: 600;
+  }
+  .type-body {
+    font-size: var(--type-body);
+    line-height: 1.55;
+  }
+  .type-support {
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  .type-meta {
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--color-text-secondary);
+  }
+
+  /* Prefer sentence case; keep .eyebrow for sparse nonessential labels only */
+  .eyebrow {
+    @apply font-sans text-meta font-medium text-dim;
+    letter-spacing: 0.01em;
+    text-transform: none;
+  }
+
+  .pill {
+    @apply inline-flex items-center justify-center gap-2 px-6 rounded-md font-sans text-[15px] font-semibold cursor-pointer transition-colors;
+    min-height: var(--btn-min-h);
+  }
+  .pill:disabled,
+  .pill[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .pill-lime,
+  .pill-primary {
+    background: var(--color-action);
+    color: var(--color-action-text);
+  }
+  .pill-lime:hover:not(:disabled),
+  .pill-primary:hover:not(:disabled) {
+    background: var(--color-action-hover);
+  }
+  .pill-ghost,
+  .pill-secondary {
+    background: transparent;
+    color: var(--color-text);
+    border: 1.5px solid var(--color-border-control);
+  }
+  .pill-ghost:hover:not(:disabled),
+  .pill-secondary:hover:not(:disabled) {
+    background: var(--color-raised);
+  }
+  .pill-dark {
+    background: var(--color-raised);
+    color: var(--color-text);
+  }
+  .pill-dark:hover:not(:disabled) {
+    background: var(--color-raised-2);
+  }
+  .pill-purple {
+    @apply bg-purple text-white hover:bg-[#7a50f7];
+  }
+  .pill-danger {
+    background: var(--color-danger);
+    color: #fff;
+  }
+  .pill-danger:hover:not(:disabled) {
+    filter: brightness(0.95);
+  }
+  .pill-sm {
+    min-height: 36px;
+    @apply px-4 text-[13px];
+  }
+
+  .panelc {
+    @apply bg-panel border border-line rounded-lg p-4;
+  }
+  .qref {
+    @apply inline-block font-mono text-[12px] px-1.5 py-0.5 rounded-sm bg-panel3 text-dim border border-line;
+  }
+  .tag {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm font-sans text-[12px] font-semibold;
+  }
+
+  .field {
+    @apply w-full rounded-md border border-line2 bg-panel px-4 text-fg placeholder:text-faint outline-none transition-colors;
+    min-height: var(--btn-min-h);
+    font-size: var(--type-body);
+  }
+  .field:focus {
+    border-color: var(--color-focus);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-focus) 35%, transparent);
+  }
+  .field[aria-invalid="true"] {
+    border-color: var(--color-danger);
+  }
+
+  .chip-status {
+    @apply tag border border-line;
+  }
+
+  /* Clinician workspace helpers — scoped so patient portal stays untouched */
+  [data-theme="clinician"] .clinician-sidebar {
+    background: var(--color-sidebar);
+    color: var(--color-sidebar-text);
+    border-color: var(--color-sidebar-border);
+  }
+  [data-theme="clinician"] .clinician-sidebar .type-meta,
+  [data-theme="clinician"] .clinician-sidebar .text-dim,
+  [data-theme="clinician"] .clinician-sidebar .text-faint {
+    color: var(--color-sidebar-muted);
+  }
+  [data-theme="clinician"] .clinician-sidebar .text-fg {
+    color: var(--color-sidebar-text);
+  }
+  [data-theme="clinician"] .clinician-sidebar .border-line {
+    border-color: var(--color-sidebar-border);
+  }
+  [data-theme="clinician"] .clinician-sidebar .bg-panel2,
+  [data-theme="clinician"] .clinician-sidebar .bg-panel3 {
+    background: var(--color-sidebar-hover);
+  }
+  [data-theme="clinician"] .clinician-surface {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+  }
+  [data-theme="clinician"] .provisional-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: var(--color-accent);
+    color: var(--color-action);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  [data-theme="clinician"] .worklist-cols {
+    display: grid;
+    grid-template-columns:
+      minmax(140px, 1.1fr)
+      minmax(130px, 0.85fr)
+      minmax(220px, 1.6fr)
+      minmax(130px, 0.75fr);
+  }
+  [data-theme="clinician"] .worklist-row {
+    display: grid;
+  }
+  [data-theme="clinician"] .worklist-row:hover {
+    background: color-mix(in srgb, var(--color-accent) 55%, var(--color-surface));
+  }
+  [data-theme="clinician"] .worklist-row-critical {
+    box-shadow: inset 3px 0 0 var(--color-danger);
+  }
 }
 
-button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
-  outline: 3px solid #a78bfa;
-  outline-offset: 3px;
+button:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Patient auth / role-select atmosphere */
+[data-theme="patient"] .patient-atmosphere,
+[data-theme="patient"] .role-select-atmosphere {
+  background:
+    radial-gradient(
+      90% 55% at 80% 0%,
+      color-mix(in srgb, var(--color-brand) 42%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      80% 45% at 10% 100%,
+      color-mix(in srgb, var(--color-brand) 22%, transparent),
+      transparent 55%
+    ),
+    linear-gradient(
+      180deg,
+      var(--color-raised) 0%,
+      var(--color-surface) 38%,
+      color-mix(in srgb, var(--color-raised) 55%, var(--color-surface)) 100%
+    );
+}
+
+html[data-mode="dark"] [data-theme="patient"] .patient-atmosphere,
+html[data-mode="dark"] [data-theme="patient"] .role-select-atmosphere {
+  background:
+    radial-gradient(
+      90% 55% at 80% 0%,
+      color-mix(in srgb, var(--color-brand) 18%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      80% 45% at 10% 100%,
+      color-mix(in srgb, var(--color-action) 16%, transparent),
+      transparent 55%
+    ),
+    linear-gradient(
+      180deg,
+      var(--color-raised) 0%,
+      var(--color-surface) 42%,
+      color-mix(in srgb, var(--color-action) 12%, var(--color-surface)) 100%
+    );
+}
+
+@keyframes role-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+[data-theme="patient"] .role-enter {
+  animation: role-enter 0.45s ease-out both;
+}
+[data-theme="patient"] .role-enter-1 {
+  animation-delay: 40ms;
+}
+[data-theme="patient"] .role-enter-2 {
+  animation-delay: 140ms;
+}
+[data-theme="patient"] .role-enter-3 {
+  animation-delay: 240ms;
 }
 
 @keyframes wf {
-  0%, 100% { transform: scaleY(0.28); }
-  50% { transform: scaleY(1); }
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
 }
 .wf span {
   transform-origin: center;
@@ -79,7 +453,14 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
 }
 
 @keyframes dot {
-  0%, 100% { opacity: 0.25; }
-  50% { opacity: 1; }
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
 }
-.typing span { animation: dot 1.2s ease-in-out infinite; }
+.typing span {
+  animation: dot 1.2s ease-in-out infinite;
+}

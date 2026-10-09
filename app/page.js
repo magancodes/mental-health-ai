@@ -1,49 +1,121 @@
 ﻿import Link from "next/link";
+import { Fraunces } from "next/font/google";
 import Mark from "@/components/Mark";
 import PatientShell from "@/components/PatientShell";
+
+const display = Fraunces({
+  subsets: ["latin"],
+  weight: ["500", "600"],
+  display: "swap",
+  variable: "--font-role-display",
+});
+
+function RoleAccent({ variant }) {
+  if (variant === "patient") {
+    return (
+      <svg
+        width="88"
+        height="88"
+        viewBox="0 0 88 88"
+        className="absolute -right-2 -bottom-3 opacity-90"
+        aria-hidden="true"
+      >
+        <circle cx="52" cy="52" r="30" fill="var(--color-action)" opacity="0.18" />
+        <circle cx="64" cy="38" r="12" fill="var(--color-action)" opacity="0.35" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      width="80"
+      height="80"
+      viewBox="0 0 80 80"
+      className="absolute -right-1 -bottom-2 opacity-90"
+      aria-hidden="true"
+    >
+      <rect x="22" y="22" width="42" height="42" rx="10" fill="var(--color-brand)" opacity="0.55" />
+      <rect x="34" y="34" width="18" height="18" rx="4" fill="var(--color-action)" opacity="0.45" />
+    </svg>
+  );
+}
+
+function RoleRow({ href, label, title, primary }) {
+  return (
+    <Link
+      href={href}
+      className={`role-row group relative overflow-hidden flex items-center gap-3 rounded-2xl px-5 py-5 min-h-[108px] transition-colors ${
+        primary
+          ? "bg-brand hover:brightness-[0.97]"
+          : "bg-action hover:bg-[color:var(--color-action-hover)]"
+      }`}
+      style={{
+        color: primary ? "var(--color-on-brand)" : "var(--color-action-text)",
+      }}
+    >
+      <RoleAccent variant={primary ? "patient" : "clinician"} />
+      <div className="min-w-0 flex-1 relative z-[1]">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] leading-none mb-2 opacity-70">
+          {label}
+        </p>
+        <p
+          className="text-[22px] font-medium leading-[1.2] tracking-[-0.02em] max-w-[11ch]"
+          style={{ fontFamily: "var(--font-role-display), Georgia, serif" }}
+        >
+          {title}
+        </p>
+      </div>
+      <span
+        className="relative z-[1] shrink-0 text-[22px] leading-none opacity-75 transition-transform duration-200 group-hover:translate-x-0.5"
+        aria-hidden
+      >
+        →
+      </span>
+    </Link>
+  );
+}
 
 export default function RoleSelect() {
   return (
     <PatientShell>
-      <div className="flex-1 flex flex-col justify-between px-5 pt-10 pb-8">
-        <div>
-          <Mark size={34} />
-          <p className="eyebrow mt-5">Karma AI</p>
-          <h1 className="font-serif text-[42.5px] leading-[1.02] mt-2.5">
-            Who is
-            <br />
-            signing in?
-          </h1>
-          <p className="text-[12px] text-dim leading-relaxed mt-3.5 max-w-[26ch]">
-            Good Karma Mental Health, Kolkata. Your answers stay with your doctor.
-          </p>
-        </div>
+      <div
+        className={`${display.variable} patient-atmosphere flex-1 flex flex-col min-h-[100dvh]`}
+      >
+        <div className="flex-1 flex flex-col justify-between px-5 pt-10 pb-8">
+          <header className="role-enter role-enter-1 pr-12">
+            <Mark size={36} />
+            <p className="mt-4 text-[12px] font-semibold uppercase tracking-[0.14em] text-dim">
+              Karma AI
+            </p>
+            <h1
+              className="mt-4 text-[34px] font-medium leading-[1.12] tracking-[-0.03em] text-fg"
+              style={{ fontFamily: "var(--font-role-display), Georgia, serif" }}
+            >
+              Who is
+              <br />
+              signing in?
+            </h1>
+            <p className="type-support text-dim leading-relaxed mt-4 max-w-[28ch]">
+              Good Karma Mental Health, Kolkata. Your answers stay with your
+              doctor.
+            </p>
+          </header>
 
-        <div className="mt-10">
-          <Link href="/patient/login" className="block">
-            <div className="relative overflow-hidden rounded-card bg-lime text-ink p-5 mb-3">
-              <svg width="120" height="120" viewBox="0 0 120 120" className="absolute -right-4 -bottom-6" aria-hidden="true">
-                <circle cx="60" cy="60" r="42" fill="#0A0A0B" opacity=".07" />
-                <path d="M18 60a42 42 0 0 1 42-42v42z" fill="#6B3DF5" />
-                <circle cx="82" cy="38" r="15" fill="#F2A3D6" />
-              </svg>
-              <p className="font-mono text-[9px] tracking-[0.16em] uppercase opacity-60">Patient</p>
-              <p className="font-serif text-[27.5px] leading-[1.05] mt-2 max-w-[9ch]">I am here for myself</p>
+          <div className="role-enter role-enter-2 mt-8 mb-6">
+            <p className="text-[12px] font-medium text-faint mb-3 tracking-[0.02em]">
+              Choose how you&apos;re joining this intake
+            </p>
+            <div className="flex flex-col gap-3">
+              <RoleRow
+                href="/patient/login"
+                label="Patient"
+                title="I am here for myself"
+                primary
+              />
+              <RoleRow href="/doctor/login" label="Clinician" title="I am a doctor" />
             </div>
-          </Link>
+          </div>
 
-          <Link href="/doctor/login" className="block">
-            <div className="relative overflow-hidden rounded-card bg-panel border border-line p-5">
-              <svg width="110" height="110" viewBox="0 0 110 110" className="absolute -right-3 -bottom-5" aria-hidden="true">
-                <rect x="20" y="20" width="70" height="70" rx="10" fill="#6B3DF5" opacity=".9" />
-                <rect x="42" y="42" width="26" height="26" rx="4" fill="#2ED7A2" />
-              </svg>
-              <p className="font-mono text-[9px] tracking-[0.16em] uppercase text-faint">Clinician</p>
-              <p className="font-serif text-[27.5px] leading-[1.05] mt-2 max-w-[9ch] text-fg">I am a doctor</p>
-            </div>
-          </Link>
-
-          <p className="text-[11px] text-dim text-center leading-relaxed mt-5">
+          <p className="role-enter role-enter-3 type-meta text-center leading-relaxed text-faint">
             Karma AI prepares evidence for your doctor.
             <br />
             It does not diagnose or prescribe.
