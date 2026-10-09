@@ -86,7 +86,7 @@ def count_activation_associated(features: dict[str, Any]) -> int:
 
 # Multi-state statuses used by the diagnostic decision table.
 # Episode: met | subthreshold | not_met | candidate | unknown_incomplete
-# Exclusions: cleared | possible_causal | unknown
+# Exclusions: cleared | possible_causal | unsure | unknown
 
 
 def _feature_present(features: dict[str, Any], feature: str) -> bool:
@@ -110,7 +110,8 @@ def exclusion_gate_criteria(features: dict[str, Any]) -> dict[str, Any]:
     Status:
       - possible_causal: any YES
       - cleared: all three answered NO
-      - unknown: any UNSURE or unanswered
+      - unsure: all answered, at least one UNSURE (interview complete on exclusions)
+      - unknown: at least one unanswered (interview still incomplete)
     """
     substance = _tri_state(features, "possible_substance_contribution")
     medication = _tri_state(features, "possible_medication_contribution")
@@ -119,8 +120,10 @@ def exclusion_gate_criteria(features: dict[str, Any]) -> dict[str, Any]:
 
     if any(v == "YES" for v in vals):
         status = "possible_causal"
-    elif any(v is None or v == "UNSURE" for v in vals):
+    elif any(v is None for v in vals):
         status = "unknown"
+    elif any(v == "UNSURE" for v in vals):
+        status = "unsure"
     else:
         status = "cleared"
 
@@ -128,6 +131,7 @@ def exclusion_gate_criteria(features: dict[str, Any]) -> dict[str, Any]:
         "status": status,
         "possible_causal": status == "possible_causal",
         "cleared": status == "cleared",
+        "unsure": status == "unsure",
         "substance": substance,
         "medication": medication,
         "medical": medical,
@@ -451,21 +455,86 @@ def _episode_bundle(features: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def mood_route_is_complete(answers: dict[str, Any]) -> bool:
+    """
+    True when every Mood MVP route item for this answer set has a stored value.
+
+    Only applies to question-id answer payloads (session shape). Flat feature
+    maps used in unit tests return False so Incomplete assessment can still be
+    asserted on partial feature fixtures.
+    """
+    from karma.mood_mvp_questions import is_answered, mvp_required_ids
+
+    if not answers:
+        return False
+    has_qid_payload = any(
+        isinstance(v, dict) and "value" in v for v in answers.values()
+    )
+    if not has_qid_payload:
+        return False
+    required = mvp_required_ids(answers)
+    return bool(required) and all(is_answered(answers, qid) for qid in required)
+
+
+def _resolve_incomplete_when_route_complete(bundle: dict[str, Any]) -> list[str]:
+    """
+    When the interview route is 100% answered, never leave Incomplete assessment.
+
+    Map residual gaps to a final engine label clinicians can act on.
+    """
+    mde = bundle["mde"]
+    mania = bundle["mania"]
+    hypo = bundle["hypomania"]
+    excl = bundle["exclusions"]
+    mde_status = mde.get("status")
+    excl_status = excl.get("status")
+    mde_symptom = bool(mde.get("symptom_met"))
+    has_mania = mania.get("status") == "met"
+    has_hypo = hypo.get("status") == "met"
+    bipolar_cleared = mania.get("status") == "not_met" and hypo.get("status") == "not_met"
+
+    if excl_status == "possible_causal":
+        return ["Causality hold"]
+    if excl_status == "unsure" and (mde_symptom or has_mania or has_hypo):
+        return ["Causality hold"]
+    if mde_symptom and bipolar_cleared and excl_status == "cleared":
+        return ["MDD"]
+    if (
+        mde_status == "subthreshold"
+        and bipolar_cleared
+        and excl_status in {"cleared", "unsure", "unknown"}
+    ):
+        return ["Criteria not established"]
+    if has_mania:
+        return ["Bipolar I"]
+    if has_hypo and mde_symptom:
+        return ["Bipolar II"]
+    if has_hypo:
+        return ["Longitudinal review"]
+    if excl_status == "unsure":
+        return ["Criteria not established"]
+    return ["None"]
+
+
 def determine_diagnosis(answers: dict[str, Any]) -> list[str]:
     """
     Provisional screening labels from the diagnostic decision table.
 
     Priority (highest first):
-      1. Causality hold (possible causal substance/medication/medical)
+      1. Causality hold (YES contributor, or answered UNSURE while episode in play)
       2. Psychosis during activation → reject hypomania; evaluate mania
       3. Mania met → Bipolar I (longitudinal precedence if hypomania also)
       4. Hypomania + MDE → Bipolar II
       5. Hypomania without MDE → longitudinal review
       6. MDE met + bipolar unknown → complete bipolar assessment
       7. MDE met + bipolar cleared negative → MDD
-      8. Subthreshold MDE only → criteria not established
-      9. Incomplete poles → incomplete assessment
+      8. Subthreshold MDE → criteria not established
+      9. Incomplete poles / unanswered exclusions → incomplete assessment
+         (only while the Mood MVP route is not yet 100% answered)
       10. Else → None
+
+    When the route is fully answered, Incomplete assessment is remapped to a
+    final label (Criteria not established / Causality hold / None / …).
     """
     features = features_from_answers(answers)
     bundle = _episode_bundle(features)
@@ -482,8 +551,9 @@ def determine_diagnosis(answers: dict[str, Any]) -> list[str]:
     mde_symptom = bool(mde.get("symptom_met"))
     has_mania = mania_status == "met"
     has_hypo = hypo_status == "met"
+    route_complete = mood_route_is_complete(answers)
 
-    # Row 6 — causality hold for any primary mood direction.
+    # Row 6 — causality hold when a contributor is endorsed YES.
     if excl_status == "possible_causal":
         return ["Causality hold"]
 
@@ -528,30 +598,41 @@ def determine_diagnosis(answers: dict[str, Any]) -> list[str]:
 
     # Row 5 — do not finalize MDD while bipolar assessment incomplete.
     if mde_symptom and bipolar_unknown:
+        if route_complete:
+            return _resolve_incomplete_when_route_complete(bundle)
         return ["Complete bipolar assessment"]
 
-    # Exclusion UNSURE / unanswered blocks finalize of MDD / BP labels.
+    # Answered UNSURE on exclusions = finished screen, not Incomplete assessment.
+    # Hold primary mood labels for clinician review when an episode is otherwise in play.
+    if excl_status == "unsure" and (mde_symptom or has_mania or has_hypo):
+        return ["Causality hold"]
+
+    # Unanswered exclusions (not yet asked) while MDE otherwise looks met.
     if excl_status == "unknown" and mde_symptom and bipolar_cleared_negative:
+        if route_complete:
+            return _resolve_incomplete_when_route_complete(bundle)
         return ["Incomplete assessment"]
 
     # Row 1 — MDD.
     if mde_symptom and bipolar_cleared_negative and excl_status == "cleared":
         return ["MDD"]
 
-    # Row 7 — subthreshold MDE only.
+    # Row 7 — subthreshold MDE (cleared or answered-unsure exclusions).
     if (
         mde_status == "subthreshold"
         and bipolar_cleared_negative
-        and excl_status == "cleared"
+        and excl_status in {"cleared", "unsure"}
     ):
         return ["Criteria not established"]
 
-    # Row 10 — incomplete assessment.
+    # Row 10 — Incomplete assessment only while the route still has unanswered items.
     if (
         mde_status == "unknown_incomplete"
         or bipolar_unknown
         or excl_status == "unknown"
     ):
+        if route_complete:
+            return _resolve_incomplete_when_route_complete(bundle)
         return ["Incomplete assessment"]
 
     return ["None"]
@@ -567,7 +648,9 @@ def build_diagnosis_report(answers: dict[str, Any]) -> dict[str, Any]:
     mania = bundle["mania"]
     hypomania = bundle["hypomania"]
     exclusions = bundle["exclusions"]
-    labels = determine_diagnosis(features)
+    # Pass original answers (not flattened features) so route-completeness
+    # can suppress Incomplete assessment after 100% coverage.
+    labels = determine_diagnosis(answers)
     primary = labels[0] if labels else "None"
     # Map longitudinal BP-I variant to the stable Bipolar I primary for session storage
     # while preserving the decision-table engine_result wording.
@@ -584,6 +667,7 @@ def build_diagnosis_report(answers: dict[str, Any]) -> dict[str, Any]:
             "Not a clinical diagnosis — clinician verification required."
         ),
         "bipolar_block_open": bipolar_block_should_open(features),
+        "route_complete": mood_route_is_complete(answers),
         "features": features,
         "statuses": {
             "mde": mde.get("status"),
@@ -776,10 +860,12 @@ def _decisions_for_qid(
     *,
     features: dict[str, Any],
     report: dict[str, Any],
+    payload: dict[str, Any] | None = None,
 ) -> list[str]:
     """What this answer contributed to routing / criteria (clinician-readable)."""
     decisions: list[str] = []
     val_u = str(value).strip().upper() if value is not None else ""
+    payload = payload if isinstance(payload, dict) else {}
 
     for domain, qids in MDE_DOMAINS.items():
         if qid not in qids:
@@ -851,7 +937,41 @@ def _decisions_for_qid(
         elif val_u in {"ABSENT", "NO"}:
             decisions.append(f"Activation severity: {label} denied")
     elif qid == "D18":
-        if val_u == "PRESENT":
+        source = str(payload.get("source") or "")
+        later = bool(payload.get("later_safety_interrupt"))
+        tqid = str(payload.get("trigger_qid") or "")
+        tresp = str(
+            payload.get("trigger_response") or payload.get("trigger_evidence") or ""
+        )[:160]
+        tevidence = str(payload.get("trigger_evidence") or "")[:160]
+        if later:
+            if val_u == "ABSENT":
+                decisions.append(
+                    "Safety screen was negative on D18 (ABSENT) at the time of asking"
+                )
+            elif val_u == "PRESENT":
+                decisions.append("D18 had endorsed death/self-harm thoughts")
+            elif val_u == "UNCERTAIN":
+                decisions.append("D18 was uncertain at the time of asking")
+            else:
+                decisions.append(f"D18 stored as {val_u or 'unknown'} before later interrupt")
+            decisions.append(
+                f"Later AI safety scan triggered on response to "
+                f"{tqid or 'a subsequent question'}"
+            )
+            if tresp:
+                decisions.append(f"Triggering reply: “{tresp}”")
+            if tevidence and tevidence.lower() not in (tresp or "").lower():
+                decisions.append(f"Evidence: “{tevidence}”")
+            decisions.append("Suicide-risk ladder opened from that later interrupt")
+        elif source == "safety_interrupt" or payload.get("safety_interrupt"):
+            decisions.append(
+                f"D18 skipped — AI safety scan already triggered on {tqid or 'prior question'}"
+            )
+            if tresp:
+                decisions.append(f"Triggering reply: “{tresp}”")
+            decisions.append("Suicide-risk ladder opened without asking D18")
+        elif val_u == "PRESENT":
             decisions.append(
                 "Safety gate open — death/self-harm thoughts endorsed; SR ladder inserted"
             )
@@ -941,15 +1061,19 @@ def build_interview_trail(
     answers: dict[str, Any],
     *,
     report: dict[str, Any] | None = None,
+    safety_trigger: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """
     Per-question clinician audit trail:
     question asked → patient reply → stored value → routing/criteria decisions.
+
+    When an AI safety scan fired, ``safety_trigger`` (qid / question / response)
+    is injected as a visible trail card and used to annotate D18 skips.
     """
     from .mood_mvp_questions import mvp_required_ids, patient_facing_text
 
     features = features_from_answers(answers)
-    report = report or build_diagnosis_report(features)
+    report = report or build_diagnosis_report(answers)
 
     order = list(mvp_required_ids(answers))
     seen = set(order)
@@ -958,13 +1082,116 @@ def build_interview_trail(
             order.append(qid)
             seen.add(qid)
 
+    trigger = safety_trigger if isinstance(safety_trigger, dict) else {}
+    # Recover trigger from D18 payload when session fields were not passed.
+    d18_payload = answers.get("D18") if isinstance(answers.get("D18"), dict) else {}
+    if not trigger.get("qid") and not trigger.get("response"):
+        if d18_payload.get("later_safety_interrupt") and (
+            d18_payload.get("trigger_qid") or d18_payload.get("trigger_response")
+        ):
+            trigger = {
+                "qid": d18_payload.get("trigger_qid") or "",
+                "question": d18_payload.get("trigger_question") or "",
+                "response": d18_payload.get("trigger_response") or "",
+                "reason": d18_payload.get("trigger_reason")
+                or "AI safety scan after D18",
+                "evidence": d18_payload.get("trigger_evidence")
+                or d18_payload.get("trigger_response")
+                or "",
+                "later_interrupt": True,
+            }
+        elif d18_payload.get("safety_interrupt"):
+            trigger = {
+                "qid": d18_payload.get("trigger_qid") or "",
+                "question": d18_payload.get("trigger_question") or "",
+                "response": d18_payload.get("trigger_response")
+                or d18_payload.get("raw")
+                or d18_payload.get("evidence")
+                or "",
+                "reason": "AI safety scan interrupt",
+                "evidence": d18_payload.get("trigger_evidence")
+                or d18_payload.get("evidence")
+                or "",
+            }
+
     trail: list[dict[str, Any]] = []
-    for idx, qid in enumerate(order, start=1):
+    n = 0
+
+    def _append(row: dict[str, Any]) -> None:
+        nonlocal n
+        n += 1
+        row["n"] = n
+        trail.append(row)
+
+    # Lead with the interrupt card when present so clinicians see why safety opened.
+    if (trigger.get("qid") or trigger.get("response") or trigger.get("question")) and (
+        d18_payload.get("source") == "safety_interrupt"
+        or d18_payload.get("safety_interrupt")
+        or d18_payload.get("later_safety_interrupt")
+        or trigger.get("later_interrupt")
+        or trigger.get("reason")
+    ):
+        tqid = str(trigger.get("qid") or "")
+        later = bool(
+            trigger.get("later_interrupt") or d18_payload.get("later_safety_interrupt")
+        )
+        d18_prior = str(
+            d18_payload.get("value") or trigger.get("d18_prior_value") or ""
+        ).strip().upper()
+        lead_decisions = [
+            "AI safety scan triggered on this reply",
+            (
+                f"Opened suicide-risk ladder from {tqid}"
+                if tqid
+                else "Opened suicide-risk ladder"
+            ),
+        ]
+        if later:
+            lead_decisions.append(
+                f"D18 had been answered {d18_prior or 'earlier'} — "
+                f"safety reopened from this later reply"
+            )
+        elif (
+            d18_payload.get("source") == "safety_interrupt"
+            or d18_payload.get("safety_interrupt")
+        ):
+            lead_decisions.append("D18 skipped — already covered by this interrupt")
+        _append(
+            {
+                "question_id": tqid or "SAFETY_SCAN",
+                "block": "safety",
+                "feature": "safety_interrupt_trigger",
+                "feature_label": "Safety scan trigger",
+                "question": (
+                    str(trigger.get("question") or "").strip()
+                    or (patient_facing_text(tqid) if tqid else "Safety scan trigger")
+                )[:400],
+                "patient_said": str(trigger.get("response") or trigger.get("evidence") or "")[
+                    :500
+                ],
+                "evidence": str(trigger.get("evidence") or trigger.get("response") or "")[:400],
+                "stored_value": "SAFETY_INTERRUPT",
+                "pending": False,
+                "decisions": lead_decisions,
+                "tone": "safety",
+                "safety_interrupt": True,
+                "trigger_qid": tqid,
+                "later_interrupt": later,
+            }
+        )
+
+    for qid in order:
         spec = MVP_QUESTIONS.get(qid)
         payload = answers.get(qid) if isinstance(answers.get(qid), dict) else {}
         payload = payload or {}
         value = payload.get("value")
         pending = value in (None, "", "unknown")
+        interrupted = bool(payload.get("safety_interrupt")) or str(
+            payload.get("source") or ""
+        ) == "safety_interrupt_trigger"
+        # Avoid duplicating the trigger card for the same qid.
+        if interrupted and pending and trail and trail[0].get("trigger_qid") == qid:
+            continue
         feature = payload.get("feature") or (spec.feature if spec else "")
         asked = (
             (payload.get("asked") or "").strip()
@@ -973,13 +1200,32 @@ def build_interview_trail(
         )
         raw = str(payload.get("raw") or "").strip()
         evidence = (payload.get("evidence") or "").strip()
-        decisions = (
-            []
-            if pending
-            else _decisions_for_qid(qid, value, features=features, report=report)
-        )
+        if pending and interrupted:
+            decisions = [
+                "Patient reply triggered AI safety scan — not scored as a mood-item endorsement",
+                "Suicide-risk ladder opened; this item remains unanswered for later resume",
+            ]
+        elif pending:
+            decisions = []
+        else:
+            decisions = _decisions_for_qid(
+                qid,
+                value,
+                features=features,
+                report=report,
+                payload=payload,
+            )
         tone = "pending"
-        if not pending:
+        if interrupted or (
+            qid == "D18"
+            and (
+                str(payload.get("source") or "") == "safety_interrupt"
+                or payload.get("safety_interrupt")
+                or payload.get("later_safety_interrupt")
+            )
+        ):
+            tone = "safety"
+        elif not pending:
             if qid == "D18" and str(value).upper() in {"PRESENT", "UNCERTAIN"}:
                 tone = "safety"
             elif str(qid).startswith("SR"):
@@ -991,9 +1237,8 @@ def build_interview_trail(
             else:
                 tone = "recorded"
 
-        trail.append(
+        _append(
             {
-                "n": idx,
                 "question_id": qid,
                 "block": spec.block.value if spec else "",
                 "feature": feature,
@@ -1003,18 +1248,30 @@ def build_interview_trail(
                     or str(feature or "").replace("_", " ")
                 ),
                 "question": asked[:400],
-                "patient_said": raw[:500] or (None if pending else str(value)),
+                "patient_said": raw[:500]
+                or (None if pending and not interrupted else (None if pending else str(value))),
                 "evidence": evidence[:400],
-                "stored_value": None if pending else value,
-                "pending": pending,
+                "stored_value": (
+                    "SAFETY_INTERRUPT"
+                    if pending and interrupted
+                    else (None if pending else value)
+                ),
+                "pending": pending and not interrupted,
                 "decisions": decisions,
                 "tone": tone,
+                "safety_interrupt": interrupted
+                or str(payload.get("source") or "") == "safety_interrupt",
+                "trigger_qid": payload.get("trigger_qid") or "",
             }
         )
     return trail
 
 
-def build_clinician_cds(answers: dict[str, Any]) -> dict[str, Any]:
+def build_clinician_cds(
+    answers: dict[str, Any],
+    *,
+    safety_trigger: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """
     Clinician-facing Mood MVP clinical decision support overview.
 
@@ -1023,7 +1280,9 @@ def build_clinician_cds(answers: dict[str, Any]) -> dict[str, Any]:
     from .mood_mvp_questions import mvp_required_ids
 
     features = features_from_answers(answers)
-    report = build_diagnosis_report(features)
+    # Pass answer payloads (not flattened features) so 100% route completion
+    # can suppress Incomplete assessment.
+    report = build_diagnosis_report(answers)
     mde = report["criteria"]["major_depressive_episode"]
     mania = report["criteria"]["manic_episode"]
     hypo = report["criteria"]["hypomanic_episode"]
@@ -1112,7 +1371,8 @@ def build_clinician_cds(answers: dict[str, Any]) -> dict[str, Any]:
                 "possible_causal": (
                     "Causality screen positive — substance / medication / medical"
                 ),
-                "unknown": "Causality screens incomplete or uncertain",
+                "unsure": "Causality screens answered but still uncertain",
+                "unknown": "Causality screens not yet answered",
             }.get(
                 exclusions.get("status"),
                 "Causality screens not established",
@@ -1247,6 +1507,7 @@ def build_clinician_cds(answers: dict[str, Any]) -> dict[str, Any]:
             "unknown_incomplete": "NOT ESTABLISHED",
             "possible_causal": "POSSIBLE CAUSAL",
             "cleared": "CLEARED",
+            "unsure": "UNSURE",
             "unknown": "UNKNOWN",
         }
         return mapping.get(status or "", "NOT ESTABLISHED")
@@ -1321,12 +1582,100 @@ def build_clinician_cds(answers: dict[str, Any]) -> dict[str, Any]:
                 if safety_level == "red"
                 else "No acute safety escalation triggered"
             ),
+            "trigger": _safety_trigger_view(answers, safety_trigger),
         },
         "rule_outs": rule_outs,
         "findings": _findings_inventory(answers),
         "evidence": _evidence_entries(answers),
-        "interview_trail": build_interview_trail(answers, report=report),
+        "interview_trail": build_interview_trail(
+            answers,
+            report=report,
+            safety_trigger=safety_trigger or _safety_trigger_view(answers, None),
+        ),
         "unresolved": unresolved,
         "criteria": report["criteria"],
     }
+
+
+def _safety_trigger_view(
+    answers: dict[str, Any],
+    safety_trigger: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Normalize safety-trigger Q/A for CDS + trail (session or D18 skip payload)."""
+    trigger = dict(safety_trigger or {})
+    d18 = answers.get("D18") if isinstance(answers.get("D18"), dict) else {}
+    d18_val = str(d18.get("value") or "").strip().upper()
+    later = bool(d18.get("later_safety_interrupt"))
+    if not trigger.get("qid") and not trigger.get("response"):
+        if later and (d18.get("trigger_qid") or d18.get("trigger_response")):
+            trigger = {
+                "qid": d18.get("trigger_qid") or "",
+                "question": d18.get("trigger_question") or "",
+                "response": d18.get("trigger_response") or "",
+                "evidence": d18.get("trigger_evidence")
+                or d18.get("trigger_response")
+                or "",
+                "reason": (
+                    d18.get("trigger_reason")
+                    or (
+                        f"AI safety scan after D18 {d18_val or 'answered'} "
+                        f"— triggered on {d18.get('trigger_qid') or 'later question'}"
+                    )
+                ),
+                "d18_skipped": False,
+                "d18_prior_value": d18_val,
+                "later_interrupt": True,
+            }
+        elif (
+            d18.get("safety_interrupt") or d18.get("source") == "safety_interrupt"
+        ) and not later:
+            trigger = {
+                "qid": d18.get("trigger_qid") or "",
+                "question": d18.get("trigger_question") or "",
+                "response": d18.get("trigger_response")
+                or d18.get("raw")
+                or d18.get("evidence")
+                or "",
+                "evidence": d18.get("trigger_evidence") or d18.get("evidence") or "",
+                "reason": "AI safety scan interrupt — D18 skipped",
+                "d18_skipped": True,
+            }
+        elif d18_val in {"PRESENT", "UNCERTAIN"}:
+            trigger = {
+                "qid": "D18",
+                "question": d18.get("asked") or "",
+                "response": d18.get("raw") or d18.get("evidence") or "",
+                "evidence": d18.get("evidence") or "",
+                "reason": "D18 safety gate",
+                "d18_skipped": False,
+            }
+    # Session-passed trigger after D18 ABSENT: keep prior-value context.
+    if later and (trigger.get("qid") or trigger.get("response")):
+        trigger.setdefault("later_interrupt", True)
+        trigger.setdefault("d18_prior_value", d18_val)
+        if not trigger.get("reason"):
+            trigger["reason"] = (
+                f"AI safety scan after D18 {d18_val or 'answered'} "
+                f"— triggered on {trigger.get('qid') or 'later question'}"
+            )
+    if trigger.get("qid") or trigger.get("response") or trigger.get("question"):
+        return {
+            "qid": str(trigger.get("qid") or ""),
+            "question": str(trigger.get("question") or "")[:400],
+            "response": str(trigger.get("response") or "")[:500],
+            "evidence": str(trigger.get("evidence") or "")[:400],
+            "reason": str(trigger.get("reason") or "")[:240],
+            "d18_skipped": bool(
+                trigger.get("d18_skipped")
+                or (
+                    (d18.get("source") == "safety_interrupt" or d18.get("safety_interrupt"))
+                    and not later
+                )
+            ),
+            "later_interrupt": bool(trigger.get("later_interrupt") or later),
+            "d18_prior_value": str(
+                trigger.get("d18_prior_value") or (d18_val if later else "") or ""
+            ),
+        }
+    return {}
 

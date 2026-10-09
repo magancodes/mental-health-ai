@@ -95,7 +95,8 @@ class RoutingRulesTests(unittest.TestCase):
 
         self.assertEqual(decision.question_id, "VR01")
         self.assertEqual(decision.reason_code, "safety_unresolved")
-        self.assertIn("VR01", decision.unresolved or [decision.question_id])
+        self.assertEqual(decision.priority, "safety")
+        self.assertIn("VR01", decision.candidates or (decision.question_id,))
 
     def test_opened_pathway_blocks_completion_until_important_item_resolved(self):
         """Legacy inventory still opens D09 after reduced sleep — routing only."""
@@ -124,9 +125,20 @@ class RoutingRulesTests(unittest.TestCase):
         self.assertTrue(session.complete)
 
     def test_complete_core_without_open_pathway_can_close(self):
+        """Spine done and M00 discriminators resolved → legacy router may close."""
         session = Session()
         session.turns.append(Turn(role="user", text="I have been stressed"))
-        session.answers = core_answers()
+        # OPEN opens the M00 pathway; fill its important discriminators so the
+        # legacy adaptive router is truly clear to close.
+        session.answers = {
+            **core_answers(),
+            "M02": answer("no"),
+            "D01": answer("no"),
+            "D02": answer("no"),
+            "D03": answer("no"),
+            "B01": answer("no"),
+            "M01": answer("no"),
+        }
 
         decision = choose_next_question(session)
 
@@ -160,20 +172,24 @@ class RoutingRulesTests(unittest.TestCase):
         self.assertEqual(session.last_question_id, "OPEN")
 
 
-class FakeAdaptiveClient:
+class FakeMoodMvpClient:
+    """Mood MVP turn path: safety scan + single-question normalize only."""
+
     def __init__(self):
         self.stream_called = False
+        self.json_calls = 0
 
     async def chat_json(self, messages, **kwargs):
+        self.json_calls += 1
+        # First call is usually safety scan; later calls are normalize.
+        blob = " ".join(str(m.get("content") or "") for m in messages).lower()
+        if "safety" in blob or "suicid" in blob:
+            return {"triggered": False, "evidence": "", "reason": ""}
         return {
-            "updates": {
-                "OPEN": {"value": "sleeping only three hours but not tired", "confidence": 0.99},
-                "M00": {"value": "more energetic than usual", "confidence": 0.95},
-                "D04": {"value": "sleeping only three hours", "confidence": 0.99},
-                "D09": {"value": "not tired", "confidence": 0.99},
-            },
-            "safety_signals": [],
-            "enough_for_wrap": False,
+            "normalized": "low",
+            "value": "low",
+            "evidence": "feeling low",
+            "confidence": 0.9,
         }
 
     async def chat_stream(self, messages, **kwargs):
@@ -182,25 +198,36 @@ class FakeAdaptiveClient:
 
 
 class IntegratedTurnTests(unittest.IsolatedAsyncioTestCase):
-    async def test_finalized_response_extracts_then_routes_to_exact_approved_question(self):
+    async def test_mood_mvp_turn_normalizes_current_only_and_advances(self):
         session = Session()
-        client = FakeAdaptiveClient()
+        session.current_qid = "M00"
+        client = FakeMoodMvpClient()
         with patch("karma.notes.refresh_and_save", return_value={}):
-            events = [
-                event
-                async for event in stream_voice_turn(
-                    client,
-                    session,
-                    "I'm sleeping only three hours but I'm not tired.",
-                )
-            ]
+            with patch(
+                "karma.interviewer.normalize_answer",
+                return_value={
+                    "normalized": "low",
+                    "evidence": "feeling low",
+                    "confidence": 0.9,
+                },
+            ):
+                events = [
+                    event
+                    async for event in stream_voice_turn(
+                        client,
+                        session,
+                        "I've been feeling low for a while.",
+                    )
+                ]
 
         final = events[-1]
         self.assertFalse(client.stream_called)
-        self.assertEqual(session.last_question_id, "B01")
-        self.assertIn(BY_ID["B01"].text, final["assistant"])
-        self.assertEqual(session.routing_log[-1]["reason_code"], "new_pathway_discriminator")
-        self.assertFalse(final["done"])
+        self.assertEqual((session.answers.get("M00") or {}).get("value"), "low")
+        # Only the current Mood MVP item is credited — no multi-ID extract.
+        self.assertNotIn("D04", session.answers)
+        self.assertEqual(session.current_qid, "M03")
+        self.assertFalse(final.get("done"))
+        self.assertIn("assistant", final)
 
 
 if __name__ == "__main__":

@@ -673,6 +673,9 @@ Hard rules:
   Criteria not established, Causality hold, Longitudinal review, Evaluate mania, None,
   Safety triggered), still_missing MUST list the concrete gaps that block a primary mood label.
   Prefer the provided still_missing_hints and unresolved lists when present.
+- Do NOT repeat still_missing content inside sections (no "What is still missing" /
+  "What still blocks" section). Gaps belong only in the still_missing array.
+- Deduplicate: one bullet per clinical gap (do not paraphrase the same F07 / MEDC01 / MDE gap twice).
 - For finalized MDD / Bipolar I / Bipolar II, still_missing may be an empty list.
 
 Context (JSON):
@@ -694,6 +697,116 @@ _INCOMPLETE_RATIONALE_PRIMARIES = frozenset(
 )
 
 
+_STILL_MISSING_TOPIC_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(
+            r"\bsub01\b|substance\s+(causality|contribution|contributor|screen|use)",
+            re.I,
+        ),
+        "excl_substance",
+    ),
+    (
+        re.compile(
+            r"\bmed01\b|medication\s+(causality|contribution|contributor|screen)",
+            re.I,
+        ),
+        "excl_medication",
+    ),
+    (
+        re.compile(
+            r"\bmedc01\b|medical\s*/?\s*neurolog|medical\s+(causality|contribution|contributor|screen)",
+            re.I,
+        ),
+        "excl_medical",
+    ),
+    (re.compile(r"major exclusions|exclusions (answered|not cleared)", re.I), "excl_generic"),
+    (
+        re.compile(
+            r"hold primary mood label|pending clinician causality|causality review required",
+            re.I,
+        ),
+        "excl_generic",
+    ),
+    (re.compile(r"\bf07\b|functional (impact|impairment)", re.I), "f07"),
+    (re.compile(r"subthreshold|full episode criteria not met", re.I), "mde_subthreshold"),
+    (re.compile(r"depressed mood or anhedonia|core depressive", re.I), "mde_core"),
+    (re.compile(r"fewer than 5|depressive domains", re.I), "mde_domains"),
+    (re.compile(r"\bd19\b|same[- ]period", re.I), "d19"),
+    (re.compile(r"\bd20\b|duration|two weeks|2 weeks", re.I), "d20"),
+    (re.compile(r"provisional direction|criteria incomplete", re.I), "provisional"),
+    (re.compile(r"bipolar|activation assessment incomplete|do not finalize mdd", re.I), "bipolar"),
+    (re.compile(r"\bb03\b|activation duration", re.I), "b03"),
+    (re.compile(r"\bb04\b|baseline change", re.I), "b04"),
+    (re.compile(r"evaluate mania|psychosis during", re.I), "evaluate_mania"),
+    (re.compile(r"longitudinal|bipolar ii", re.I), "longitudinal"),
+    (re.compile(r"safety interrupt|mood route abandoned", re.I), "safety"),
+)
+
+
+def _still_missing_topic(text: str) -> str:
+    """Stable topic key for near-duplicate still_missing bullets."""
+    raw = (text or "").strip()
+    if not raw:
+        return ""
+    for pattern, key in _STILL_MISSING_TOPIC_PATTERNS:
+        if pattern.search(raw):
+            return key
+    # Fallback: normalized alphanumeric stem
+    stem = re.sub(r"[^a-z0-9]+", " ", raw.lower()).strip()
+    words = [w for w in stem.split() if len(w) > 2][:6]
+    return " ".join(words)
+
+
+def _still_missing_specificity(text: str) -> int:
+    """Prefer bullets that name question ids / concrete screens."""
+    t = text or ""
+    score = 0
+    if re.search(r"\b(SUB01|MED01|MEDC01|F07|D19|D20|B01|B03|B04)\b", t):
+        score += 3
+    if ":" in t:
+        score += 1
+    if len(t) > 40:
+        score += 1
+    return score
+
+
+def _dedupe_still_missing(items: list[str], *, limit: int = 8) -> list[str]:
+    """
+    One bullet per clinical gap. Near-paraphrases collapse to the more specific line.
+    """
+    best_by_topic: dict[str, str] = {}
+    order: list[str] = []
+    for raw in items:
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        # Drop generic provisional boilerplate from unresolved / LLM.
+        if text.lower().startswith("provisional direction not established"):
+            continue
+        topic = _still_missing_topic(text) or text.lower()
+        # Generic exclusion summary is redundant once a specific screen is listed.
+        if topic == "excl_generic" and any(
+            k.startswith("excl_") and k != "excl_generic" for k in best_by_topic
+        ):
+            continue
+        prior = best_by_topic.get(topic)
+        if prior is None:
+            best_by_topic[topic] = text
+            order.append(topic)
+            continue
+        if _still_missing_specificity(text) > _still_missing_specificity(prior):
+            best_by_topic[topic] = text
+        # else keep prior (first / more specific)
+
+    # If we later added a specific exclusion, drop the generic one.
+    if any(k.startswith("excl_") and k != "excl_generic" for k in best_by_topic):
+        order = [t for t in order if t != "excl_generic"]
+        best_by_topic.pop("excl_generic", None)
+
+    out = [best_by_topic[t] for t in order if t in best_by_topic]
+    return out[:limit]
+
+
 def _still_missing_items(ctx: dict[str, Any]) -> list[str]:
     """
     Deterministic 'what is still missing' bullets from CDS / engine context.
@@ -710,14 +823,11 @@ def _still_missing_items(ctx: dict[str, Any]) -> list[str]:
             return []
 
     out: list[str] = []
-    seen: set[str] = set()
 
     def _add(text: str) -> None:
         t = (text or "").strip()
-        if not t or t in seen:
-            return
-        seen.add(t)
-        out.append(t)
+        if t:
+            out.append(t)
 
     statuses = ctx.get("statuses") or {}
     criteria = ctx.get("criteria") or {}
@@ -730,7 +840,8 @@ def _still_missing_items(ctx: dict[str, Any]) -> list[str]:
 
     # --- Exclusions ---
     excl_status = statuses.get("exclusions") or excl_c.get("status")
-    if excl_status == "unknown":
+    specific_excl = False
+    if excl_status in {"unknown", "unsure"}:
         for feature, label in (
             ("substance", "Substance causality screen (SUB01)"),
             ("medication", "Medication causality screen (MED01)"),
@@ -738,22 +849,22 @@ def _still_missing_items(ctx: dict[str, Any]) -> list[str]:
         ):
             line = str(rule_outs.get(feature) or "").lower()
             raw = excl_c.get(feature)
-            if raw is None or line in {
-                "uncertain",
-                "not asked / not established",
-                "",
-            }:
-                if raw == "UNSURE" or "uncertain" in line:
-                    _add(f"{label}: still UNSURE — clarify before finalizing a primary mood label")
-                elif raw is None or "not asked" in line or "not established" in line:
-                    _add(f"{label}: not answered / not established")
-                else:
-                    _add(f"{label}: not cleared")
-        if not any("causality" in x.lower() or "SUB01" in x or "MED01" in x for x in out):
-            _add(
-                "Major exclusions not cleared (UNSURE or unanswered) — "
-                "blocks MDD finalization"
-            )
+            if raw == "UNSURE" or "uncertain" in line:
+                _add(f"{label}: still UNSURE — clarify before finalizing a primary mood label")
+                specific_excl = True
+            elif raw is None or "not asked" in line or "not established" in line:
+                _add(f"{label}: not answered / not established")
+                specific_excl = True
+        if not specific_excl:
+            if excl_status == "unsure":
+                _add(
+                    "Major exclusions answered UNSURE — primary mood label held for clinician review"
+                )
+            else:
+                _add(
+                    "Major exclusions not cleared (unanswered) — "
+                    "blocks MDD finalization"
+                )
     elif excl_status == "possible_causal":
         for feature, label in (
             ("substance", "Substance contribution (SUB01)"),
@@ -764,7 +875,8 @@ def _still_missing_items(ctx: dict[str, Any]) -> list[str]:
                 rule_outs.get(feature) or ""
             ).lower():
                 _add(f"{label}: endorsed YES — clinician causality review required")
-        if not any("clinician causality" in x.lower() for x in out):
+                specific_excl = True
+        if not specific_excl:
             _add("Possible causal substance / medication / medical factor — hold primary label")
 
     # --- MDE gaps ---
@@ -787,8 +899,9 @@ def _still_missing_items(ctx: dict[str, Any]) -> list[str]:
         if not mde_c.get("duration_two_weeks"):
             _add("Episode duration ≥2 weeks (D20 / M03) not established")
         if not mde_c.get("impairment"):
+            # F07 gap is the concrete blocker; skip a second "subthreshold" paraphrase.
             _add("Clinically significant functional impairment (F07) not established")
-        if mde_status == "subthreshold":
+        elif mde_status == "subthreshold":
             _add("MDE remains subthreshold — full episode criteria not met")
 
     # --- Bipolar / activation gaps ---
@@ -851,12 +964,11 @@ def _still_missing_items(ctx: dict[str, Any]) -> list[str]:
     # Prefer engine unresolved hints (already clinician-worded).
     for tip in ctx.get("unresolved") or []:
         tip_s = str(tip).strip()
-        # Skip generic boilerplate already covered by caveats.
         if tip_s.startswith("Provisional direction not established"):
             continue
         _add(tip_s)
 
-    return out[:8]
+    return _dedupe_still_missing(out, limit=8)
 
 
 def _cds_rationale_context(session: Session) -> dict[str, Any]:
@@ -1175,18 +1287,12 @@ def build_cds_ai_rationale_fallback(session: Session) -> dict[str, Any]:
             }
         )
 
-    # Completeness / gaps
+    # Completeness only — gap bullets live solely in still_missing (UI list),
+    # not also as a section body (that duplicated "What is still missing").
     pct = ctx.get("completeness_pct")
     answered = ctx.get("answered_count")
     required = ctx.get("required_count")
-    if still_missing:
-        sections.append(
-            {
-                "title": "What still blocks finalization",
-                "body": " ".join(still_missing[:4]),
-            }
-        )
-    elif pct is not None and required:
+    if not still_missing and pct is not None and required:
         sections.append(
             {
                 "title": "Completeness",
@@ -1230,12 +1336,21 @@ def build_cds_ai_rationale_fallback(session: Session) -> dict[str, Any]:
         seen_f.add(k)
         uniq_factors.append(f)
 
-    missing_set = set(still_missing)
-    caveats = [
-        str(u).strip()
-        for u in (ctx.get("unresolved") or [])
-        if str(u).strip() and str(u).strip() not in missing_set
-    ][:2]
+    still_missing = _dedupe_still_missing(still_missing, limit=8)
+    missing_topics = {_still_missing_topic(x) for x in still_missing}
+    caveats = []
+    for u in ctx.get("unresolved") or []:
+        tip = str(u).strip()
+        if not tip or tip.lower().startswith("provisional direction not established"):
+            continue
+        topic = _still_missing_topic(tip)
+        if topic and topic in missing_topics:
+            continue
+        if tip in still_missing:
+            continue
+        caveats.append(tip)
+        if len(caveats) >= 2:
+            break
     caveats.append(
         "Provisional screening result from the Mood MVP rule engine — clinician verification required."
     )
@@ -1278,37 +1393,36 @@ def _merge_still_missing(
     *,
     primary: str,
 ) -> list[str]:
-    """Prefer LLM wording, but always keep deterministic gaps for incomplete results."""
+    """
+    Merge LLM + deterministic gaps with topic-level dedupe.
+
+    Prefer the more specific line (usually the deterministic one with question ids).
+    """
     llm_items: list[str] = []
     if isinstance(from_llm, list):
         llm_items = [str(x).strip()[:220] for x in from_llm if str(x).strip()][:8]
 
     if primary not in _INCOMPLETE_RATIONALE_PRIMARIES:
-        return llm_items
+        return _dedupe_still_missing(llm_items, limit=8)
 
-    if not deterministic:
-        return llm_items
+    # Deterministic first so specific F07 / MEDC01 lines win over LLM paraphrases.
+    return _dedupe_still_missing(list(deterministic) + llm_items, limit=8)
 
-    if not llm_items:
-        return list(deterministic)[:8]
 
-    out: list[str] = []
-    seen_lower: set[str] = set()
-    for item in llm_items + list(deterministic):
-        key = item.lower()
-        if key in seen_lower:
+_STILL_MISSING_SECTION_TITLES = re.compile(
+    r"still\s+(missing|blocks)|what\s+is\s+still|gaps?\s+remaining|unresolved\s+criteria",
+    re.I,
+)
+
+
+def _strip_still_missing_sections(sections: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Drop narrative sections that restate the still_missing bullet list."""
+    out: list[dict[str, str]] = []
+    for sec in sections or []:
+        title = str(sec.get("title") or "")
+        if _STILL_MISSING_SECTION_TITLES.search(title):
             continue
-        skip = False
-        for prior in seen_lower:
-            if len(key) > 24 and (key in prior or prior in key):
-                skip = True
-                break
-        if skip:
-            continue
-        seen_lower.add(key)
-        out.append(item)
-        if len(out) >= 8:
-            break
+        out.append(sec)
     return out
 
 
@@ -1340,14 +1454,10 @@ async def write_cds_ai_rationale(
     ):
         return session.cds_ai_rationale
 
-    if not session.complete and not session.mvp_complete():
-        return None
-
-    try:
-        pct = float(session.coverage_pct())
-    except Exception:
-        pct = 0.0
-    if pct < 100.0 and not session.mvp_complete():
+    # AI clinical rationale only after every Mood MVP route item is answered.
+    # Do not trust session.complete alone — coverage_pct() short-circuits to 100
+    # when complete=True even if required questions remain.
+    if not session.mvp_complete():
         return None
 
     rationale = build_cds_ai_rationale_fallback(session)
@@ -1399,25 +1509,39 @@ async def write_cds_ai_rationale(
                     sections = list(rationale.get("sections") or [])
                 if not lead:
                     lead = str(rationale.get("lead") or "")
+                sections = _strip_still_missing_sections(
+                    sections or rationale.get("sections") or []
+                )
+                missing_topics = {_still_missing_topic(x) for x in still_missing}
+                if isinstance(caveats, list):
+                    filtered_caveats: list[str] = []
+                    for c in caveats:
+                        tip = str(c).strip()[:220]
+                        if not tip:
+                            continue
+                        topic = _still_missing_topic(tip)
+                        if topic and topic in missing_topics:
+                            continue
+                        if tip in still_missing:
+                            continue
+                        filtered_caveats.append(tip)
+                        if len(filtered_caveats) >= 4:
+                            break
+                else:
+                    filtered_caveats = list(rationale.get("caveats") or [])
                 rationale = {
                     "schema_version": _CDS_RATIONALE_SCHEMA,
                     "headline": headline[:120],
                     "lead": lead[:600],
-                    "sections": sections or rationale.get("sections") or [],
-                    "summary": _compose_summary(
-                        lead, sections or rationale.get("sections") or []
-                    ),
+                    "sections": sections,
+                    "summary": _compose_summary(lead, sections),
                     "key_factors": (
                         [str(x).strip()[:220] for x in factors if str(x).strip()][:6]
                         if isinstance(factors, list)
                         else rationale["key_factors"]
                     ),
                     "still_missing": still_missing,
-                    "caveats": (
-                        [str(x).strip()[:220] for x in caveats if str(x).strip()][:4]
-                        if isinstance(caveats, list)
-                        else rationale["caveats"]
-                    ),
+                    "caveats": filtered_caveats,
                     "source": "ai",
                     "primary": rationale.get("primary"),
                     "engine_result": rationale.get("engine_result"),
@@ -1730,6 +1854,9 @@ def _record(session: Session) -> dict[str, Any]:
         "safety_sr13_detail": session.safety_sr13_detail,
         "safety_trigger_evidence": session.safety_trigger_evidence,
         "safety_trigger_reason": session.safety_trigger_reason,
+        "safety_trigger_qid": session.safety_trigger_qid,
+        "safety_trigger_question": session.safety_trigger_question,
+        "safety_trigger_response": session.safety_trigger_response,
         "features": dict(session.features),
         "pathway": list(session.pathway),
         "clinician_meta": {
@@ -1740,6 +1867,9 @@ def _record(session: Session) -> dict[str, Any]:
             "safety_sr13_detail": session.safety_sr13_detail,
             "safety_trigger_evidence": session.safety_trigger_evidence,
             "safety_trigger_reason": session.safety_trigger_reason,
+            "safety_trigger_qid": session.safety_trigger_qid,
+            "safety_trigger_question": session.safety_trigger_question,
+            "safety_trigger_response": session.safety_trigger_response,
             "diagnosis": session.diagnosis,
             "diagnosis_report": session.diagnosis_report,
             "impression": dx,
@@ -2140,6 +2270,15 @@ def session_from_record(row: dict[str, Any]) -> Session:
     )
     s.safety_trigger_reason = str(
         row.get("safety_trigger_reason") or meta.get("safety_trigger_reason") or ""
+    )
+    s.safety_trigger_qid = str(
+        row.get("safety_trigger_qid") or meta.get("safety_trigger_qid") or ""
+    )
+    s.safety_trigger_question = str(
+        row.get("safety_trigger_question") or meta.get("safety_trigger_question") or ""
+    )
+    s.safety_trigger_response = str(
+        row.get("safety_trigger_response") or meta.get("safety_trigger_response") or ""
     )
     s.safety_block_open = bool(row.get("safety_block_open") or s.safety_triggered)
     if is_answered(s.answers, "SR13") and not s.safety_disposition:

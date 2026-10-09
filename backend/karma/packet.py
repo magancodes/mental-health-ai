@@ -164,7 +164,9 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
                 "provisional": True,
             }
         ),
-        "ai_rationale": session.cds_ai_rationale,
+        "ai_rationale": (
+            session.cds_ai_rationale if session.mvp_complete() else None
+        ),
         "questionnaire_completion": {
             "core_required_ids": CORE_REQUIRED,
             "required_now_ids": session.required_ids(),
@@ -175,8 +177,9 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
                 {"id": g, "question": _mvp_text(g)} for g in gaps
             ],
             "coverage_note": (
-                "Incomplete assessment is acceptable; show unresolved criteria to clinician "
-                "rather than forcing a definitive provisional diagnosis."
+                "Incomplete assessment is shown only while the Mood MVP route is still open. "
+                "Once coverage reaches 100%, the engine emits a final provisional label "
+                "(AI clinical rationale is generated only then)."
             ),
         },
         "routing_audit": list(getattr(session, "routing_log", None) or []),

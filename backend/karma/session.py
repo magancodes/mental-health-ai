@@ -69,6 +69,10 @@ class Session:
     safety_only: bool = False
     safety_trigger_evidence: str = ""
     safety_trigger_reason: str = ""
+    # Question that opened the safety path (AI interrupt or D18 gate).
+    safety_trigger_qid: str = ""
+    safety_trigger_question: str = ""
+    safety_trigger_response: str = ""
     # continue | urgent_stop | None (SR13 not answered yet)
     safety_disposition: str | None = None
     # Optional detail when disposition is urgent_stop: "no" | "uncertain"
@@ -261,6 +265,9 @@ class Session:
                 "safety_sr13_detail": detail,
                 "trigger_evidence": self.safety_trigger_evidence,
                 "trigger_reason": self.safety_trigger_reason,
+                "trigger_qid": self.safety_trigger_qid,
+                "trigger_question": self.safety_trigger_question,
+                "trigger_response": self.safety_trigger_response,
                 "bipolar_block_open": self.bipolar_block_open,
                 "features": dict(self.features),
                 "criteria": build_diagnosis_report(self.answers).get("criteria"),
@@ -287,6 +294,9 @@ class Session:
                 "safety_sr13_detail": self.safety_sr13_detail,
                 "trigger_evidence": self.safety_trigger_evidence,
                 "trigger_reason": self.safety_trigger_reason,
+                "trigger_qid": self.safety_trigger_qid,
+                "trigger_question": self.safety_trigger_question,
+                "trigger_response": self.safety_trigger_response,
                 "bipolar_block_open": self.bipolar_block_open,
                 "features": dict(self.features),
                 "criteria": build_diagnosis_report(self.answers).get("criteria"),

@@ -306,6 +306,70 @@ class DecisionTableTests(unittest.TestCase):
         report = build_diagnosis_report(features)
         self.assertIn("Incomplete assessment", report["engine_result"])
 
+    def test_answered_exclusion_unsure_is_causality_hold_not_incomplete(self):
+        """100% route with MEDC01=UNSURE → final Causality hold, not Incomplete."""
+        features = {
+            **_mde_symptom_features(),
+            "lifetime_activation_history": "NO",
+            "possible_substance_contribution": "NO",
+            "possible_medication_contribution": "NO",
+            "possible_medical_condition_contribution": "UNSURE",
+        }
+        self.assertEqual(exclusion_gate_criteria(features)["status"], "unsure")
+        self.assertEqual(determine_diagnosis(features), ["Causality hold"])
+        report = build_diagnosis_report(features)
+        self.assertEqual(report["primary"], "Causality hold")
+        self.assertNotEqual(report["primary"], "Incomplete assessment")
+
+    def test_subthreshold_with_exclusion_unsure_is_criteria_not_established(self):
+        features = {
+            "depressed_mood": "PRESENT",
+            "anhedonia": "ABSENT",
+            "low_energy": "PRESENT",
+            "sleep_change": "PRESENT",
+            "appetite_change": "ABSENT",
+            "concentration_or_indecision": "ABSENT",
+            "worthlessness_or_guilt": "ABSENT",
+            "psychomotor_agitation": "ABSENT",
+            "psychomotor_retardation": "ABSENT",
+            "death_or_self_harm_thoughts": "ABSENT",
+            "depressive_symptoms_same_period": "YES",
+            "depressive_episode_two_weeks": "YES",
+            "functional_impairment": "CLEAR_BUT_MANAGEABLE",
+            "lifetime_activation_history": "NO",
+            "possible_substance_contribution": "NO",
+            "possible_medication_contribution": "NO",
+            "possible_medical_condition_contribution": "UNSURE",
+        }
+        self.assertEqual(mde_gate_criteria(features)["status"], "subthreshold")
+        self.assertEqual(
+            determine_diagnosis(features),
+            ["Criteria not established"],
+        )
+
+    def test_incomplete_only_while_route_open(self):
+        """Partial qid answers → Incomplete; filled route → final label, never Incomplete."""
+        from tests.test_mood_mvp_one_question import _mdd_session_answers
+
+        partial = {
+            "M00": {"value": "low", "feature": "presenting_mood_concern"},
+            "D01": {"value": "PRESENT", "feature": "depressed_mood"},
+        }
+        self.assertEqual(determine_diagnosis(partial), ["Incomplete assessment"])
+
+        complete = _mdd_session_answers()
+        # Depression-only mid-route (no B01 / exclusions yet) stays non-final.
+        mid = {k: v for k, v in complete.items() if k.startswith(("M", "D", "F"))}
+        mid_label = determine_diagnosis(mid)[0]
+        self.assertIn(
+            mid_label,
+            {"Incomplete assessment", "Complete bipolar assessment"},
+        )
+
+        labels = determine_diagnosis(complete)
+        self.assertNotEqual(labels, ["Incomplete assessment"])
+        self.assertEqual(labels, ["MDD"])
+
 
 class CdsWiringTests(unittest.TestCase):
     def test_cds_exposes_statuses_and_engine_result(self):

@@ -39,6 +39,10 @@ function TrailCard({ item }) {
               <span className="font-mono text-[9px] tracking-[0.1em] uppercase text-caution">
                 pending
               </span>
+            ) : item.safety_interrupt || item.stored_value === "SAFETY_INTERRUPT" ? (
+              <span className="font-mono text-[9px] tracking-[0.1em] uppercase text-[#FF8875]">
+                safety trigger
+              </span>
             ) : (
               <span className="font-mono text-[10px] text-fg">{String(item.stored_value)}</span>
             )}
@@ -56,12 +60,20 @@ function TrailCard({ item }) {
           <div className="grid gap-3 pt-3">
             <div>
               <p className="eyebrow mb-1.5">Patient reply</p>
-              <p className={`text-[13px] leading-relaxed ${item.pending ? "text-faint italic" : "text-dim"}`}>
-                {item.pending ? "Not answered yet" : item.patient_said || "—"}
+              <p
+                className={`text-[13px] leading-relaxed ${
+                  item.pending && !item.patient_said ? "text-faint italic" : "text-dim"
+                }`}
+              >
+                {item.patient_said
+                  ? item.patient_said
+                  : item.pending
+                    ? "Not answered yet"
+                    : "—"}
               </p>
             </div>
 
-            {!item.pending ? (
+            {!item.pending || item.safety_interrupt || item.stored_value === "SAFETY_INTERRUPT" ? (
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>
                   <p className="eyebrow mb-1.5">Stored from this answer</p>
@@ -82,7 +94,7 @@ function TrailCard({ item }) {
               </div>
             ) : null}
 
-            {!item.pending ? (
+            {!item.pending || item.decisions?.length ? (
               <div>
                 <p className="eyebrow mb-1.5">Decisions from this response</p>
                 {item.decisions?.length ? (
@@ -120,7 +132,15 @@ export default function Transcript() {
     if (filter === "answered") return rows.filter((r) => !r.pending);
     if (filter === "gates")
       return rows.filter((r) => r.tone === "gate" || r.question_id === "B01" || r.block === "rule_out");
-    if (filter === "safety") return rows.filter((r) => r.tone === "safety" || r.question_id === "D18");
+    if (filter === "safety")
+      return rows.filter(
+        (r) =>
+          r.tone === "safety" ||
+          r.question_id === "D18" ||
+          r.safety_interrupt ||
+          r.stored_value === "SAFETY_INTERRUPT" ||
+          String(r.question_id || "").startsWith("SR")
+      );
     return rows;
   }, [record.interview_trail, record.mvp_cds?.interview_trail, filter]);
 

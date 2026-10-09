@@ -1,7 +1,8 @@
 """Normalize one free-text patient answer against a Mood MVP QuestionSpec.
 
 Only the current QuestionSpec and this turn's answer_text are used.
-The LLM decides both ``normalized`` and ``evidence`` for that question alone.
+The LLM returns structured JSON constrained to the question's answer_kind
+and allowed_values (via json_schema when the provider supports it).
 """
 
 from __future__ import annotations
@@ -10,13 +11,13 @@ import re
 from typing import Any
 
 from karma.azure_client import AzureClient
-from karma.mood_mvp_questions import AnswerKind, QuestionSpec
+from karma.mood_mvp_questions import AnswerKind, QuestionSpec, chip_normalized_value
 
 SYSTEM_PROMPT = """You are a clinical answer normalizer for a mood interview.
 
-You receive exactly ONE question (id, feature, wording, answer_kind) and ONE
-patient_reply from this turn. You must decide:
-  1) normalized — the structured value for THIS question only
+You receive exactly ONE question (id, feature, wording, answer_kind, allowed_values)
+and ONE patient_reply from this turn. You must decide:
+  1) normalized — MUST be exactly one allowed value for this answer_kind
   2) evidence   — a verbatim contiguous substring of patient_reply that supports it
 
 Hard rules:
@@ -25,7 +26,7 @@ Hard rules:
 - evidence must be copied exactly from patient_reply (contiguous characters).
   Prefer the shortest sufficient quote.
 - Do not invent facts. Do not paraphrase evidence.
-- You choose normalized; the backend only validates the type/allowed set.
+- normalized MUST be taken from allowed_values (or follow duration rules). Never invent labels.
 """
 
 
@@ -149,6 +150,61 @@ def _look_for(spec: QuestionSpec) -> str:
     )
 
 
+def _normalized_schema_for(spec: QuestionSpec) -> dict[str, Any]:
+    """JSON-schema fragment for the ``normalized`` field for this answer_kind."""
+    kind = spec.answer_kind
+    allowed = list(spec.allowed_values or ())
+
+    if kind == AnswerKind.DURATION_DAYS:
+        # Integer day count OR the sentinel "UNSURE".
+        return {
+            "anyOf": [
+                {"type": "integer", "minimum": 0},
+                {"type": "string", "enum": ["UNSURE"]},
+            ],
+            "description": "Whole days as an integer, or UNSURE if they cannot estimate.",
+        }
+
+    if kind == AnswerKind.FREE_TEXT:
+        return {
+            "type": "string",
+            "description": "Concise capture of the patient reply for this question.",
+        }
+
+    if not allowed:
+        return {"type": "string"}
+
+    return {
+        "type": "string",
+        "enum": allowed,
+        "description": f"Exactly one of: {', '.join(allowed)}",
+    }
+
+
+def build_normalize_json_schema(spec: QuestionSpec) -> dict[str, Any]:
+    """
+    OpenAI-compatible json_schema wrapper so the model can only emit allowed values.
+    """
+    return {
+        "name": f"normalize_{spec.id}",
+        "schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["normalized", "evidence"],
+            "properties": {
+                "normalized": _normalized_schema_for(spec),
+                "evidence": {
+                    "type": "string",
+                    "description": (
+                        "Verbatim contiguous substring copied from patient_reply "
+                        "that supports normalized."
+                    ),
+                },
+            },
+        },
+    }
+
+
 def _kind_instructions(spec: QuestionSpec) -> str:
     kind = spec.answer_kind
     allowed = list(spec.allowed_values)
@@ -158,10 +214,11 @@ def _kind_instructions(spec: QuestionSpec) -> str:
         choices = ", ".join(allowed or ("PRESENT", "ABSENT", "UNCERTAIN"))
         return (
             f"{look}\n"
-            f"answer_kind=SYMPTOM. Set normalized to exactly one of: {choices}.\n"
+            f"answer_kind=SYMPTOM. normalized MUST be exactly one of: {choices}.\n"
             "PRESENT = clearly endorsed for THIS symptom.\n"
             "ABSENT = clearly denied for THIS symptom.\n"
             "UNCERTAIN = not addressed, mixed, or insufficient.\n"
+            "Do NOT return YES/NO — only PRESENT/ABSENT/UNCERTAIN.\n"
             'Example: sleep-change question; reply "I\'ve been sleeping only 4 hours lately" '
             '→ {"normalized":"PRESENT","evidence":"sleeping only 4 hours"}'
         )
@@ -170,7 +227,7 @@ def _kind_instructions(spec: QuestionSpec) -> str:
         choices = ", ".join(allowed or ("YES", "NO", "UNSURE"))
         return (
             f"{look}\n"
-            f"answer_kind=TRI_STATE. Set normalized to exactly one of: {choices}.\n"
+            f"answer_kind=TRI_STATE. normalized MUST be exactly one of: {choices}.\n"
             "YES = clear affirmative for THIS question.\n"
             "NO = clear negative for THIS question.\n"
             "UNSURE = uncertain, approximate, or insufficient for THIS question."
@@ -188,7 +245,7 @@ def _kind_instructions(spec: QuestionSpec) -> str:
         )
         return (
             f"{look}\n"
-            f"answer_kind=FUNCTION. Set normalized to exactly one of: {choices}.\n"
+            f"answer_kind=FUNCTION. normalized MUST be exactly one of: {choices}.\n"
             "NONE_OR_MINIMAL = little or no day-to-day impact.\n"
             "CLEAR_BUT_MANAGEABLE = noticeable but manageable impairment.\n"
             "MAJOR_DISRUPTION = severe disruption of functioning.\n"
@@ -199,8 +256,7 @@ def _kind_instructions(spec: QuestionSpec) -> str:
         return (
             f"{look}\n"
             "answer_kind=DURATION_DAYS.\n"
-            "YOU must convert the patient's duration language into a whole number of days "
-            "(integer), or \"UNSURE\" if they cannot estimate.\n"
+            "normalized MUST be a whole number of days (integer), or the string \"UNSURE\".\n"
             "Approximate phrases ARE allowed — pick a reasonable mid estimate:\n"
             '  "a few days" / "few days" → 3\n'
             '  "about a week" / "a week" → 7\n'
@@ -213,14 +269,12 @@ def _kind_instructions(spec: QuestionSpec) -> str:
             '  "not sure" / "I don\'t know" / "unsure" → "UNSURE"\n'
             "If they give an exact number of days/weeks/months, convert exactly "
             "(weeks×7, months×30).\n"
-            "evidence = the duration words copied verbatim from patient_reply "
-            '(e.g. "A few months", "About 2 weeks").\n'
+            "evidence = the duration words copied verbatim from patient_reply.\n"
             'Example: reply "A few months" → {"normalized":90,"evidence":"A few months"}\n'
             'Example: reply "About 2 weeks" → {"normalized":14,"evidence":"About 2 weeks"}\n'
             'Example: reply "Not sure" → {"normalized":"UNSURE","evidence":"Not sure"}'
         )
 
-    # FREE_TEXT
     return (
         f"{look}\n"
         "answer_kind=FREE_TEXT. Set normalized to a concise capture of their answer "
@@ -231,11 +285,14 @@ def _kind_instructions(spec: QuestionSpec) -> str:
 
 
 def _build_user_prompt(spec: QuestionSpec, answer_text: str) -> str:
-    allowed_line = (
-        f"allowed_values: {list(spec.allowed_values)}\n"
-        if spec.allowed_values
-        else "allowed_values: (none — follow answer_kind rules)\n"
-    )
+    allowed = list(spec.allowed_values) if spec.allowed_values else []
+    if spec.answer_kind == AnswerKind.DURATION_DAYS:
+        allowed_line = 'allowed_values: <non-negative integer days> | "UNSURE"\n'
+    elif allowed:
+        allowed_line = f"allowed_values: {allowed}\n"
+    else:
+        allowed_line = "allowed_values: (free text string)\n"
+
     return (
         "Decide normalized + evidence for THIS question only.\n\n"
         f"question_id: {spec.id}\n"
@@ -245,8 +302,8 @@ def _build_user_prompt(spec: QuestionSpec, answer_text: str) -> str:
         f"answer_kind: {spec.answer_kind.value}\n"
         f"{allowed_line}\n"
         f"{_kind_instructions(spec)}\n\n"
-        "Return JSON only:\n"
-        '{"normalized": <value>, "evidence": "<verbatim substring from patient_reply>"}\n\n'
+        "Return JSON only matching the schema:\n"
+        '{"normalized": <one allowed value>, "evidence": "<verbatim substring>"}\n\n'
         "patient_reply:\n"
         f"{answer_text}"
     )
@@ -266,7 +323,7 @@ def _fallback_normalized(spec: QuestionSpec) -> Any:
 
 
 def _coerce_normalized(spec: QuestionSpec, raw: Any) -> Any:
-    """Validate / coerce the model value into the QuestionSpec contract."""
+    """Validate / coerce the model value into the QuestionSpec allowed set only."""
     kind = spec.answer_kind
 
     if kind == AnswerKind.DURATION_DAYS:
@@ -285,26 +342,55 @@ def _coerce_normalized(spec: QuestionSpec, raw: Any) -> Any:
     if kind == AnswerKind.FREE_TEXT:
         return "" if raw is None else str(raw).strip()
 
-    value = "" if raw is None else str(raw).strip().upper()
-    allowed = spec.allowed_values
-    if allowed and value not in allowed:
+    value = "" if raw is None else str(raw).strip().upper().replace(" ", "_").replace("-", "_")
+    allowed = list(spec.allowed_values or ())
+    if not value:
+        return _fallback_normalized(spec)
+
+    if allowed and value in allowed:
+        return value
+
+    # Narrow aliases only — final value must still land in allowed.
+    aliases: dict[str, str] = {}
+    if kind == AnswerKind.SYMPTOM:
+        aliases = {
+            "YES": "PRESENT",
+            "NO": "ABSENT",
+            "TRUE": "PRESENT",
+            "FALSE": "ABSENT",
+            "MAYBE": "UNCERTAIN",
+            "UNSURE": "UNCERTAIN",
+            "UNKNOWN": "UNCERTAIN",
+        }
+    elif kind == AnswerKind.TRI_STATE:
         aliases = {
             "TRUE": "YES",
             "FALSE": "NO",
             "MAYBE": "UNSURE",
-            "UNKNOWN": "UNCERTAIN" if kind == AnswerKind.SYMPTOM else "UNSURE",
-            "PRESENT": "PRESENT",
-            "ABSENT": "ABSENT",
-            "YES": "YES",
-            "NO": "NO",
+            "UNKNOWN": "UNSURE",
+            "PRESENT": "YES",
+            "ABSENT": "NO",
+            "UNCERTAIN": "UNSURE",
         }
-        mapped = aliases.get(value)
-        if mapped and (not allowed or mapped in allowed):
-            return mapped
-        return _fallback_normalized(spec)
-    if not value:
-        return _fallback_normalized(spec)
-    return value
+    elif kind == AnswerKind.FUNCTION:
+        aliases = {
+            "MINIMAL": "NONE_OR_MINIMAL",
+            "NONE": "NONE_OR_MINIMAL",
+            "MILD": "NONE_OR_MINIMAL",
+            "MANAGEABLE": "CLEAR_BUT_MANAGEABLE",
+            "MODERATE": "CLEAR_BUT_MANAGEABLE",
+            "MAJOR": "MAJOR_DISRUPTION",
+            "SEVERE": "MAJOR_DISRUPTION",
+            "DISRUPTION": "MAJOR_DISRUPTION",
+            "UNKNOWN": "UNCERTAIN",
+            "UNSURE": "UNCERTAIN",
+            "MAYBE": "UNCERTAIN",
+        }
+
+    mapped = aliases.get(value)
+    if mapped and (not allowed or mapped in allowed):
+        return mapped
+    return _fallback_normalized(spec)
 
 
 def _find_verbatim(answer_text: str, evidence: str) -> str:
@@ -320,7 +406,6 @@ def _find_verbatim(answer_text: str, evidence: str) -> str:
     if idx >= 0:
         return answer_text[idx : idx + len(lower_ev)]
 
-    # Whitespace-collapsed match, then map back onto the original reply.
     collapsed_ev = " ".join(evidence.split())
     if collapsed_ev:
         ans_parts: list[tuple[str, int]] = []
@@ -348,18 +433,15 @@ def _find_verbatim(answer_text: str, evidence: str) -> str:
                     a1 = last_start + len(last_tok)
                     return answer_text[a0:a1]
 
-    # Soft match: strip light punctuation and try again.
     def _soft(s: str) -> str:
         return "".join(ch if ch.isalnum() or ch.isspace() else " " for ch in s.lower())
 
     soft_ans = _soft(answer_text)
     soft_ev = " ".join(_soft(evidence).split())
     if soft_ev and soft_ev in soft_ans:
-        # Recover a reasonable window from the original using first/last soft words.
         words = soft_ev.split()
         if words:
             first, last = words[0], words[-1]
-            # Find original span covering those words (case-insensitive).
             pattern = re.compile(
                 re.escape(first) + r".{0,240}?" + re.escape(last),
                 re.IGNORECASE | re.DOTALL,
@@ -368,7 +450,6 @@ def _find_verbatim(answer_text: str, evidence: str) -> str:
             if m and len(m.group(0)) <= 280:
                 return m.group(0).strip()
 
-    # Partial: longest run of consecutive evidence words found in the reply.
     ev_words = [w for w in collapsed_ev.split() if len(w) > 1]
     if len(ev_words) >= 2:
         lower_words = answer_text.lower()
@@ -418,11 +499,6 @@ def _requires_evidence(spec: QuestionSpec, normalized: Any) -> bool:
 
 
 def _fallback_span_for_long_reply(reply: str, evidence_hint: str = "") -> str:
-    """
-    When the model paraphrase fails verbatim checks on a long reply, keep a
-    short patient-authored span so clinician review still has a quote.
-    Prefer a span near the hint tokens; else the first sentence.
-    """
     text = (reply or "").strip()
     if not text:
         return ""
@@ -446,12 +522,61 @@ def _fallback_span_for_long_reply(reply: str, evidence_hint: str = "") -> str:
             if 12 <= len(span) <= 280:
                 return span
 
-    # First sentence-ish chunk.
     for sep in (". ", "! ", "? ", "; ", "\n"):
         cut = text.find(sep)
         if 20 <= cut <= 220:
             return text[: cut + 1].strip()
     return text[:160].rstrip() + ("…" if len(text) > 160 else "")
+
+
+def parse_normalize_payload(spec: QuestionSpec, data: Any, reply: str) -> dict[str, Any]:
+    """
+    Structured-output parsing: coerce normalized into allowed values and
+    bind evidence to a verbatim patient quote.
+    """
+    payload = data if isinstance(data, dict) else {}
+    raw_evidence = payload.get("evidence")
+    normalized = _coerce_normalized(spec, payload.get("normalized"))
+    evidence = _coerce_evidence(reply, raw_evidence)
+
+    if not evidence and reply and len(reply) <= 120 and normalized not in (None, ""):
+        evidence = reply
+
+    if not evidence and reply and normalized not in (None, ""):
+        evidence = _fallback_span_for_long_reply(reply, str(raw_evidence or ""))
+
+    if _requires_evidence(spec, normalized) and not evidence:
+        if spec.answer_kind == AnswerKind.FREE_TEXT and reply:
+            normalized = reply[:400]
+            evidence = reply[:320]
+        else:
+            normalized = _fallback_normalized(spec)
+
+    if spec.answer_kind == AnswerKind.FREE_TEXT and reply and normalized in (None, ""):
+        normalized = reply[:400]
+        evidence = evidence or reply[:320]
+    elif spec.answer_kind == AnswerKind.FREE_TEXT and normalized and not evidence:
+        evidence = reply[:240]
+        normalized = reply[:400]
+
+    if (
+        spec.answer_kind == AnswerKind.DURATION_DAYS
+        and normalized == "UNSURE"
+        and not evidence
+        and reply
+    ):
+        evidence = reply[:80]
+
+    # Final guard: categorical kinds must remain in allowed_values.
+    allowed = list(spec.allowed_values or ())
+    if allowed and isinstance(normalized, str) and normalized not in allowed:
+        normalized = _fallback_normalized(spec)
+
+    return {
+        "question_id": spec.id,
+        "normalized": normalized,
+        "evidence": evidence,
+    }
 
 
 async def normalize_answer(
@@ -477,6 +602,16 @@ async def normalize_answer(
             "evidence": "",
         }
 
+    # Exact tappable-chip replies: deterministic map, no LLM.
+    chip_value = chip_normalized_value(question_spec.id, reply)
+    if chip_value is not None:
+        return {
+            "question_id": question_spec.id,
+            "normalized": chip_value,
+            "evidence": reply[:320],
+        }
+
+    schema = build_normalize_json_schema(question_spec)
     try:
         data = await client.chat_json(
             [
@@ -485,9 +620,9 @@ async def normalize_answer(
             ],
             temperature=0.0,
             max_tokens=800,
+            json_schema=schema,
         )
     except Exception as exc:  # noqa: BLE001
-        # Inkling often returns empty content; do not stall the interview.
         print(f"normalize_answer llm failed: {exc}")
         if question_spec.answer_kind == AnswerKind.FREE_TEXT:
             return {
@@ -501,54 +636,4 @@ async def normalize_answer(
             "evidence": reply[:80],
         }
 
-    raw_evidence = data.get("evidence") if isinstance(data, dict) else ""
-    normalized = _coerce_normalized(question_spec, data.get("normalized") if isinstance(data, dict) else None)
-    evidence = _coerce_evidence(reply, raw_evidence)
-
-    # Short chip-style replies: if the model gave a value but missed quoting,
-    # the whole reply is the evidence (still verbatim from the patient).
-    if not evidence and reply and len(reply) <= 120:
-        if normalized not in (None, ""):
-            evidence = reply
-
-    # Long replies: keep a patient-authored span even when the model paraphrased.
-    if not evidence and reply and normalized not in (None, ""):
-        evidence = _fallback_span_for_long_reply(reply, str(raw_evidence or ""))
-
-    if _requires_evidence(question_spec, normalized) and not evidence:
-        # Keep FREE_TEXT moving even when the model quote fails.
-        if question_spec.answer_kind == AnswerKind.FREE_TEXT and reply:
-            normalized = reply[:400]
-            evidence = reply[:320]
-        else:
-            normalized = _fallback_normalized(question_spec)
-
-    if (
-        question_spec.answer_kind == AnswerKind.FREE_TEXT
-        and reply
-        and normalized in (None, "")
-    ):
-        # Empty model capture → store the patient reply so M00 cannot loop.
-        normalized = reply[:400]
-        evidence = evidence or reply[:320]
-    elif (
-        question_spec.answer_kind == AnswerKind.FREE_TEXT
-        and normalized
-        and not evidence
-    ):
-        evidence = reply[:240]
-        normalized = reply[:400]
-
-    if (
-        question_spec.answer_kind == AnswerKind.DURATION_DAYS
-        and normalized == "UNSURE"
-        and not evidence
-        and reply
-    ):
-        evidence = reply[:80]
-
-    return {
-        "question_id": question_spec.id,
-        "normalized": normalized,
-        "evidence": evidence,
-    }
+    return parse_normalize_payload(question_spec, data, reply)

@@ -6,6 +6,9 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock
 
 from karma.notes import (
+    _dedupe_still_missing,
+    _merge_still_missing,
+    _strip_still_missing_sections,
     build_cds_ai_rationale_fallback,
     write_cds_ai_rationale,
 )
@@ -23,7 +26,7 @@ class CdsAiRationaleTests(unittest.IsolatedAsyncioTestCase):
         return session
 
     def _incomplete_exclusion_unsure_session(self) -> Session:
-        """MDE looks met, but SUB01=UNSURE → Incomplete assessment."""
+        """MDE looks met, but SUB01=UNSURE → Causality hold (finished screen)."""
         session = Session()
         answers = _mdd_session_answers()
         answers["SUB01"] = {
@@ -59,11 +62,11 @@ class CdsAiRationaleTests(unittest.IsolatedAsyncioTestCase):
 
     def test_fallback_incomplete_lists_what_is_still_missing(self):
         session = self._incomplete_exclusion_unsure_session()
-        self.assertEqual(session.diagnosis, "Incomplete assessment")
+        self.assertEqual(session.diagnosis, "Causality hold")
         rationale = build_cds_ai_rationale_fallback(session)
-        self.assertEqual(rationale["primary"], "Incomplete assessment")
+        self.assertEqual(rationale["primary"], "Causality hold")
         missing = rationale.get("still_missing") or []
-        self.assertTrue(missing, "expected still_missing bullets for incomplete result")
+        self.assertTrue(missing, "expected still_missing bullets for causality hold")
         blob = " ".join(missing).lower()
         self.assertTrue(
             "unsure" in blob or "exclusion" in blob or "substance" in blob or "sub01" in blob,
@@ -123,11 +126,26 @@ class CdsAiRationaleTests(unittest.IsolatedAsyncioTestCase):
                     "Depressive criteria appear met, but causality screens were not "
                     "cleared, so the engine did not finalize MDD."
                 ),
+                "sections": [
+                    {
+                        "title": "What still blocks finalization",
+                        "body": "Substance contribution remains unclear.",
+                    },
+                    {
+                        "title": "Depressive episode",
+                        "body": "Symptom domains support an MDE picture.",
+                    },
+                ],
                 "key_factors": ["MDE symptom criteria met", "B01 closed"],
                 "still_missing": [
-                    "Clarify substance contribution before labeling primary MDD"
+                    "Clarify substance contribution before labeling primary MDD",
+                    "Substance causality still uncertain — hold MDD",
+                    "Major exclusions not cleared",
                 ],
-                "caveats": ["Provisional screening only."],
+                "caveats": [
+                    "Substance contribution (SUB01) still unsure",
+                    "Provisional screening only.",
+                ],
             }
         )
         out = await write_cds_ai_rationale(client, session)
@@ -140,6 +158,69 @@ class CdsAiRationaleTests(unittest.IsolatedAsyncioTestCase):
             "substance" in blob or "clarify" in blob or "unsure" in blob,
             f"expected still_missing content, got: {missing}",
         )
+        # Paraphrases of the same exclusion collapse to one bullet.
+        substance_hits = sum(
+            1
+            for m in missing
+            if "substance" in m.lower() or "sub01" in m.lower()
+        )
+        self.assertEqual(substance_hits, 1, f"duplicate substance gaps: {missing}")
+        self.assertFalse(
+            any("major exclusions" in m.lower() for m in missing),
+            f"generic exclusion should drop when SUB01 is listed: {missing}",
+        )
+        titles = [s.get("title") for s in out.get("sections") or []]
+        self.assertNotIn("What still blocks finalization", titles)
+        caveats_blob = " ".join(out.get("caveats") or []).lower()
+        self.assertNotIn("sub01", caveats_blob)
+
+    def test_dedupe_still_missing_collapses_paraphrases(self):
+        items = [
+            "Substance causality screen (SUB01): still UNSURE — clarify before finalizing",
+            "Clarify substance contribution before labeling primary MDD",
+            "Major exclusions not cleared (unanswered) — blocks MDD finalization",
+            "Clinically significant functional impairment (F07) not established",
+            "MDE remains subthreshold — full episode criteria not met",
+            "Provisional direction not established — criteria incomplete",
+        ]
+        out = _dedupe_still_missing(items)
+        blob = " ".join(out).lower()
+        self.assertEqual(
+            sum(1 for m in out if "substance" in m.lower() or "sub01" in m.lower()),
+            1,
+        )
+        self.assertIn("sub01", blob)
+        self.assertNotIn("major exclusions", blob)
+        self.assertEqual(
+            sum(1 for m in out if "f07" in m.lower() or "impairment" in m.lower()),
+            1,
+        )
+        self.assertFalse(any(m.lower().startswith("provisional") for m in out))
+
+    def test_merge_prefers_deterministic_specificity(self):
+        merged = _merge_still_missing(
+            [
+                "Substance causality screen (SUB01): still UNSURE — clarify before finalizing",
+            ],
+            [
+                "Clarify substance contribution before labeling primary MDD",
+                "Substance screen still open",
+            ],
+            primary="Causality hold",
+        )
+        self.assertEqual(len(merged), 1)
+        self.assertIn("SUB01", merged[0])
+
+    def test_strip_still_missing_sections(self):
+        sections = _strip_still_missing_sections(
+            [
+                {"title": "What is still missing", "body": "gaps"},
+                {"title": "What still blocks finalization", "body": "gaps"},
+                {"title": "Depressive episode", "body": "ok"},
+            ]
+        )
+        self.assertEqual(len(sections), 1)
+        self.assertEqual(sections[0]["title"], "Depressive episode")
 
     async def test_write_skips_incomplete_interview(self):
         session = Session()
@@ -147,6 +228,19 @@ class CdsAiRationaleTests(unittest.IsolatedAsyncioTestCase):
             "M00": {"value": "low", "feature": "presenting_mood_concern"},
         }
         session.complete = False
+        client = MagicMock()
+        client.chat_json = AsyncMock()
+        out = await write_cds_ai_rationale(client, session)
+        self.assertIsNone(out)
+        client.chat_json.assert_not_called()
+
+    async def test_write_skips_when_marked_complete_but_coverage_below_100(self):
+        session = Session()
+        session.answers = {
+            "M00": {"value": "low", "feature": "presenting_mood_concern"},
+            "D01": {"value": "PRESENT", "feature": "depressed_mood"},
+        }
+        session.complete = True  # stale flag must not unlock rationale
         client = MagicMock()
         client.chat_json = AsyncMock()
         out = await write_cds_ai_rationale(client, session)

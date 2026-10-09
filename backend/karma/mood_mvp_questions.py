@@ -838,91 +838,303 @@ def patient_facing_text(qid: str) -> str:
     return SOFT_PATIENT_ASK.get(qid) or get_question_text(qid)
 
 
-# Per-question chips. Values must map via normalizer heuristics → PRESENT/ABSENT/…
-_SYMPTOM_CHIPS: dict[str, tuple[str, ...]] = {
-    "D01": ("Yes, I've been low", "No, not really", "It comes and goes", "Not sure"),
-    "D02": ("Yes, less enjoyment", "No, I still enjoy things", "It comes and goes", "Not sure"),
-    "D03": ("Lower than usual", "About normal", "Unusually high", "Not sure"),
-    "D04": ("Sleeping less", "Sleeping more", "Sleep is about the same", "Not sure"),
-    "D10": ("Eating much less", "Eating much more", "Appetite is the same", "Not sure"),
-    "D11": ("Yes, weight changed", "No, weight is stable", "Not sure"),
-    "D12": ("Yes, hard to focus", "No, focus is fine", "Sometimes", "Not sure"),
-    "D14": ("Yes, more than usual", "No, not really", "Sometimes", "Not sure"),
-    "D16": ("Yes, slowed down", "No", "Sometimes", "Not sure"),
-    "D17": ("Yes, restless inside", "No", "Sometimes", "Not sure"),
-    "D18": ("Yes, sometimes", "No, I feel safe", "I'm not sure", "I'd rather not say"),
-    "B02": ("Yes, slept less but felt fine", "No", "Not sure"),
-    "B05": ("Yes, unusually high", "No", "Not sure"),
-    "B06": ("Yes, much more confident", "No", "Not sure"),
-    "B07": ("Yes, much more active", "No", "Not sure"),
-    "B08": ("Yes, talking more/faster", "No", "Not sure"),
-    "B09": ("Yes, thoughts racing", "No", "Not sure"),
-    "B11": ("Yes, easily distracted", "No", "Not sure"),
-    "B12": ("Yes, many more plans", "No", "Not sure"),
-    "B13": ("Yes, riskier than usual", "No", "Not sure"),
-    "B16": ("Yes, more irritable", "No", "Not sure"),
-    "B20": ("Yes, serious problems", "No", "Not sure"),
-    "B21": ("Yes", "No", "Not sure"),
-    "B22": ("Yes", "No", "Not sure"),
-    "SR02": ("Yes, more than fleeting", "No, just passing", "Not sure"),
-    "SR03": ("Yes", "No", "Not sure"),
-    "SR04": ("Pulled to act", "Thoughts only", "Not sure"),
-    "SR05": ("Yes", "No", "Not sure"),
-    "SR06": ("Yes", "No", "Not sure"),
-    "SR07": ("Yes, recently", "No", "Not sure"),
-    "SR08": ("Yes, in the past", "No", "Not sure"),
-    "SR10": ("Yes", "No", "Not sure"),
-    "SR11": ("Yes, it makes it worse", "No", "Not sure"),
-    "SR12": ("Yes, someone is there", "No, not really", "Not sure"),
-    "SR13": ("Yes, I can stay safe", "No", "I'm not sure"),
+# ---------------------------------------------------------------------------
+# Reply chips: patient-facing label → allowed normalized value for answer_kind
+# ---------------------------------------------------------------------------
+#
+# Single source of truth. Every chip value MUST be in the question's
+# allowed_values (DURATION_DAYS: int days or "UNSURE"; FREE_TEXT: free string).
+
+ChipOption = tuple[str, Any]  # (label, normalized)
+
+
+def _chip_key(label: str) -> str:
+    return " ".join(str(label).strip().lower().split())
+
+
+# Defaults by answer_kind (used when a question has no custom wording).
+_KIND_DEFAULT_CHIPS: dict[AnswerKind, tuple[ChipOption, ...]] = {
+    AnswerKind.SYMPTOM: (
+        ("Yes", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    AnswerKind.TRI_STATE: (
+        ("Yes", "YES"),
+        ("No", "NO"),
+        ("Not sure", "UNSURE"),
+    ),
+    AnswerKind.FUNCTION: (
+        ("Barely getting in the way", "NONE_OR_MINIMAL"),
+        ("Noticeable but manageable", "CLEAR_BUT_MANAGEABLE"),
+        ("Major disruption", "MAJOR_DISRUPTION"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    AnswerKind.DURATION_DAYS: (
+        ("A few days", 3),
+        ("About 2 weeks", 14),
+        ("A few months", 90),
+        ("Not sure", "UNSURE"),
+    ),
+    AnswerKind.FREE_TEXT: (
+        ("I've been feeling low", "I've been feeling low"),
+        ("I can't sleep well", "I can't sleep well"),
+        ("I'm restless and wired", "I'm restless and wired"),
+        ("I don't enjoy things", "I don't enjoy things"),
+    ),
+}
+
+# Question-specific chips (clinical wording). Values match answer_kind allowed set.
+_QUESTION_CHIPS: dict[str, tuple[ChipOption, ...]] = {
+    # --- SYMPTOM: depression ---
+    "D01": (
+        ("Yes, I've been low", "PRESENT"),
+        ("No, not really", "ABSENT"),
+        ("It comes and goes", "UNCERTAIN"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "D02": (
+        ("Yes, less enjoyment", "PRESENT"),
+        ("No, I still enjoy things", "ABSENT"),
+        ("It comes and goes", "UNCERTAIN"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "D03": (
+        ("Lower than usual", "PRESENT"),
+        ("About normal", "ABSENT"),
+        ("Unusually high", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "D04": (
+        ("Sleeping less", "PRESENT"),
+        ("Sleeping more", "PRESENT"),
+        ("Sleep is about the same", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "D10": (
+        ("Eating much less", "PRESENT"),
+        ("Eating much more", "PRESENT"),
+        ("Appetite is the same", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "D11": (
+        ("Yes, weight changed", "PRESENT"),
+        ("No, weight is stable", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "D12": (
+        ("Yes, hard to focus", "PRESENT"),
+        ("No, focus is fine", "ABSENT"),
+        ("It comes and goes", "UNCERTAIN"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "D14": (
+        ("Yes, more than usual", "PRESENT"),
+        ("No, not really", "ABSENT"),
+        ("It comes and goes", "UNCERTAIN"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "D16": (
+        ("Yes, slowed down", "PRESENT"),
+        ("No", "ABSENT"),
+        ("It comes and goes", "UNCERTAIN"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "D17": (
+        ("Yes, restless inside", "PRESENT"),
+        ("No", "ABSENT"),
+        ("It comes and goes", "UNCERTAIN"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "D18": (
+        ("Yes, sometimes", "PRESENT"),
+        ("No, I feel safe", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    # --- SYMPTOM: bipolar / activation ---
+    "B02": (
+        ("Yes, slept less but felt fine", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "B05": (
+        ("Yes, unusually high", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "B06": (
+        ("Yes, much more confident", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "B07": (
+        ("Yes, much more active", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "B08": (
+        ("Yes, talking more/faster", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "B09": (
+        ("Yes, thoughts racing", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "B11": (
+        ("Yes, easily distracted", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "B12": (
+        ("Yes, many more plans", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "B13": (
+        ("Yes, riskier than usual", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "B16": (
+        ("Yes, more irritable", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "B20": (
+        ("Yes, serious problems", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "B21": (
+        ("Yes", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "B22": (
+        ("Yes", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    # --- SYMPTOM: safety ---
+    "SR02": (
+        ("Yes, more than fleeting", "PRESENT"),
+        ("No, just passing", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "SR03": (("Yes", "PRESENT"), ("No", "ABSENT"), ("Not sure", "UNCERTAIN")),
+    "SR04": (
+        ("Pulled to act", "PRESENT"),
+        ("Thoughts only", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "SR05": (("Yes", "PRESENT"), ("No", "ABSENT"), ("Not sure", "UNCERTAIN")),
+    "SR06": (("Yes", "PRESENT"), ("No", "ABSENT"), ("Not sure", "UNCERTAIN")),
+    "SR07": (
+        ("Yes, recently", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "SR08": (
+        ("Yes, in the past", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "SR10": (("Yes", "PRESENT"), ("No", "ABSENT"), ("Not sure", "UNCERTAIN")),
+    "SR11": (
+        ("Yes, it makes it worse", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "SR12": (
+        ("Yes, someone is there", "PRESENT"),
+        ("No, not really", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    "SR13": (
+        ("Yes, I can stay safe", "PRESENT"),
+        ("No", "ABSENT"),
+        ("Not sure", "UNCERTAIN"),
+    ),
+    # --- TRI_STATE ---
+    "D19": (
+        ("Yes, same period", "YES"),
+        ("No, different times", "NO"),
+        ("Not sure", "UNSURE"),
+    ),
+    "D20": (
+        ("Yes, about two weeks", "YES"),
+        ("No, shorter", "NO"),
+        ("Not sure", "UNSURE"),
+    ),
+    "B01": (("Yes", "YES"), ("No", "NO"), ("Not sure", "UNSURE")),
+    "B04": (("Yes", "YES"), ("No", "NO"), ("Not sure", "UNSURE")),
+    "SUB01": (("Yes", "YES"), ("No", "NO"), ("Not sure", "UNSURE")),
+    "MED01": (("Yes", "YES"), ("No", "NO"), ("Not sure", "UNSURE")),
+    "MEDC01": (("Yes", "YES"), ("No", "NO"), ("Not sure", "UNSURE")),
+    # --- FUNCTION / DURATION use kind defaults (F07, M03, B03) ---
 }
 
 
-def mvp_reply_chips(qid: str | None) -> list[str]:
-    """
-    Tappable reply options matched to the question, not a one-size-fits-all set.
-    """
+def chip_options_for(qid: str | None) -> tuple[ChipOption, ...]:
+    """Chip (label, normalized) pairs for a question, aligned to answer_kind."""
     if not qid or qid not in MVP_QUESTIONS:
-        return []
-    spec = MVP_QUESTIONS[qid]
-    kind = spec.answer_kind
+        return ()
+    if qid in _QUESTION_CHIPS:
+        return _QUESTION_CHIPS[qid]
+    kind = MVP_QUESTIONS[qid].answer_kind
+    return _KIND_DEFAULT_CHIPS.get(kind, ())
 
-    if kind == AnswerKind.FREE_TEXT:
-        return [
-            "I've been feeling low",
-            "I can't sleep well",
-            "I'm restless and wired",
-            "I don't enjoy things",
-        ]
 
-    if kind == AnswerKind.DURATION_DAYS:
-        return ["A few days", "About 2 weeks", "A few months", "Not sure"]
+def mvp_reply_chips(qid: str | None) -> list[str]:
+    """Patient-facing tappable labels for the current question."""
+    return [label for label, _value in chip_options_for(qid)]
 
-    if kind == AnswerKind.FUNCTION:
-        return [
-            "Barely getting in the way",
-            "Noticeable but manageable",
-            "Major disruption",
-            "Not sure",
-        ]
 
-    if kind == AnswerKind.TRI_STATE:
-        if qid == "D19":
-            return ["Yes, same period", "No, different times", "Not sure"]
-        if qid == "D20":
-            return ["Yes, about two weeks", "No, shorter", "Not sure"]
-        if qid == "B01":
-            return ["Yes", "No", "Not sure"]
-        return ["Yes", "No", "Not sure"]
+def chip_normalized_value(qid: str | None, reply: str) -> Any | None:
+    """
+    Exact chip tap → deterministic normalized value (skip LLM).
+    Case / spacing insensitive. Value is always an allowed value for the kind.
+    """
+    if not qid or not reply:
+        return None
+    key = _chip_key(reply)
+    if not key:
+        return None
+    for label, value in chip_options_for(qid):
+        if _chip_key(label) == key:
+            return value
+    return None
 
-    if kind == AnswerKind.SYMPTOM:
-        if qid in _SYMPTOM_CHIPS:
-            return list(_SYMPTOM_CHIPS[qid])
-        if spec.safety_relevant:
-            return ["Yes", "No", "Not sure"]
-        return ["Yes", "No", "Sometimes", "Not sure"]
 
-    return ["Yes", "No", "Not sure"]
+def assert_chip_maps_valid() -> None:
+    """Raise AssertionError if any chip value is outside the question's allowed set."""
+    for qid, spec in MVP_QUESTIONS.items():
+        options = chip_options_for(qid)
+        if not options:
+            continue
+        kind = spec.answer_kind
+        allowed = set(spec.allowed_values or ())
+        for label, value in options:
+            if kind == AnswerKind.DURATION_DAYS:
+                if value == "UNSURE":
+                    continue
+                if isinstance(value, int) and value >= 0:
+                    continue
+                raise AssertionError(f"{qid} chip {label!r} → invalid duration {value!r}")
+            if kind == AnswerKind.FREE_TEXT:
+                if not isinstance(value, str) or not value.strip():
+                    raise AssertionError(f"{qid} chip {label!r} → empty free_text")
+                continue
+            if allowed and value not in allowed:
+                raise AssertionError(
+                    f"{qid} chip {label!r} → {value!r} not in allowed {sorted(allowed)}"
+                )
+
+
+# Validate at import so chip/allowed drift fails fast in tests and boot.
+assert_chip_maps_valid()
 
 
 def allowed_values_for(qid: str) -> tuple[str, ...]:

@@ -6,8 +6,20 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from karma.interviewer import handle_patient_message
-from karma.mood_mvp_questions import get_question_spec
-from karma.normalizer import normalize_answer
+from karma.mood_mvp_questions import (
+    MVP_QUESTIONS,
+    AnswerKind,
+    assert_chip_maps_valid,
+    chip_normalized_value,
+    chip_options_for,
+    get_question_spec,
+    mvp_reply_chips,
+)
+from karma.normalizer import (
+    build_normalize_json_schema,
+    normalize_answer,
+    parse_normalize_payload,
+)
 from karma.session import Session
 
 
@@ -116,6 +128,119 @@ class HeuristicNormalizeTests(unittest.IsolatedAsyncioTestCase):
         result = await normalize_answer(get_question_spec("M00"), reply, BoomClient())
         self.assertTrue(result["normalized"])
         self.assertIn("flat and low", result["normalized"])
+
+    async def test_chip_d02_yes_less_enjoyment_is_present(self):
+        class ShouldNotCall:
+            async def chat_json(self, *args, **kwargs):
+                raise AssertionError("chip replies must not call the LLM")
+
+        result = await normalize_answer(
+            get_question_spec("D02"),
+            "Yes, less enjoyment",
+            ShouldNotCall(),
+        )
+        self.assertEqual(result["normalized"], "PRESENT")
+        self.assertEqual(result["evidence"], "Yes, less enjoyment")
+
+    async def test_chip_f07_major_disruption(self):
+        class ShouldNotCall:
+            async def chat_json(self, *args, **kwargs):
+                raise AssertionError("chip replies must not call the LLM")
+
+        result = await normalize_answer(
+            get_question_spec("F07"),
+            "Major disruption",
+            ShouldNotCall(),
+        )
+        self.assertEqual(result["normalized"], "MAJOR_DISRUPTION")
+        self.assertEqual(result["evidence"], "Major disruption")
+
+    async def test_symptom_yes_alias_coerces_to_present(self):
+        class YesClient:
+            async def chat_json(self, *args, **kwargs):
+                self.kwargs = kwargs
+                return {"normalized": "YES", "evidence": "less enjoyment"}
+
+        client = YesClient()
+        result = await normalize_answer(
+            get_question_spec("D02"),
+            "I have less enjoyment in things lately",
+            client,
+        )
+        self.assertEqual(result["normalized"], "PRESENT")
+        self.assertIn("json_schema", client.kwargs)
+        schema = client.kwargs["json_schema"]["schema"]
+        self.assertEqual(
+            schema["properties"]["normalized"]["enum"],
+            ["PRESENT", "ABSENT", "UNCERTAIN"],
+        )
+
+    async def test_structured_parse_rejects_out_of_enum(self):
+        spec = get_question_spec("F07")
+        out = parse_normalize_payload(
+            spec,
+            {"normalized": "SEVERE_IMPAIRMENT", "evidence": "Major disruption"},
+            "Major disruption of my life",
+        )
+        self.assertEqual(out["normalized"], "UNCERTAIN")
+
+    async def test_structured_parse_severe_alias(self):
+        spec = get_question_spec("F07")
+        out = parse_normalize_payload(
+            spec,
+            {"normalized": "SEVERE", "evidence": "Major disruption"},
+            "Major disruption of my life",
+        )
+        self.assertEqual(out["normalized"], "MAJOR_DISRUPTION")
+
+    async def test_normalize_passes_json_schema_for_tri_state(self):
+        class Spy:
+            async def chat_json(self, *args, **kwargs):
+                self.kwargs = kwargs
+                return {"normalized": "YES", "evidence": "yes"}
+
+        client = Spy()
+        await normalize_answer(get_question_spec("B01"), "yeah I think so", client)
+        enum = client.kwargs["json_schema"]["schema"]["properties"]["normalized"]["enum"]
+        self.assertEqual(enum, ["YES", "NO", "UNSURE"])
+
+
+class ChipDesignTests(unittest.TestCase):
+    def test_all_chip_maps_valid(self):
+        assert_chip_maps_valid()
+
+    def test_every_mvp_question_has_chips(self):
+        for qid in MVP_QUESTIONS:
+            chips = mvp_reply_chips(qid)
+            self.assertTrue(chips, f"{qid} should expose reply chips")
+
+    def test_chip_values_match_answer_kind(self):
+        for qid, spec in MVP_QUESTIONS.items():
+            for label, value in chip_options_for(qid):
+                if spec.answer_kind == AnswerKind.DURATION_DAYS:
+                    self.assertTrue(
+                        value == "UNSURE" or (isinstance(value, int) and value >= 0),
+                        f"{qid}/{label}",
+                    )
+                elif spec.answer_kind == AnswerKind.FREE_TEXT:
+                    self.assertIsInstance(value, str)
+                else:
+                    self.assertIn(value, spec.allowed_values, f"{qid}/{label} → {value}")
+
+    def test_chip_lookup_round_trip(self):
+        self.assertEqual(chip_normalized_value("D02", "Yes, less enjoyment"), "PRESENT")
+        self.assertEqual(chip_normalized_value("F07", "Major disruption"), "MAJOR_DISRUPTION")
+        self.assertEqual(chip_normalized_value("D19", "Yes, same period"), "YES")
+        self.assertEqual(chip_normalized_value("M03", "About 2 weeks"), 14)
+        self.assertIsNone(chip_normalized_value("D02", "free text not a chip"))
+
+    def test_json_schema_enum_matches_allowed(self):
+        for qid, spec in MVP_QUESTIONS.items():
+            if spec.answer_kind in {AnswerKind.FREE_TEXT, AnswerKind.DURATION_DAYS}:
+                continue
+            schema = build_normalize_json_schema(spec)
+            enum = schema["schema"]["properties"]["normalized"]["enum"]
+            self.assertEqual(list(enum), list(spec.allowed_values), qid)
 
 
 if __name__ == "__main__":

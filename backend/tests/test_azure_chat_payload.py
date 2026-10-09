@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
-from karma.azure_client import AzureClient, _message_text, _parse_json
+from karma.azure_client import AzureClient, _json_response_format, _message_text, _parse_json
 
 
 class ChatPayloadTests(unittest.TestCase):
@@ -39,6 +39,34 @@ class ChatPayloadTests(unittest.TestCase):
         raw = '{"normalized":"PRESENT","evidence":"sad"} Thanks!'
         data = _parse_json(raw)
         self.assertEqual(data["normalized"], "PRESENT")
+
+    def test_json_schema_response_format(self):
+        fmt = _json_response_format(
+            {
+                "name": "normalize_D02",
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "normalized": {
+                            "type": "string",
+                            "enum": ["PRESENT", "ABSENT", "UNCERTAIN"],
+                        },
+                        "evidence": {"type": "string"},
+                    },
+                    "required": ["normalized", "evidence"],
+                },
+            }
+        )
+        self.assertEqual(fmt["type"], "json_schema")
+        self.assertTrue(fmt["json_schema"]["strict"])
+        self.assertEqual(fmt["json_schema"]["name"], "normalize_D02")
+        self.assertEqual(
+            fmt["json_schema"]["schema"]["properties"]["normalized"]["enum"],
+            ["PRESENT", "ABSENT", "UNCERTAIN"],
+        )
+
+    def test_json_object_when_no_schema(self):
+        self.assertEqual(_json_response_format(None), {"type": "json_object"})
 
 
 if __name__ == "__main__":

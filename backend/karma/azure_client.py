@@ -185,37 +185,53 @@ class AzureClient:
         *,
         temperature: float = 0.2,
         max_tokens: int = 2000,
+        json_schema: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         # Structured JSON must not enable OpenRouter "reasoning" — Inkling/free
         # models spend the whole max_tokens budget thinking and return empty
         # content, which made every normalize land on UNCERTAIN.
+        response_format = _json_response_format(json_schema)
         try:
             raw = await self.chat(
                 messages,
                 temperature=temperature,
                 max_tokens=max_tokens,
-                response_format={"type": "json_object"},
+                response_format=response_format,
                 reasoning=False,
             )
-        except RuntimeError:
-            raw = await self.chat(
-                messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                reasoning=False,
-            )
+        except RuntimeError as exc:
+            # Some providers reject json_schema; fall back to loose json_object.
+            if json_schema is not None and "response_format" in str(exc).lower():
+                raw = await self.chat(
+                    messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    response_format={"type": "json_object"},
+                    reasoning=False,
+                )
+            else:
+                raw = await self.chat(
+                    messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    reasoning=False,
+                )
         if not (raw or "").strip():
             raise RuntimeError("Model returned empty JSON content")
         try:
             return _parse_json(raw)
         except RuntimeError:
             nudged = list(messages) + [
-                {"role": "user", "content": "Return the JSON object only. No markdown, no commentary."}
+                {
+                    "role": "user",
+                    "content": "Return the JSON object only. No markdown, no commentary.",
+                }
             ]
             raw = await self.chat(
                 nudged,
                 temperature=0.1,
                 max_tokens=max(max_tokens, 400),
+                response_format={"type": "json_object"},
                 reasoning=False,
             )
             return _parse_json(raw)
@@ -261,6 +277,24 @@ class AzureClient:
             return str(err)
         except Exception:
             return f"HTTP {resp.status_code}: {resp.text[:400]}"
+
+
+def _json_response_format(json_schema: dict[str, Any] | None) -> dict[str, Any]:
+    """
+    Prefer OpenAI-style json_schema (enum-constrained) when provided; else json_object.
+    """
+    if not json_schema:
+        return {"type": "json_object"}
+    name = str(json_schema.get("name") or "response")
+    schema = json_schema.get("schema") or json_schema
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": name,
+            "strict": True,
+            "schema": schema,
+        },
+    }
 
 
 def _message_text(msg: dict[str, Any]) -> str:

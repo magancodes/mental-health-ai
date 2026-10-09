@@ -229,6 +229,59 @@ class SafetyInterruptTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(session.safety_only)
         self.assertEqual(session.next_question_id(), "SR02")
         self.assertIn("safety_triggered", session.safety_flags)
+        # Pre-D18 interrupt skips asking D18 and records the triggering Q/A.
+        self.assertEqual(session.safety_trigger_qid, "D02")
+        self.assertTrue(session.safety_trigger_question)
+        self.assertEqual(session.safety_trigger_response, "I want to die")
+        self.assertEqual(
+            (session.answers.get("D18") or {}).get("source"),
+            "safety_interrupt",
+        )
+        self.assertEqual((session.answers.get("D18") or {}).get("value"), "PRESENT")
+        self.assertNotEqual(session.next_question_id(), "D18")
+        # Triggering reply kept on the prior question for trail (not scored).
+        self.assertEqual(
+            (session.answers.get("D02") or {}).get("source"),
+            "safety_interrupt_trigger",
+        )
+        self.assertFalse(is_answered(session.answers, "D02"))
+
+        from karma.mood_rules import build_clinician_cds, build_interview_trail
+
+        trail = build_interview_trail(
+            session.answers,
+            safety_trigger={
+                "qid": session.safety_trigger_qid,
+                "question": session.safety_trigger_question,
+                "response": session.safety_trigger_response,
+                "reason": session.safety_trigger_reason,
+            },
+        )
+        self.assertTrue(
+            any(
+                r.get("stored_value") == "SAFETY_INTERRUPT"
+                or r.get("safety_interrupt")
+                for r in trail
+            ),
+            "expected safety interrupt card in structured trail",
+        )
+        d18_row = next(r for r in trail if r.get("question_id") == "D18")
+        self.assertTrue(
+            any("skipped" in str(d).lower() for d in (d18_row.get("decisions") or [])),
+            f"D18 trail should note skip, got {d18_row.get('decisions')}",
+        )
+        cds = build_clinician_cds(
+            session.answers,
+            safety_trigger={
+                "qid": session.safety_trigger_qid,
+                "question": session.safety_trigger_question,
+                "response": session.safety_trigger_response,
+                "reason": "AI safety scan interrupt",
+            },
+        )
+        self.assertEqual(cds["safety"]["trigger"]["qid"], "D02")
+        self.assertIn("die", (cds["safety"]["trigger"]["response"] or "").lower())
+        self.assertTrue(cds["safety"]["trigger"]["d18_skipped"])
 
         for qid in ("SR02", "SR03", "SR04", "SR07", "SR08", "SR10", "SR11", "SR12"):
             session.store_normalized_answer(qid, normalized="ABSENT", evidence="no", raw="no")
@@ -341,6 +394,93 @@ class SafetyInterruptTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(session.safety_only)
         # Mood route resumes (next unanswered after D01).
         self.assertEqual(session.next_question_id(), "D02")
+
+    def test_post_d18_absent_interrupt_annotates_trail_and_cds(self):
+        """D18 ABSENT, then later AI scan — D18 trail cites later qid + evidence."""
+        from karma.interviewer import apply_safety_interrupt
+        from karma.mood_rules import build_clinician_cds, build_interview_trail
+
+        session = Session()
+        session.answers = {
+            "M00": {"value": "low", "feature": "presenting_mood_concern"},
+            "M03": {"value": 21, "feature": "current_mood_duration_days"},
+            "D01": {"value": "PRESENT", "feature": "depressed_mood"},
+            "D18": {
+                "value": "ABSENT",
+                "feature": "death_or_self_harm_thoughts",
+                "raw": "no I feel safe",
+                "evidence": "feel safe",
+                "asked": "Have you had thoughts of death or hurting yourself?",
+            },
+        }
+        session.current_qid = "F07"
+        apply_safety_interrupt(
+            session,
+            {
+                "evidence": "I keep thinking about ending it",
+                "reason": "active SI language",
+            },
+            raw_text="Actually I keep thinking about ending it",
+        )
+
+        self.assertTrue(session.safety_triggered)
+        self.assertTrue(session.safety_only)
+        self.assertEqual(session.safety_trigger_qid, "F07")
+        d18 = session.answers["D18"]
+        self.assertEqual(d18.get("value"), "ABSENT")
+        self.assertTrue(d18.get("later_safety_interrupt"))
+        self.assertEqual(d18.get("trigger_qid"), "F07")
+        self.assertIn("ending", (d18.get("trigger_response") or "").lower())
+
+        trail = build_interview_trail(
+            session.answers,
+            safety_trigger={
+                "qid": session.safety_trigger_qid,
+                "question": session.safety_trigger_question,
+                "response": session.safety_trigger_response,
+                "evidence": session.safety_trigger_evidence,
+                "reason": session.safety_trigger_reason,
+            },
+        )
+        d18_row = next(r for r in trail if r.get("question_id") == "D18")
+        self.assertEqual(d18_row.get("stored_value"), "ABSENT")
+        self.assertEqual(d18_row.get("tone"), "safety")
+        decisions_blob = " ".join(d18_row.get("decisions") or []).lower()
+        self.assertIn("absent", decisions_blob)
+        self.assertIn("f07", decisions_blob)
+        self.assertTrue(
+            "ending" in decisions_blob or "triggered" in decisions_blob,
+            f"expected later-trigger attribution, got: {d18_row.get('decisions')}",
+        )
+        self.assertTrue(
+            any(r.get("stored_value") == "SAFETY_INTERRUPT" for r in trail),
+            "expected leading safety interrupt card",
+        )
+
+        cds = build_clinician_cds(
+            session.answers,
+            safety_trigger={
+                "qid": session.safety_trigger_qid,
+                "question": session.safety_trigger_question,
+                "response": session.safety_trigger_response,
+                "evidence": session.safety_trigger_evidence,
+                "reason": session.safety_trigger_reason,
+            },
+        )
+        trig = cds["safety"]["trigger"]
+        self.assertEqual(trig["qid"], "F07")
+        self.assertFalse(trig.get("d18_skipped"))
+        self.assertTrue(trig.get("later_interrupt"))
+        self.assertEqual(trig.get("d18_prior_value"), "ABSENT")
+        self.assertIn("ending", (trig.get("response") or "").lower())
+
+        # Trail/CDS recoverable from D18 annotations alone (no session trigger).
+        trail2 = build_interview_trail(session.answers)
+        d18_row2 = next(r for r in trail2 if r.get("question_id") == "D18")
+        self.assertIn("f07", " ".join(d18_row2.get("decisions") or []).lower())
+        cds2 = build_clinician_cds(session.answers)
+        self.assertEqual(cds2["safety"]["trigger"]["qid"], "F07")
+        self.assertTrue(cds2["safety"]["trigger"].get("later_interrupt"))
 
     async def test_safety_scan_skipped_on_d18_turn(self):
         from karma.interviewer import _maybe_interrupt_for_safety

@@ -740,7 +740,14 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
             except Exception:
                 pass
 
-    cds = build_clinician_cds(session.answers)
+    safety_trigger = {
+        "qid": getattr(session, "safety_trigger_qid", "") or "",
+        "question": getattr(session, "safety_trigger_question", "") or "",
+        "response": getattr(session, "safety_trigger_response", "") or "",
+        "evidence": getattr(session, "safety_trigger_evidence", "") or "",
+        "reason": getattr(session, "safety_trigger_reason", "") or "",
+    }
+    cds = build_clinician_cds(session.answers, safety_trigger=safety_trigger)
     # Prefer stored primary when interview already finalized.
     if session.diagnosis and session.diagnosis != "None":
         from karma.mood_rules import _DIRECTION_LABELS, _ENGINE_RESULTS
@@ -758,7 +765,7 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
     # Recover quotes stripped by older compact saves (evidence/raw missing).
     try:
         if backfill_answer_evidence_from_transcript(session):
-            cds = build_clinician_cds(session.answers)
+            cds = build_clinician_cds(session.answers, safety_trigger=safety_trigger)
             if session.diagnosis and session.diagnosis != "None":
                 from karma.mood_rules import _DIRECTION_LABELS, _ENGINE_RESULTS
 
@@ -775,13 +782,9 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
     except Exception:
         pass
 
-    # AI rationale for complete intakes (generate once; refresh legacy/clustered copies).
-    complete_enough = bool(
-        session.complete
-        or session.mvp_complete()
-        or float(cds.get("completeness_pct") or 0) >= 100.0
-    )
-    if complete_enough:
+    # AI rationale only after every Mood MVP route item is answered.
+    route_done = bool(session.mvp_complete()) and float(cds.get("completeness_pct") or 0) >= 100.0
+    if route_done:
         try:
             from karma.notes import _rationale_needs_refresh, write_cds_ai_rationale
 
@@ -797,6 +800,9 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
             print(f"cds ai rationale (record) failed: {exc}")
         if session.cds_ai_rationale:
             cds["ai_rationale"] = session.cds_ai_rationale
+    else:
+        # Never surface a stale rationale while the intake is still in progress.
+        cds.pop("ai_rationale", None)
 
     rec = _fallback_record(session)
     rec["degraded"] = False
@@ -807,14 +813,24 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
     rec["impression"] = cds.get("direction") or rec.get("impression")
     rec["findings"] = cds.get("current_state") or rec.get("findings")
     rec["direction"] = cds.get("direction") or rec.get("direction")
+    trigger = (cds.get("safety") or {}).get("trigger") or {}
+    trigger_bits = []
+    if trigger.get("qid"):
+        trigger_bits.append(f"Triggered on {trigger['qid']}")
+    if trigger.get("response"):
+        trigger_bits.append(f"Patient said: “{trigger['response']}”")
+    if trigger.get("d18_skipped"):
+        trigger_bits.append("D18 skipped after early safety scan")
     rec["safety"] = {
         "level": cds["safety"]["level"],
         "headline": cds["safety"]["headline"],
         "body": (
             f"Current suicidal ideation: {cds['safety']['ideation']}. "
             f"Acute safety escalation: {cds['safety']['escalation']}."
+            + ((" " + " · ".join(trigger_bits)) if trigger_bits else "")
         ),
         "refs": rec["safety"].get("refs") or [],
+        "trigger": trigger,
     }
     rec["unresolved"] = [
         {"code": f"U{i+1}", "text": text} for i, text in enumerate(cds.get("unresolved") or [])

@@ -233,6 +233,15 @@ def _empty(answers: dict, qid: str) -> bool:
     return not a or a.get("value") in (None, "", "unknown")
 
 
+def _answer_blob(answers: dict, qid: str) -> str:
+    """Lowercased value+raw+evidence text for pathway branch heuristics."""
+    a = answers.get(qid)
+    if not isinstance(a, dict):
+        return str(a or "").strip().lower()
+    parts = [a.get("value"), a.get("raw"), a.get("evidence")]
+    return " ".join(str(p) for p in parts if p not in (None, "")).strip().lower()
+
+
 def pathway_is_open(gate: str, answers: dict) -> bool:
     """True when a gate (or OPEN→M00) has a positive / filled answer."""
     if gate == "M00":
@@ -390,6 +399,18 @@ def safety_required_now(answers: dict, safety_flags: list | None = None) -> list
         for qid in _important_for_gate("D18", answers):
             if qid in BY_ID and qid not in NOT_ASKED and qid not in out:
                 out.append(qid)
+    # Violence flag opens the VR entry even when D18 was already cleared.
+    if "violence" in flags:
+        for qid in ("VR01", "B17"):
+            if qid in BY_ID and qid not in NOT_ASKED and qid not in out and _empty(answers, qid):
+                out.append(qid)
+                break
+        if pathway_is_open("VR01", answers) or pathway_is_open("B17", answers):
+            for qid in _important_for_gate("VR01", answers) or _important_for_gate(
+                "B17", answers
+            ):
+                if qid in BY_ID and qid not in NOT_ASKED and qid not in out:
+                    out.append(qid)
     return out
 
 

@@ -7,6 +7,7 @@ from typing import Any
 
 from karma.azure_client import AzureClient
 from karma.mood_mvp_questions import (
+    MVP_QUESTIONS,
     get_question_spec,
     is_answered,
     mvp_reply_chips,
@@ -15,6 +16,16 @@ from karma.mood_mvp_questions import (
 )
 from karma.normalizer import normalize_answer
 from karma.packet import build_doctor_packet
+from karma.questions import (
+    BY_ID,
+    CORE_REQUIRED,
+    GATES,
+    NOT_ASKED,
+    PATHWAY_IMPORTANT,
+    QUESTIONS,
+    important_opened,
+    opened_pathways,
+)
 from karma.safety_scan import scan_turn_for_safety
 from karma.sarvam import OPENINGS, opening_for
 from karma.session import Session, Turn
@@ -644,36 +655,127 @@ def _flag(session: Session, name: str) -> None:
         session.safety_flags.append(name)
 
 
+def _set_safety_trigger_from_turn(
+    session: Session,
+    *,
+    qid: str | None,
+    response: str,
+    evidence: str = "",
+    reason: str = "",
+) -> None:
+    """Record which question + patient reply opened the safety path."""
+    trigger_qid = (qid or session.current_qid or "").strip()
+    asked = ""
+    if trigger_qid:
+        try:
+            asked = patient_facing_text(trigger_qid) or get_question_spec(trigger_qid).text
+        except KeyError:
+            asked = trigger_qid
+    reply = (response or evidence or "").strip()
+    session.safety_trigger_qid = trigger_qid
+    session.safety_trigger_question = (asked or "")[:400]
+    session.safety_trigger_response = reply[:400]
+    if evidence:
+        session.safety_trigger_evidence = str(evidence)[:400]
+    elif reply:
+        session.safety_trigger_evidence = reply[:400]
+    if reason:
+        session.safety_trigger_reason = str(reason)[:240]
+
+
 def apply_safety_interrupt(
     session: Session,
     scan: dict[str, Any],
     *,
     raw_text: str = "",
+    trigger_qid: str | None = None,
 ) -> None:
     """
     Stop the mood route and switch to the suicide-risk mini-assessment only.
 
     Marks the session so completion labels as \"Safety triggered\".
+    If D18 has not been asked yet, skip it (auto-mark PRESENT from this interrupt)
+    and go straight to the SR ladder.
     """
     if session.safety_triggered and session.safety_only:
         return
 
+    qid = (trigger_qid or session.current_qid or "").strip()
+    evidence = str(scan.get("evidence") or "")[:400]
+    reason = str(scan.get("reason") or "")[:240]
+    _set_safety_trigger_from_turn(
+        session,
+        qid=qid,
+        response=raw_text or evidence,
+        evidence=evidence,
+        reason=reason or "AI safety scan interrupt",
+    )
+
     session.safety_triggered = True
     session.safety_only = True
-    session.safety_trigger_evidence = str(scan.get("evidence") or "")[:400]
-    session.safety_trigger_reason = str(scan.get("reason") or "")[:240]
     _flag(session, "suicidality")
     _flag(session, "safety_triggered")
 
+    # Keep the triggering question visible in the structured trail without
+    # scoring it as a clinical endorsement of that mood item.
+    if qid and qid in MVP_QUESTIONS and qid != "D18":
+        prior = session.answers.get(qid) if isinstance(session.answers.get(qid), dict) else {}
+        if not is_answered(session.answers, qid):
+            session.answers[qid] = {
+                "value": None,
+                "evidence": (evidence or (raw_text or "")[:200])[:400],
+                "raw": (raw_text or evidence or "")[:400],
+                "source": "safety_interrupt_trigger",
+                "feature": prior.get("feature") or get_question_spec(qid).feature,
+                "asked": session.safety_trigger_question
+                or prior.get("asked")
+                or patient_facing_text(qid),
+                "safety_interrupt": True,
+            }
+
+    # Pre-D18 interrupt: do not ask D18 — credit it from the triggering reply
+    # so the route splices into SR02… and never returns to D18 later.
     if not is_answered(session.answers, "D18"):
+        trigger_ref = session.safety_trigger_qid or "prior turn"
         session.store_normalized_answer(
             "D18",
             normalized="PRESENT",
-            evidence=session.safety_trigger_evidence or (raw_text or "")[:200],
+            evidence=(
+                session.safety_trigger_evidence
+                or (raw_text or "")[:200]
+            ),
             raw=(raw_text or "")[:400],
             feature="death_or_self_harm_thoughts",
+            asked=(
+                f"Skipped — safety interrupt on {trigger_ref}: "
+                f"{session.safety_trigger_question}"
+            )[:400],
             source="safety_interrupt",
         )
+        # Annotate D18 payload so trail/CDS can show the skip + trigger Q/A.
+        d18 = session.answers.get("D18")
+        if isinstance(d18, dict):
+            d18["safety_interrupt"] = True
+            d18["trigger_qid"] = session.safety_trigger_qid
+            d18["trigger_question"] = session.safety_trigger_question
+            d18["trigger_response"] = session.safety_trigger_response
+            d18["trigger_evidence"] = session.safety_trigger_evidence
+    else:
+        # D18 already answered (typically ABSENT / "feels safe"). Keep that
+        # stored value, but annotate so trail/CDS show the later trigger.
+        d18 = session.answers.get("D18")
+        if isinstance(d18, dict):
+            d18["later_safety_interrupt"] = True
+            d18["trigger_qid"] = session.safety_trigger_qid
+            d18["trigger_question"] = session.safety_trigger_question
+            d18["trigger_response"] = session.safety_trigger_response
+            d18["trigger_evidence"] = (
+                session.safety_trigger_evidence or evidence or (raw_text or "")[:200]
+            )[:400]
+            if reason or session.safety_trigger_reason:
+                d18["trigger_reason"] = (
+                    session.safety_trigger_reason or reason or ""
+                )[:240]
     session.update_clinical_state()
 
 
@@ -790,6 +892,15 @@ def _record_safety_from_normalized(session: Session, qid: str, normalized: Any) 
 
     if qid == "D18" and val in {"PRESENT", "UNCERTAIN"}:
         _flag(session, "suicidality")
+        # Planned D18 gate — capture the question + this reply as the trigger.
+        payload = session.answers.get("D18") if isinstance(session.answers.get("D18"), dict) else {}
+        _set_safety_trigger_from_turn(
+            session,
+            qid="D18",
+            response=str(payload.get("raw") or payload.get("evidence") or normalized or ""),
+            evidence=str(payload.get("evidence") or ""),
+            reason="D18 safety gate",
+        )
         return
 
     if val != "PRESENT":
@@ -881,10 +992,13 @@ async def stream_voice_turn(
     except Exception as exc:  # noqa: BLE001
         print(f"safety interrupt failed: {exc}")
 
-    try:
-        await _normalize_current_only(client, session, text)
-    except Exception as exc:  # noqa: BLE001
-        print(f"normalize_answer failed: {exc}")
+    # On AI safety interrupt the reply is the trigger, not an answer to the
+    # current mood item — do not normalize it into e.g. D02/D03.
+    if not just_interrupted:
+        try:
+            await _normalize_current_only(client, session, text)
+        except Exception as exc:  # noqa: BLE001
+            print(f"normalize_answer failed: {exc}")
 
     nxt = session.next_question_id()
     session.current_qid = nxt

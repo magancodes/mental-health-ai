@@ -165,8 +165,7 @@ export default function Summary() {
         ) : null}
       </Section>
 
-      {cds.ai_rationale &&
-      (cds.completeness_pct == null || cds.completeness_pct >= 100) ? (
+      {cds.ai_rationale && Number(cds.completeness_pct) >= 100 ? (
         <Section eyebrow="AI clinical rationale">
           <p className="font-serif text-[18px] leading-snug mb-3">
             {cds.ai_rationale.headline || "Why this provisional result"}
@@ -324,6 +323,48 @@ export default function Summary() {
             <span className="text-fg">{cds.safety?.escalation || "not triggered"}</span>
           </li>
         </ul>
+        {(cds.safety?.trigger?.qid || cds.safety?.trigger?.response) ? (
+          <div className="mt-3 pt-3 border-t border-line">
+            <p className="font-mono text-[9px] tracking-[0.12em] uppercase text-faint mb-2">
+              Triggering question &amp; reply
+            </p>
+            {cds.safety.trigger.qid ? (
+              <p className="text-[12px] text-dim mb-1">
+                <span className="font-mono text-faint">{cds.safety.trigger.qid}</span>
+                {cds.safety.trigger.d18_skipped ? (
+                  <span className="text-[11px] text-[#FF8875] ml-2">D18 skipped</span>
+                ) : null}
+                {cds.safety.trigger.later_interrupt ? (
+                  <span className="text-[11px] text-[#FF8875] ml-2">
+                    after D18
+                    {cds.safety.trigger.d18_prior_value
+                      ? ` (${cds.safety.trigger.d18_prior_value})`
+                      : ""}
+                  </span>
+                ) : null}
+              </p>
+            ) : null}
+            {cds.safety.trigger.question ? (
+              <p className="text-[13px] text-fg leading-snug mb-2">
+                {cds.safety.trigger.question}
+              </p>
+            ) : null}
+            {cds.safety.trigger.response ? (
+              <p className="text-[13px] text-dim leading-relaxed italic">
+                “{cds.safety.trigger.response}”
+              </p>
+            ) : null}
+            {cds.safety.trigger.evidence &&
+            cds.safety.trigger.evidence !== cds.safety.trigger.response ? (
+              <p className="text-[12px] text-dim leading-relaxed mt-1">
+                Evidence: “{cds.safety.trigger.evidence}”
+              </p>
+            ) : null}
+            {cds.safety.trigger.reason ? (
+              <p className="text-[11px] text-faint mt-2">{cds.safety.trigger.reason}</p>
+            ) : null}
+          </div>
+        ) : null}
       </Section>
 
       <Section eyebrow="Rule-out review">
