@@ -120,6 +120,11 @@ export default function RoleSelect() {
             <br />
             It does not diagnose or prescribe.
           </p>
+          <p className="text-[11px] text-center mt-3">
+            <Link href="/evaluation" className="text-lime underline-offset-2 hover:underline">
+              Project evaluation →
+            </Link>
+          </p>
         </div>
       </div>
     </PatientShell>
