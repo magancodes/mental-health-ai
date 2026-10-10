@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Mark from "@/components/Mark";
 import AuthPanel from "@/components/AuthPanel";
+import DarkModeToggle from "@/components/DarkModeToggle";
 import { doctorApi } from "@/lib/api";
 import { clinician } from "@/lib/data";
 
@@ -37,10 +38,13 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-[100dvh] flex">
+    <div data-theme="clinician" className="min-h-[100dvh] flex bg-ink text-fg relative">
+      <div className="absolute top-4 right-4 z-20">
+        <DarkModeToggle variant="clinician" />
+      </div>
       <div className="flex-1 grid place-items-center px-6 py-12">
-        <div className="w-full max-w-[380px]">
-          <Mark size={30} />
+        <div className="w-full max-w-[400px]">
+          <Mark size={28} color="var(--color-action)" />
           <AuthPanel
             role="clinician"
             next="/doctor/caseload"
@@ -49,7 +53,7 @@ export default function LoginPage() {
           />
 
           <form onSubmit={demoSubmit} className="mt-10 pt-8 border-t border-line" autoComplete="off">
-            <p className="eyebrow mb-3">Demo accounts</p>
+            <p className="type-meta font-medium mb-3">Demo accounts</p>
             <div className="flex gap-2 mb-3">
               <input
                 value={username}
@@ -57,7 +61,7 @@ export default function LoginPage() {
                 placeholder="username"
                 name="karma_demo_clinician_user"
                 autoComplete="off"
-                className="flex-1 rounded-xl border border-line bg-transparent px-3 py-2.5 text-sm outline-none"
+                className="field flex-1"
               />
               <input
                 type="password"
@@ -66,7 +70,7 @@ export default function LoginPage() {
                 placeholder="password"
                 name="karma_demo_clinician_pass"
                 autoComplete="new-password"
-                className="w-[120px] rounded-xl border border-line bg-transparent px-3 py-2.5 text-sm outline-none"
+                className="field w-[120px]"
               />
             </div>
             <div className="flex flex-wrap gap-1.5 mb-3">
@@ -85,27 +89,36 @@ export default function LoginPage() {
                 </button>
               ))}
             </div>
-            {error && <p className="text-[11.5px] text-[#FF8875] mb-3">{error}</p>}
-            <button type="submit" disabled={busy} className="pill pill-ghost w-full h-11 text-[10px]">
+            {error && (
+              <p role="alert" className="type-meta text-[color:var(--color-danger)] mb-3">
+                {error}
+              </p>
+            )}
+            <button type="submit" disabled={busy} className="pill pill-secondary w-full">
               {busy ? "Signing in" : "Sign in with demo account"}
             </button>
           </form>
 
-          <Link href="/" className="inline-block mt-6 text-[11px] text-dim hover:text-fg">
+          <Link href="/" className="inline-block mt-6 type-meta hover:text-fg">
             Not a clinician? Go back
           </Link>
         </div>
       </div>
 
       <div
-        className="hidden lg:grid w-[440px] place-items-center border-l border-line shrink-0"
-        style={{ background: "linear-gradient(160deg,#0E3A31,#0A0A0B)" }}
+        className="hidden lg:flex w-[420px] flex-col justify-between p-10 shrink-0 text-[color:var(--color-sidebar-text)]"
+        style={{ background: "var(--color-sidebar)" }}
       >
-        <svg viewBox="0 0 300 300" className="w-[300px]" aria-hidden="true">
-          <circle cx="150" cy="150" r="120" fill="none" stroke="rgba(46,215,162,.16)" />
-          <circle cx="150" cy="150" r="86" fill="none" stroke="rgba(46,215,162,.16)" />
-          <path d="M150 30a120 120 0 0 1 0 240z" fill="rgba(46,215,162,.10)" />
-        </svg>
+        <div>
+          <p className="text-[13px] text-[color:var(--color-sidebar-muted)] mb-3">Karma AI</p>
+          <p className="text-[28px] font-semibold leading-tight tracking-[-0.02em] max-w-[16ch]">
+            Clinical decision support, prepared for your judgment.
+          </p>
+        </div>
+        <p className="text-[13px] leading-relaxed text-[color:var(--color-sidebar-muted)] max-w-[32ch]">
+          Review provisional findings, interview evidence, and sign off — without treating AI
+          output as a diagnosis.
+        </p>
       </div>
     </div>
   );

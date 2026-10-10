@@ -138,23 +138,24 @@ export default function AskDock() {
             e.preventDefault();
             ask(draft);
           }}
-          className="flex items-center gap-2.5 px-3.5 py-2 bg-panel2 rounded-[32px]"
+          className="flex items-center gap-2.5 px-3.5 py-2 bg-panel2 border border-line2 rounded-md"
         >
           <input
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             disabled={busy || status !== "ready"}
             placeholder={busy ? "Karma is reading the record" : "Ask about this patient"}
-            className="flex-1 bg-transparent outline-none text-[12px] placeholder:text-faint min-w-0 disabled:opacity-60"
+            aria-label="Ask about this patient"
+            className="flex-1 bg-transparent outline-none text-sm placeholder:text-faint min-w-0 disabled:opacity-60 py-1.5"
           />
           <button
             type="submit"
             aria-label="Send"
             disabled={busy || status !== "ready"}
-            className="w-8 h-8 rounded-full bg-lime grid place-items-center shrink-0 disabled:opacity-40"
+            className="w-9 h-9 rounded-md bg-action text-action-fg grid place-items-center shrink-0 disabled:opacity-40"
           >
             <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
-              <path d="M7 11V3M3.5 6.5L7 3l3.5 3.5" stroke="#0A0A0B" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+              <path d="M7 11V3M3.5 6.5L7 3l3.5 3.5" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" />
             </svg>
           </button>
         </form>

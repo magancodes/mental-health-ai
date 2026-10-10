@@ -4,6 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Mark from "./Mark";
+import DarkModeToggle from "./DarkModeToggle";
+import { PatientThemeClaim } from "./PatientShell";
 import { activeSession, doctorApi, patientApi, token } from "@/lib/api";
 
 export default function PatientBar({
@@ -56,107 +58,111 @@ export default function PatientBar({
   const leftItems = progress?.left || [];
 
   return (
-    <header className="flex items-center justify-between px-5 pt-3 pb-3 shrink-0">
+    <header className="flex items-center justify-between px-5 pt-3 pb-3 shrink-0 gap-2">
+      <PatientThemeClaim />
       <Link
         href={leftHref}
-        className={`font-mono text-[9.5px] tracking-[0.1em] uppercase ${muted ? "text-dim" : "text-fg"}`}
+        className={`text-sm font-medium shrink-0 ${muted ? "text-dim" : "text-fg"}`}
       >
         {left}
       </Link>
       <Mark size={24} />
-      {right ? (
-        <button
-          type="button"
-          aria-label="Menu"
-          aria-expanded={sheet === "menu"}
-          onClick={() => setSheet(sheet ? null : "menu")}
-          className="flex flex-col gap-[3px] p-2 -mr-2"
-        >
-          <span className="block w-[17px] h-[1.6px] bg-fg rounded" />
-          <span className="block w-[17px] h-[1.6px] bg-fg rounded" />
-        </button>
-      ) : (
-        <span className="w-8" />
-      )}
+      <div className="flex items-center gap-1 shrink-0">
+        <DarkModeToggle variant="patient" className="!h-9 !w-9" />
+        {right ? (
+          <button
+            type="button"
+            aria-label="Menu"
+            aria-expanded={sheet === "menu"}
+            onClick={() => setSheet(sheet ? null : "menu")}
+            className="flex flex-col gap-[3px] p-2 -mr-2 min-h-[44px] min-w-[44px] items-center justify-center"
+          >
+            <span className="block w-[17px] h-[1.6px] bg-fg rounded" />
+            <span className="block w-[17px] h-[1.6px] bg-fg rounded" />
+          </button>
+        ) : (
+          <span className="w-8" />
+        )}
+      </div>
 
       {sheet && (
         <div className="fixed inset-0 z-50 flex justify-center">
           <div className="w-full max-w-[430px] relative">
-            <button type="button" className="absolute inset-0 bg-black/55" onClick={close} aria-label="Close menu" />
-            <div className="absolute left-0 right-0 bottom-0 rounded-t-[28px] bg-panel border-t border-line px-5 pt-4 pb-8">
+            <button type="button" className="absolute inset-0" style={{ background: "var(--color-overlay)" }} onClick={close} aria-label="Close menu" />
+            <div className="absolute left-0 right-0 bottom-0 rounded-t-xl bg-panel border-t border-line px-5 pt-4 pb-8">
               <div className="w-10 h-1 rounded-full bg-line2 mx-auto mb-4" />
               {sheet === "menu" && (
                 <>
-                  <p className="font-serif text-[26px] leading-tight mb-4">Menu</p>
+                  <p className="type-section mb-4">Menu</p>
                   {showProgress ? (
-                    <button type="button" onClick={seeProgress} className="w-full text-left rounded-card bg-panel2 px-4 py-3.5 mb-2">
-                      <p className="text-[15px] font-medium">See progress</p>
-                      <p className="text-[11px] text-dim mt-0.5">What this intake has covered, and what is left</p>
+                    <button type="button" onClick={seeProgress} className="w-full text-left rounded-lg bg-panel2 border border-line px-4 py-3.5 mb-2">
+                      <p className="text-[17px] font-medium">See progress</p>
+                      <p className="type-meta mt-0.5">What this intake has covered, and what is left</p>
                     </button>
                   ) : null}
-                  <button type="button" onClick={logout} className="w-full text-left rounded-card bg-panel2 px-4 py-3.5">
-                    <p className="text-[15px] font-medium">Logout</p>
-                    <p className="text-[11px] text-dim mt-0.5">Clears this device and returns to the door</p>
+                  <button type="button" onClick={logout} className="w-full text-left rounded-lg bg-panel2 border border-line px-4 py-3.5">
+                    <p className="text-[17px] font-medium">Logout</p>
+                    <p className="type-meta mt-0.5">Clears this device and returns to the door</p>
                   </button>
                 </>
               )}
               {showProgress && sheet === "progress" && (
                 <>
                   <div className="flex items-center justify-between mb-3">
-                    <p className="font-serif text-[26px] leading-tight">Progress</p>
-                    <button type="button" onClick={() => setSheet("menu")} className="font-mono text-[9px] tracking-[0.1em] uppercase text-dim">
+                    <p className="type-section">Progress</p>
+                    <button type="button" onClick={() => setSheet("menu")} className="type-meta">
                       Menu
                     </button>
                   </div>
-                  {progressStatus === "loading" && <p className="text-[12px] text-dim">Checking this intake…</p>}
+                  {progressStatus === "loading" && <p className="type-meta">Checking this intake…</p>}
                   {progressStatus === "anon" && (
-                    <p className="text-[13px] text-dim leading-relaxed">
+                    <p className="type-support text-dim leading-relaxed">
                       Sign in and start an intake to see what is covered.
                     </p>
                   )}
                   {progressStatus === "ready" && progressError && (
-                    <p className="text-[13px] text-dim leading-relaxed">{progressError}</p>
+                    <p className="type-support text-dim leading-relaxed">{progressError}</p>
                   )}
                   {progressStatus === "ready" && !progress && !progressError && (
-                    <p className="text-[13px] text-dim leading-relaxed">
+                    <p className="type-support text-dim leading-relaxed">
                       Nothing is recorded yet. Start an intake and this fills in as you talk.
                     </p>
                   )}
                   {progressStatus === "ready" && progress && !progress.session_id && !(progress.answered_count > 0) && (
-                    <p className="text-[13px] text-dim leading-relaxed">
+                    <p className="type-support text-dim leading-relaxed">
                       Nothing is recorded yet. Start an intake and this fills in as you talk.
                     </p>
                   )}
                   {progressStatus === "ready" && progress && (progress.session_id || progress.answered_count > 0) && (
                     <div className="max-h-[55vh] overflow-y-auto">
-                      <p className="font-mono text-[9px] tracking-[0.14em] uppercase text-faint mb-2">
+                      <p className="type-meta mb-2">
                         {Math.round(progress.coverage_pct || 0)}% required · {progress.remaining_count || 0} gates/items left
                       </p>
-                      {progress.note ? <p className="text-[12px] text-dim leading-relaxed mb-4">{progress.note}</p> : null}
-                      <p className="eyebrow mb-2">Covered</p>
+                      {progress.note ? <p className="type-support text-dim leading-relaxed mb-4">{progress.note}</p> : null}
+                      <p className="text-sm font-semibold mb-2">Covered</p>
                       {covered.length ? (
                         covered.map((row) => (
                           <div key={row.id} className="flex gap-2.5 py-1.5">
-                            <span className="w-1.5 h-1.5 rounded-full bg-lime shrink-0 mt-1.5" />
-                            <p className="text-[13px] leading-snug">
+                            <span className="w-1.5 h-1.5 rounded-full bg-action shrink-0 mt-1.5" />
+                            <p className="type-support leading-snug">
                               {row.label}
                               {row.value ? <span className="text-dim"> — {row.value}</span> : null}
                             </p>
                           </div>
                         ))
                       ) : (
-                        <p className="text-[12px] text-faint mb-3">Nothing captured yet.</p>
+                        <p className="type-meta mb-3">Nothing captured yet.</p>
                       )}
-                      <p className="eyebrow mt-4 mb-2">Still left</p>
+                      <p className="text-sm font-semibold mt-4 mb-2">Still left</p>
                       {leftItems.length ? (
                         leftItems.map((row) => (
                           <div key={row.id} className="flex gap-2.5 py-1.5">
                             <span className="w-1.5 h-1.5 rounded-full bg-faint shrink-0 mt-1.5" />
-                            <p className="text-[13px] text-dim leading-snug">{row.label}</p>
+                            <p className="type-support text-dim leading-snug">{row.label}</p>
                           </div>
                         ))
                       ) : (
-                        <p className="text-[12px] text-dim">The required questions are covered.</p>
+                        <p className="type-support text-dim">The required questions are covered.</p>
                       )}
                     </div>
                   )}

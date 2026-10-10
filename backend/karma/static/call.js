@@ -447,7 +447,8 @@
 
     let full = "";
     try {
-      const res = await fetch("/api/session/voice_stream", {
+      // Mood MVP uses /session/message; /session/voice_stream is retired (410).
+      const res = await fetch("/api/session/message", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -455,36 +456,14 @@
           text: msg,
           source: "voice",
           language_code: currentLang(),
+          want_chips: false,
         }),
       });
       if (!res.ok) throw new Error(await res.text());
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = "";
-      let softDone = false;
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const chunks = buf.split("\n\n");
-        buf = chunks.pop() || "";
-        for (const chunk of chunks) {
-          const line = chunk.trim();
-          if (!line.startsWith("data:")) continue;
-          const ev = JSON.parse(line.slice(5).trim());
-          if (ev.type === "assistant_delta") {
-            full += ev.delta;
-            $("caption").textContent = full;
-          } else if (ev.type === "final") {
-            if (!full && ev.assistant) full = ev.assistant;
-            softDone = !!ev.done;
-          } else if (ev.type === "error") {
-            throw new Error(ev.error || "Error");
-          }
-        }
-      }
+      const data = await res.json();
+      full = data.assistant || "";
+      $("caption").textContent = full;
+      const softDone = !!data.done;
 
       state.busy = false;
       if (softDone) {

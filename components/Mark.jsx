@@ -1,4 +1,5 @@
-export default function Mark({ size = 26, color = "#2ED7A2", className = "" }) {
+export default function Mark({ size = 26, color, className = "" }) {
+  const fill = color || "var(--color-action)";
   const dots = [
     [3, 13], [3, 18],
     [8, 8], [8, 13], [8, 18],
@@ -8,7 +9,7 @@ export default function Mark({ size = 26, color = "#2ED7A2", className = "" }) {
   ];
   return (
     <svg width={size} height={size} viewBox="0 0 26 26" className={`shrink-0 ${className}`} aria-hidden="true">
-      <g fill={color}>
+      <g fill={fill}>
         {dots.map(([cx, cy]) => (
           <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={1.5} />
         ))}

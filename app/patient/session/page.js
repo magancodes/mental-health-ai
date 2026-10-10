@@ -159,7 +159,7 @@ export default function SessionPage() {
         <div className="flex flex-col gap-2.5 pb-4">
           {messages.length === 0 && !pending && !intakeDone && (
             <div className="pt-6 text-center">
-              <p className="text-[12.5px] text-dim leading-relaxed">
+              <p className="type-support text-dim leading-relaxed">
                 Type whatever is on your mind to begin. There is no right answer to anything Karma
                 asks.
               </p>
@@ -172,10 +172,10 @@ export default function SessionPage() {
               className={m.from === "me" ? "self-end max-w-[82%]" : "self-start max-w-[86%]"}
             >
               <div
-                className={`px-4 py-3 text-[13.5px] leading-snug rounded-[20px] ${
+                className={`px-4 py-3 type-body leading-snug rounded-xl ${
                   m.from === "me"
-                    ? "bg-lime text-ink rounded-br-[7px] font-medium"
-                    : "bg-panel2 text-fg rounded-bl-[7px]"
+                    ? "bg-action text-action-fg rounded-br-sm font-medium"
+                    : "bg-panel border border-line text-fg rounded-bl-sm"
                 }`}
               >
                 {m.text}
@@ -185,7 +185,7 @@ export default function SessionPage() {
 
           {pending && (
             <div className="self-start max-w-[86%]">
-              <div className="px-4 py-3 rounded-[20px] rounded-bl-[7px] bg-panel2 flex gap-1.5 items-center">
+              <div className="px-4 py-3 rounded-xl rounded-bl-sm bg-panel border border-line flex gap-1.5 items-center" aria-live="polite" aria-label="Karma is typing">
                 {[0, 1, 2].map((i) => (
                   <span
                     key={i}
@@ -204,7 +204,7 @@ export default function SessionPage() {
                   key={c}
                   type="button"
                   onClick={() => submit(c)}
-                  className="px-3.5 py-2 rounded-full border border-line2 bg-panel2 text-[12.5px] text-fg hover:border-lime/50 hover:bg-lime/10"
+                  className="px-3.5 py-2.5 min-h-[44px] rounded-md border border-line2 bg-panel text-[15px] text-fg hover:border-action hover:bg-accent"
                 >
                   {c}
                 </button>
@@ -213,8 +213,8 @@ export default function SessionPage() {
           )}
 
           {call.error && (
-            <div className="rounded-card border border-alarm/40 bg-alarm/[0.07] px-4 py-3 mt-1">
-              <p className="text-[12px] text-fg/85 leading-relaxed">{call.error}</p>
+            <div role="alert" className="rounded-lg border border-[color:var(--color-danger)] bg-[color:var(--color-danger-bg)] px-4 py-3 mt-1">
+              <p className="type-support text-[color:var(--color-danger)] leading-relaxed">{call.error}</p>
             </div>
           )}
 
@@ -225,16 +225,21 @@ export default function SessionPage() {
       <div className="px-5 pb-6 pt-2 shrink-0">
         <div className="mb-3">
           <div className="flex items-center justify-between gap-3 mb-1.5">
-            <p className="font-mono text-[9.5px] tracking-[0.1em] uppercase text-faint">
-              Evaluation
-            </p>
-            <p className="font-mono text-[10px] text-dim tabular-nums">
+            <p className="type-meta">Evaluation</p>
+            <p className="font-mono type-meta tabular-nums" aria-live="polite">
               {Math.round(coverage)}% complete
             </p>
           </div>
-          <div className="h-1.5 rounded-full bg-panel3 overflow-hidden">
+          <div
+            className="h-1.5 rounded-full bg-panel3 overflow-hidden"
+            role="progressbar"
+            aria-valuenow={Math.round(coverage)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Evaluation progress"
+          >
             <div
-              className="h-full rounded-full bg-lime transition-[width] duration-300"
+              className="h-full rounded-full bg-action transition-[width] duration-300"
               style={{ width: `${coverage}%` }}
             />
           </div>
@@ -242,11 +247,11 @@ export default function SessionPage() {
 
         {intakeDone ? (
           <div className="space-y-2.5">
-            <p className="text-center text-[12px] text-dim leading-relaxed px-2">
+            <p className="text-center type-support text-dim leading-relaxed px-2">
               This intake is complete. Your clinician has what they need before your visit.
             </p>
-            <Link href="/patient/home">
-              <button type="button" className="pill pill-lime w-full">
+            <Link href="/patient/home" className="block">
+              <button type="button" className="pill pill-primary w-full">
                 Back to home
               </button>
             </Link>
@@ -257,25 +262,26 @@ export default function SessionPage() {
               e.preventDefault();
               submit(draft);
             }}
-            className="flex items-center gap-2.5 px-3 py-2.5 bg-panel2 rounded-[32px]"
+            className="composer-shell flex items-center gap-2.5 px-3 py-2 bg-panel border border-line rounded-xl transition-[border-color,box-shadow]"
           >
             <input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               placeholder="Write it your own way"
               disabled={pending}
-              className="flex-1 bg-transparent outline-none text-[13.5px] placeholder:text-faint min-w-0 disabled:opacity-60"
+              aria-label="Your message"
+              className="composer-input flex-1 bg-transparent type-body placeholder:text-faint min-w-0 disabled:opacity-60 py-2"
             />
             <button
               type="submit"
               aria-label="Send"
               disabled={pending || !draft.trim()}
-              className="w-9 h-9 rounded-full bg-panel3 grid place-items-center shrink-0 disabled:opacity-40"
+              className="w-11 h-11 rounded-md bg-action text-action-fg grid place-items-center shrink-0 disabled:opacity-40"
             >
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
                 <path
                   d="M7 11V3M3.5 6.5L7 3l3.5 3.5"
-                  stroke="#F4F2ED"
+                  stroke="currentColor"
                   strokeWidth="1.8"
                   fill="none"
                   strokeLinecap="round"

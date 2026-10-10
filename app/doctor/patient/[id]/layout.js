@@ -9,14 +9,14 @@ import { RecordProvider, useRecord } from "@/components/RecordContext";
 
 function Missing() {
   return (
-    <div className="min-h-[100dvh] grid place-items-center px-6">
-      <div className="panelc max-w-[420px]">
-        <p className="eyebrow mb-2">Session not found</p>
-        <p className="text-[12px] text-dim leading-relaxed mb-4">
+    <div data-theme="clinician" className="min-h-[100dvh] grid place-items-center px-6 bg-ink text-fg">
+      <div className="clinician-surface max-w-[420px] p-6">
+        <p className="text-[13px] font-semibold mb-2">Session not found</p>
+        <p className="text-[14px] text-dim leading-relaxed mb-4">
           That session is not on this clinician&apos;s list. Empty calls are dropped, and only
           useful intakes stay on the patient profile.
         </p>
-        <Link href="/doctor/caseload" className="pill pill-ghost pill-sm">
+        <Link href="/doctor/caseload" className="pill pill-secondary pill-sm">
           Back to caseload
         </Link>
       </div>

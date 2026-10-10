@@ -8,9 +8,9 @@ import { doctorApi, storedUser } from "@/lib/api";
 import { formatStamp } from "@/lib/doctorFormat";
 
 const decisions = [
-  { key: "confirm", label: "Confirm as proposed", cls: "pill-lime" },
+  { key: "confirm", label: "Confirm as proposed", cls: "pill-primary" },
   { key: "modify", label: "Modify", cls: "pill-purple" },
-  { key: "reject", label: "Reject", cls: "pill-ghost" },
+  { key: "reject", label: "Reject", cls: "pill-secondary" },
 ];
 
 const REVIEW_ITEMS = [
@@ -23,7 +23,7 @@ const REVIEW_ITEMS = [
 
 export default function SignOff() {
   const { record, patient, sessionId, viewRole } = useRecord();
-  const [decision, setDecision] = useState("confirm");
+  const [decision, setDecision] = useState("");
   const [reason, setReason] = useState("");
   const [reviewed, setReviewed] = useState([]);
   const [submitted, setSubmitted] = useState(false);
@@ -31,7 +31,7 @@ export default function SignOff() {
   const [saveError, setSaveError] = useState("");
   const [saved, setSaved] = useState(null);
   const [user, setUser] = useState(null);
-  const needsReason = decision !== "confirm";
+  const needsReason = decision === "modify" || decision === "reject";
   const lead = record.differential[0];
   const q = record.qids;
   const safety = record.safety;
@@ -45,6 +45,10 @@ export default function SignOff() {
   }, [patient?.sign_off]);
 
   async function signAndClose() {
+    if (!decision) {
+      setSaveError("Select Confirm, Modify, or Reject before signing.");
+      return;
+    }
     if (needsReason && !reason.trim()) return;
     setSaving(true);
     setSaveError("");
@@ -86,7 +90,7 @@ export default function SignOff() {
 
         <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
           <div>
-            <h2 className="font-serif text-[26px] lg:text-[29.5px] leading-none">Your decision, on the record</h2>
+            <h2 className="type-page">Your decision, on the record</h2>
             <p className="text-[12px] text-dim mt-1.5 max-w-[64ch]">
               Karma&apos;s output stays frozen underneath whatever you decide. Both versions are kept for
               validation.
@@ -99,7 +103,7 @@ export default function SignOff() {
           <p className="eyebrow mb-2.5">Karma proposed</p>
           {lead ? (
             <>
-              <p className="font-serif text-[22px] lg:text-[25px] leading-tight mb-2.5">{lead.name}</p>
+              <p className="type-page">{lead.name}</p>
               <div className="flex flex-wrap gap-1.5">
                 {tags.map((t, i) => (
                   <Tag key={`${t.label}-${i}`} tone={t.tone}>
@@ -110,7 +114,7 @@ export default function SignOff() {
             </>
           ) : (
             <>
-              <p className="font-serif text-[22px] lg:text-[25px] leading-tight mb-2.5">
+              <p className="type-page">
                 Nothing is being proposed
               </p>
               <p className="text-[11px] text-dim leading-relaxed">
@@ -176,7 +180,7 @@ export default function SignOff() {
                   setDecision(d.key);
                   setSubmitted(false);
                 }}
-                className={`pill h-11 text-[10px] ${decision === d.key ? d.cls : "pill-ghost opacity-60"}`}
+                className={`pill h-11 text-[10px] ${decision === d.key ? d.cls : "pill-secondary opacity-60"}`}
               >
                 {d.label}
               </button>
@@ -248,8 +252,8 @@ export default function SignOff() {
         </div>
         <button
           onClick={signAndClose}
-          disabled={saving || (needsReason && !reason.trim())}
-          className="pill pill-lime w-full disabled:opacity-40 disabled:cursor-not-allowed"
+          disabled={saving || !decision || (needsReason && !reason.trim())}
+          className="pill pill-primary w-full disabled:opacity-40 disabled:cursor-not-allowed"
         >
           {saving ? "Saving…" : saved ? "Update sign-off" : "Sign and close"}
         </button>

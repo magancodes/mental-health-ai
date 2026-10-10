@@ -61,7 +61,7 @@ export default function Scales() {
             <div>
               <p className="eyebrow mb-1.5">QIDS, self report, last seven days</p>
               <div className="flex items-baseline gap-2.5">
-                <span className="font-serif text-[48px] leading-none">{scorable ? q.total : "--"}</span>
+                <span className="type-page">{scorable ? q.total : "--"}</span>
                 <Tag tone={scorable ? "amber" : "grey"}>{q.band || "Not scorable"}</Tag>
               </div>
             </div>
@@ -99,13 +99,13 @@ export default function Scales() {
             <div className="flex flex-wrap gap-2.5 mt-4 pt-3.5 border-t border-line">
               <button
                 onClick={() => annotate("accept", { score: q.total })}
-                className="pill pill-lime pill-sm h-10"
+                className="pill pill-primary pill-sm h-10"
               >
                 Accept score
               </button>
               <button
                 onClick={() => annotate("rerate", { comment: "clinician will re-rate" })}
-                className="pill pill-ghost pill-sm h-10"
+                className="pill pill-secondary pill-sm h-10"
               >
                 Re rate an item
               </button>
@@ -121,7 +121,7 @@ export default function Scales() {
         <div className="flex flex-col gap-3.5">
           <div className="panelc">
             <p className="eyebrow mb-2.5">YMRS</p>
-            <p className="font-serif text-[24px] leading-tight mb-2">Not generated for this intake</p>
+            <p className="type-page">Not generated for this intake</p>
             <p className="text-[11px] text-dim leading-relaxed mb-3">
               {held.length
                 ? "Activation is reported in the history but none is current, and YMRS rates the previous 48 hours. Producing a score now would be a number about nothing."

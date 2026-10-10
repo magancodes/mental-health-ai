@@ -4,12 +4,12 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import ClinicianLogout from "./ClinicianLogout";
+import DarkModeToggle from "./DarkModeToggle";
 import Mark from "./Mark";
 import Tag from "./Tag";
 import { storedUser } from "@/lib/api";
 import { initialsFrom } from "@/lib/doctorFormat";
 
-// Restore these tabs and set SIMPLE_TABS unused when bringing the full console back.
 const FULL_TABS = [
   { href: "", label: "Summary" },
   { href: "/timeline", label: "Timeline" },
@@ -20,7 +20,7 @@ const FULL_TABS = [
 ];
 
 const tabs = [
-  { href: "", label: "Record" },
+  { href: "", label: "Overview" },
   { href: "/transcript", label: "Interview" },
 ];
 void FULL_TABS;
@@ -39,64 +39,80 @@ export default function ConsoleShell({
   const [user, setUser] = useState(null);
   const base = `/doctor/patient/${patient?.id || sessionId || ""}`;
 
-  // localStorage is only readable after mount, so the header name fills in then.
   useEffect(() => {
     setUser(storedUser.get());
   }, []);
 
+  const safetyHot =
+    patient?.safety_triggered ||
+    patient?.safetyLabel === "Safety triggered" ||
+    patient?.safety === "red";
+
   return (
-    <div className="min-h-[100dvh] lg:h-[100dvh] flex flex-col bg-ink">
-      <header className="h-14 border-b border-line flex items-center justify-between px-4 lg:px-5 shrink-0">
+    <div data-theme="clinician" className="flex-1 min-h-0 flex flex-col bg-ink text-fg overflow-hidden">
+      <header className="h-14 border-b border-line flex items-center justify-between px-4 lg:px-5 shrink-0 bg-panel">
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={() => setRailOpen(true)}
             aria-label="Open patient panel"
-            className="lg:hidden flex flex-col gap-[3px] p-2 -ml-2"
+            className="lg:hidden flex flex-col gap-[3px] p-2 -ml-2 min-h-[40px] min-w-[40px] items-center justify-center"
           >
             <span className="block w-4 h-[1.6px] bg-fg rounded" />
             <span className="block w-4 h-[1.6px] bg-fg rounded" />
           </button>
-          <Mark size={20} />
-          <span className="font-mono text-[10px] tracking-[0.14em] uppercase font-bold hidden sm:inline">Karma AI</span>
-          <Link href="/doctor/caseload" className="text-xs text-faint hover:text-fg truncate">
-            Caseload / {patient?.name || "Loading"}
+          <Link href="/doctor/caseload" className="flex items-center gap-2 shrink-0">
+            <Mark size={18} color="var(--color-action)" />
+            <span className="text-[13px] font-semibold hidden sm:inline">Karma AI</span>
           </Link>
+          <span className="text-border hidden sm:inline text-faint" aria-hidden>
+            /
+          </span>
+          <Link href="/doctor/caseload" className="text-sm text-dim hover:text-fg truncate">
+            Caseload
+          </Link>
+          <span className="text-faint shrink-0" aria-hidden>
+            /
+          </span>
+          <span className="text-sm font-medium truncate">{patient?.name || "Loading"}</span>
         </div>
-        <div className="flex items-center gap-2.5 shrink-0">
-          {(patient?.safety_triggered || patient?.safetyLabel === "Safety triggered") ? (
-            <Tag tone="red">Safety triggered</Tag>
-          ) : patient?.safety === "red" ? (
-            <Tag tone="red">{patient?.safetyLabel || "Safety gate"}</Tag>
-          ) : null}
-          <span className="text-xs text-dim hidden md:inline">{user?.name || "Clinician"}</span>
-          <span className="w-7 h-7 rounded-full bg-greendeep text-green grid place-items-center font-mono text-[10px] font-bold">
+        <div className="flex items-center gap-2 shrink-0">
+          {safetyHot ? <Tag tone="red">{patient?.safetyLabel || "Safety triggered"}</Tag> : null}
+          <DarkModeToggle variant="clinician" />
+          <span className="text-sm text-dim hidden md:inline">{user?.name || "Clinician"}</span>
+          <span className="w-8 h-8 rounded-full bg-accent text-action grid place-items-center font-mono text-[11px] font-semibold">
             {initialsFrom(user?.name)}
           </span>
           <ClinicianLogout />
         </div>
       </header>
 
-      <div className="flex-1 flex min-h-0">
-        <aside className="hidden lg:block w-[250px] border-r border-line p-4 overflow-y-auto shrink-0">{rail}</aside>
+      <div className="flex-1 flex min-h-0 w-full">
+        <aside className="hidden lg:flex w-[260px] flex-col border-r clinician-sidebar p-4 overflow-y-auto shrink-0">
+          {rail}
+        </aside>
 
         {railOpen && (
           <div className="lg:hidden fixed inset-0 z-50 flex">
-            <div className="w-[280px] max-w-[85vw] bg-ink border-r border-line p-4 overflow-y-auto">
-              <button
-                onClick={() => setRailOpen(false)}
-                className="mb-4 font-mono text-[9px] tracking-[0.14em] uppercase text-dim"
-              >
+            <div className="w-[280px] max-w-[85vw] clinician-sidebar border-r p-4 overflow-y-auto">
+              <button onClick={() => setRailOpen(false)} className="mb-4 type-meta">
                 Close
               </button>
               <div onClick={() => setRailOpen(false)}>{rail}</div>
             </div>
-            <div className="flex-1 bg-black/60" onClick={() => setRailOpen(false)} />
+            <div
+              className="flex-1"
+              style={{ background: "var(--color-overlay)" }}
+              onClick={() => setRailOpen(false)}
+            />
           </div>
         )}
 
-        <main className="flex-1 min-w-0 flex flex-col">
+        <main className="flex-1 min-h-0 min-w-0 flex flex-col bg-ink overflow-hidden">
           {tabs.length > 1 && (
-            <nav className="flex gap-0.5 px-3 lg:px-6 border-b border-line overflow-x-auto shrink-0">
+            <nav
+              className="flex gap-1 px-3 lg:px-8 border-b border-line overflow-x-auto shrink-0 bg-panel"
+              aria-label="Record sections"
+            >
               {tabs.map((t) => {
                 const href = base + t.href;
                 const active = pathname === href;
@@ -104,8 +120,10 @@ export default function ConsoleShell({
                   <Link
                     key={t.label}
                     href={href}
-                    className={`px-3 lg:px-4 py-2.5 text-[12px] whitespace-nowrap border-b-2 ${
-                      active ? "text-fg border-lime font-medium" : "text-dim border-transparent hover:text-fg"
+                    className={`px-3 lg:px-4 py-3 text-sm whitespace-nowrap border-b-2 transition-colors ${
+                      active
+                        ? "text-action border-action font-semibold"
+                        : "text-dim border-transparent hover:text-fg"
                     }`}
                   >
                     {t.label}
@@ -114,11 +132,19 @@ export default function ConsoleShell({
               })}
             </nav>
           )}
-          <div className="flex-1 lg:overflow-y-auto p-4 lg:p-6 pb-24 xl:pb-6">{children}</div>
+          <div
+            className={`flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 lg:px-8 lg:py-6 ${
+              dock ? "pb-24 xl:pb-8" : "pb-8"
+            }`}
+          >
+            <div className="max-w-[1120px] mx-auto w-full">{children}</div>
+          </div>
         </main>
 
         {dock && (
-          <aside className="hidden xl:flex w-[352px] border-l border-line flex-col bg-[#101012] shrink-0">{dock}</aside>
+          <aside className="hidden xl:flex w-[340px] border-l border-line flex-col bg-panel shrink-0">
+            {dock}
+          </aside>
         )}
       </div>
 
@@ -126,17 +152,21 @@ export default function ConsoleShell({
         <>
           <button
             onClick={() => setDockOpen(true)}
-            className="xl:hidden fixed bottom-5 right-5 z-40 pill pill-lime h-12 px-5 shadow-lg"
+            className="xl:hidden fixed bottom-5 right-5 z-40 pill pill-primary shadow-lg"
           >
             {dockTitle}
           </button>
           {dockOpen && (
             <div className="xl:hidden fixed inset-0 z-50 flex flex-col justify-end">
-              <div className="flex-1 bg-black/60" onClick={() => setDockOpen(false)} />
-              <div className="bg-[#101012] border-t border-line rounded-t-3xl max-h-[85dvh] flex flex-col">
+              <div
+                className="flex-1"
+                style={{ background: "var(--color-overlay)" }}
+                onClick={() => setDockOpen(false)}
+              />
+              <div className="bg-panel border-t border-line rounded-t-xl max-h-[85dvh] flex flex-col">
                 <div className="flex items-center justify-between px-5 py-4 border-b border-line">
-                  <span className="eyebrow">{dockTitle}</span>
-                  <button onClick={() => setDockOpen(false)} className="font-mono text-[9px] uppercase text-dim">
+                  <span className="text-sm font-semibold">{dockTitle}</span>
+                  <button onClick={() => setDockOpen(false)} className="type-meta text-dim">
                     Close
                   </button>
                 </div>

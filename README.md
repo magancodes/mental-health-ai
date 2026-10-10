@@ -122,7 +122,7 @@ Detail is in `backend/README.md`. The live path is:
 | `azure_client.py` | Chat client. OpenRouter when configured, otherwise Azure |
 | `session.py` | In-memory session for the turn in flight |
 
-`inventory.py`, `questions.py`, and `routing.py` are the larger question bank and the older adaptive router. They remain in the package. Patient chat follows the Mood MVP specs.
+`inventory.py` is the full wording bank (Mood MVP specs pull approved text from it). Patient chat and clinician packet route metadata follow `mood_mvp_questions.py`. The older adaptive `routing.py` / `questions.py` modules have been removed.
 
 ## Tests
 

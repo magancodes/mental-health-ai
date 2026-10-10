@@ -90,19 +90,19 @@ export default function ClinicianPickerPage() {
       <PatientBar left="Home" leftHref="/patient/home" />
       <div className="flex-1 min-h-0 flex flex-col justify-between px-5 pb-8">
         <div>
-          <h1 className="font-serif text-[37px] leading-[1.05] mt-1">
+          <h1 className="type-page mt-1">
             Who are you
             <br />
             seeing?
           </h1>
-          <p className="text-[12px] text-dim mt-2 mb-5 leading-relaxed">
+          <p className="type-support text-dim mt-2 mb-5 leading-relaxed">
             {startingFresh
               ? "Pick the clinician for this new session. Your intake is only visible to them."
               : "Your intake is only visible to this clinician. Search the clinic list and pick your doctor."}
           </p>
 
           <div ref={boxRef} className="relative">
-            <label className="eyebrow mb-2 block" htmlFor="doctor-search">
+            <label className="type-meta font-medium text-fg mb-2 block" htmlFor="doctor-search">
               Your clinician
             </label>
             <input
@@ -116,15 +116,15 @@ export default function ClinicianPickerPage() {
               onFocus={() => setOpen(true)}
               placeholder="Search doctors"
               autoComplete="off"
-              className="w-full h-14 rounded-card bg-panel border border-line px-4 text-[15px] text-fg placeholder:text-faint"
+              className="field"
             />
             {open && (
               <ul
                 role="listbox"
-                className="absolute z-20 left-0 right-0 mt-2 max-h-64 overflow-y-auto rounded-card border border-line bg-panel2 shadow-lg"
+                className="absolute z-20 left-0 right-0 mt-2 max-h-64 overflow-y-auto rounded-xl border border-line bg-panel shadow-lg"
               >
                 {matches.length === 0 && (
-                  <li className="px-4 py-3 text-[12px] text-dim">No doctor matches that name.</li>
+                  <li className="px-4 py-3 type-support text-dim">No doctor matches that name.</li>
                 )}
                 {matches.map((d) => {
                   const on = picked?.id === d.id;
@@ -136,11 +136,11 @@ export default function ClinicianPickerPage() {
                         aria-selected={on}
                         onClick={() => select(d)}
                         className={`w-full text-left px-4 py-3 border-b border-line last:border-0 ${
-                          on ? "bg-lime/[0.12]" : "hover:bg-white/5"
+                          on ? "bg-accent" : "hover:bg-panel2"
                         }`}
                       >
-                        <p className="text-[14px] font-medium">{d.name}</p>
-                        <p className="font-mono text-[9px] text-faint mt-0.5">{d.clinic}</p>
+                        <p className="text-[16px] font-medium">{d.name}</p>
+                        <p className="font-mono type-meta mt-0.5">{d.clinic}</p>
                       </button>
                     </li>
                   );
@@ -150,20 +150,20 @@ export default function ClinicianPickerPage() {
           </div>
 
           {picked && (
-            <div className="mt-4 rounded-card bg-lime text-ink p-4">
-              <p className="font-mono text-[9px] tracking-[0.14em] uppercase opacity-60">Linked to</p>
-              <p className="font-serif text-[24px] leading-tight mt-1">{picked.name}</p>
-              <p className="text-[11px] mt-1 opacity-70">{picked.clinic}</p>
+            <div className="mt-4 rounded-xl bg-action text-action-fg p-4">
+              <p className="type-meta opacity-80">Linked to</p>
+              <p className="type-card mt-1">{picked.name}</p>
+              <p className="type-meta mt-1 opacity-80">{picked.clinic}</p>
             </div>
           )}
 
-          {error && <p className="text-[12px] text-alarm mt-4">{error}</p>}
+          {error && <p role="alert" className="type-support text-[color:var(--color-danger)] mt-4">{error}</p>}
         </div>
 
         <button
           onClick={next}
           disabled={!picked || busy}
-          className="pill pill-lime w-full mt-8 disabled:opacity-40"
+          className="pill pill-primary w-full mt-8 disabled:opacity-40"
         >
           {startingFresh ? "Start new session" : "Continue to intake"}
         </button>

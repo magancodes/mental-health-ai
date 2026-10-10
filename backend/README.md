@@ -45,9 +45,7 @@ Serves on `http://127.0.0.1:8790` unless `PORT` or `KARMA_PORT` says otherwise. 
 | `session.py` | In-memory `Session` and the process-local store. |
 | `auth.py` | Demo role tokens and Supabase user resolution. |
 | `azure_client.py` | Chat, streaming chat, and JSON-mode calls. |
-| `inventory.py` | Full clinical bank (item ids, gates, differentials, QIDS/YMRS maps). Not the list every patient is asked. |
-| `questions.py` | Pathway rules and the sufficient subset for each gate, over that bank. |
-| `routing.py` | Older deterministic router. Returns an approved `question_id` and a reason code. The Mood MVP turn uses `mood_mvp_questions.py` instead. |
+| `inventory.py` | Full clinical bank (item ids, wording). Mood MVP specs load approved text from here; not every item is asked. |
 | `elevenlabs.py`, `sarvam.py` | TTS/STT clients. Present, not called by the text interview. |
 
 ## Design notes
@@ -60,7 +58,7 @@ Serves on `http://127.0.0.1:8790` unless `PORT` or `KARMA_PORT` says otherwise. 
 
 **A formulation is cached on turn count.** `RECORD_CACHE` in `app.py` rebuilds the clinician record only after the conversation moves, so listing the caseload does not fan out into one model call per patient.
 
-**Low-confidence legacy extracts are dropped.** The older multi-item extractor in `interviewer.py` discards updates below `0.5` confidence. The Mood MVP normalizer validates type and allowed values instead of that threshold.
+**Normalization is single-question.** Each turn classifies only `session.current_qid` via `normalizer.py` (allowed values / chips / schema). Multi-item extract routing has been removed.
 
 ## Tests
 
