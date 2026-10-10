@@ -262,7 +262,7 @@ export default function SessionPage() {
               e.preventDefault();
               submit(draft);
             }}
-            className="flex items-center gap-2.5 px-3 py-2 bg-panel border border-line2 rounded-xl"
+            className="composer-shell flex items-center gap-2.5 px-3 py-2 bg-panel border border-line rounded-xl transition-[border-color,box-shadow]"
           >
             <input
               value={draft}
@@ -270,7 +270,7 @@ export default function SessionPage() {
               placeholder="Write it your own way"
               disabled={pending}
               aria-label="Your message"
-              className="flex-1 bg-transparent outline-none type-body placeholder:text-faint min-w-0 disabled:opacity-60 py-2"
+              className="composer-input flex-1 bg-transparent type-body placeholder:text-faint min-w-0 disabled:opacity-60 py-2"
             />
             <button
               type="submit"

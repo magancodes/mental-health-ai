@@ -371,6 +371,18 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
+/* Chat composer: ring the rounded shell, not a sharp inner input outline */
+[data-theme="patient"] .composer-shell:focus-within {
+  border-color: var(--color-action);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-action) 28%, transparent);
+}
+[data-theme="patient"] .composer-input,
+[data-theme="patient"] .composer-input:focus,
+[data-theme="patient"] .composer-input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 /* Patient auth / role-select atmosphere */
 [data-theme="patient"] .patient-atmosphere,
 [data-theme="patient"] .role-select-atmosphere {
