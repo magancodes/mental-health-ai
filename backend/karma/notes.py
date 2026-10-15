@@ -39,7 +39,7 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         "blurb": "Low mood, interest, and the shape of your days.",
         "demy": "There is no wrong answer here. Just what has been true for you.",
         "points": 25,
-        "size": "tall",
+        "size": "square",
         "qids": ["D01", "D02", "D03"],
     },
     {
@@ -108,7 +108,7 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         "blurb": "Times you felt unusually up, wired, or restless.",
         "demy": "A new path opened. We will check high-energy periods next.",
         "points": 30,
-        "size": "tall",
+        "size": "square",
         "qids": [
             "B01",
             "B02",

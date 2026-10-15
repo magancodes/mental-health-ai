@@ -136,13 +136,15 @@ h1, h2, h3, .font-serif {
   .auth-divider::after { right: 0; }
 
   .bento {
-    @apply grid grid-cols-2 gap-3;
+    @apply grid grid-cols-2 gap-2.5 auto-rows-auto;
   }
   .bento-tile {
-    @apply rounded-[22px] border p-4 text-left transition-all active:scale-[0.99] shadow-[0_4px_16px_-10px_rgba(90,55,35,0.22)];
+    @apply rounded-[18px] border p-3 text-left transition-all active:scale-[0.99]
+      shadow-[0_4px_16px_-10px_rgba(90,55,35,0.22)] min-h-0 h-full;
   }
+  /* Wide tiles only — never stretch tall on mobile */
   .bento-wide { @apply col-span-2; }
-  .bento-tall { @apply row-span-2 min-h-[210px]; }
+  .bento-tall { @apply row-span-1; }
 }
 
 button:focus-visible, a:focus-visible, [tabindex]:focus-visible {

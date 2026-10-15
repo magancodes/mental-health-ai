@@ -73,7 +73,7 @@ const PREVIEW_MODULES = [
     title: "Mood",
     blurb: "Low mood, interest, and the shape of your days.",
     points: 25,
-    size: "tall",
+    size: "square",
     status: "locked",
     done: 0,
     total: 3,
@@ -122,7 +122,7 @@ function ModuleIcon({ id }) {
   const look = MODULE_LOOK[id] || MODULE_LOOK.start;
   return (
     <span
-      className="inline-grid place-items-center w-9 h-9 rounded-2xl shrink-0 font-gilroy text-[15px]"
+      className="inline-grid place-items-center w-8 h-8 rounded-xl shrink-0 font-gilroy text-[13px]"
       style={{ background: look.tint, color: look.ink }}
       aria-hidden="true"
     >
@@ -263,7 +263,7 @@ export default function PatientHomePage() {
         {/* Greeting + points */}
         <div className="flex items-start justify-between gap-3 mb-5">
           <div className="min-w-0">
-            <h1 className="font-serif text-[28px] font-normal leading-[1.08] tracking-tight">
+            <h1 className="font-serif text-[26px] font-normal leading-[1.08] tracking-tight">
               {greeting ? `Hi, ${greeting}` : "Your path"}
             </h1>
             <p className="font-gilroy text-[13px] text-dim mt-1.5 leading-relaxed">
@@ -301,7 +301,7 @@ export default function PatientHomePage() {
                 <p className="font-gilroy text-[11px] uppercase tracking-[0.12em] text-clay font-semibold">
                   In progress
                 </p>
-                <p className="font-gilroy text-[16px] font-semibold text-fg mt-0.5">
+                <p className="font-serif text-[18px] text-fg mt-0.5 leading-snug">
                   {active?.title ? `Next: ${active.title}` : "Your intake"}
                 </p>
               </div>
@@ -361,9 +361,9 @@ export default function PatientHomePage() {
         ) : null}
 
         {/* Modules */}
-        <div className="flex items-end justify-between mb-3 gap-2">
+        <div className="flex items-end justify-between mb-2.5 gap-2">
           <div>
-            <p className="font-serif text-[22px] leading-none">Your modules</p>
+            <h2 className="font-serif text-[22px] leading-none">Your modules</h2>
             <p className="font-gilroy text-[12px] text-dim mt-1">Tap any open tile to continue</p>
           </div>
         </div>
@@ -375,8 +375,8 @@ export default function PatientHomePage() {
             {modules.map((m) => {
               const look = MODULE_LOOK[m.id] || MODULE_LOOK.start;
               const clickable = m.status !== "locked";
-              const sizeClass =
-                m.size === "wide" ? "bento-wide" : m.size === "tall" ? "bento-tall" : "";
+              // Compact 2-col grid: only "start" / wide modules span full width
+              const sizeClass = m.size === "wide" || m.id === "start" ? "bento-wide" : "";
               const fill = m.total ? Math.round((m.done / m.total) * 100) : 0;
               const tileStyle = {
                 background:
@@ -397,10 +397,10 @@ export default function PatientHomePage() {
 
               const inner = (
                 <>
-                  <div className="flex items-start justify-between gap-2 mb-2.5">
+                  <div className="flex items-start justify-between gap-1.5 mb-1.5">
                     <ModuleIcon id={m.id} />
                     <span
-                      className="font-gilroy text-[10px] font-semibold uppercase tracking-[0.08em] px-2 py-1 rounded-full"
+                      className="font-gilroy text-[9px] font-semibold uppercase tracking-[0.08em] px-1.5 py-0.5 rounded-full"
                       style={{
                         background: m.status === "locked" ? "#EFE4D6" : "#FFF9F2",
                         color: m.status === "done" ? "#3F6B52" : look.ink,
@@ -409,10 +409,12 @@ export default function PatientHomePage() {
                       {statusLabel(m.status)}
                     </span>
                   </div>
-                  <p className="font-gilroy text-[16px] font-semibold leading-tight text-fg">{m.title}</p>
-                  <p className="font-gilroy text-[12px] text-dim leading-relaxed mt-1.5 mb-3">{m.blurb}</p>
+                  <p className="font-serif text-[17px] leading-tight text-fg">{m.title}</p>
+                  <p className="font-gilroy text-[11px] text-dim leading-snug mt-1 mb-2 line-clamp-2">
+                    {m.blurb}
+                  </p>
                   <div className="mt-auto">
-                    <div className="h-1.5 rounded-full bg-black/5 overflow-hidden mb-2">
+                    <div className="h-1 rounded-full bg-black/5 overflow-hidden mb-1.5">
                       <div
                         className="h-full rounded-full transition-[width]"
                         style={{
@@ -421,16 +423,16 @@ export default function PatientHomePage() {
                         }}
                       />
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-gilroy text-[11px] text-faint">
-                        {m.done}/{m.total} · +{m.points} pts
+                    <div className="flex items-center justify-between gap-1">
+                      <p className="font-gilroy text-[10px] text-faint">
+                        {m.done}/{m.total} · +{m.points}
                       </p>
                       {m.status === "done" ? (
-                        <span className="font-gilroy text-[12px] text-green font-semibold">Done ✓</span>
+                        <span className="font-gilroy text-[11px] text-green font-semibold">Done ✓</span>
                       ) : m.status === "locked" ? (
-                        <span className="font-gilroy text-[11px] text-faint">Opens later</span>
+                        <span className="font-gilroy text-[10px] text-faint">Soon</span>
                       ) : (
-                        <span className="font-gilroy text-[12px] font-semibold" style={{ color: look.ink }}>
+                        <span className="font-gilroy text-[11px] font-semibold" style={{ color: look.ink }}>
                           Open →
                         </span>
                       )}
