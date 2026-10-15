@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
@@ -219,7 +220,7 @@ export default function ModuleIntakePage() {
   return (
     <PatientShell>
       <PatientBar
-        left="Modules"
+        left="Dashboard"
         leftHref="/patient/home"
         muted={false}
         showProgress
@@ -227,7 +228,7 @@ export default function ModuleIntakePage() {
       />
 
       <div className="flex-1 flex flex-col px-5 pb-6 min-h-0">
-        <div className="flex items-center justify-between gap-3 mb-2">
+        <div className="flex items-center justify-between gap-2 mb-2">
           <div className="min-w-0">
             <p className="font-gilroy text-[10px] uppercase tracking-[0.14em] text-clay font-light">
               {activeModule?.title || "Intake"}
@@ -238,16 +239,25 @@ export default function ModuleIntakePage() {
                 : "Answer below"}
             </p>
           </div>
-          <div className="rounded-full bg-panel border border-line px-2.5 py-1 text-center shrink-0 relative">
-            <p className="font-gilroy text-[14px] font-semibold text-clay leading-none">
-              {pointsEarned}
-              <span className="text-[10px] text-faint font-medium">/{pointsTotal || "—"}</span>
-            </p>
-            {pointsFlash ? (
-              <span className="absolute -top-2 -right-1 font-gilroy text-[11px] font-bold text-green">
-                {pointsFlash}
-              </span>
-            ) : null}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="rounded-full bg-panel border border-line px-2.5 py-1 text-center relative">
+              <p className="font-gilroy text-[14px] font-semibold text-clay leading-none">
+                {pointsEarned}
+                <span className="text-[10px] text-faint font-medium">/{pointsTotal || "—"}</span>
+              </p>
+              {pointsFlash ? (
+                <span className="absolute -top-2 -right-1 font-gilroy text-[11px] font-bold text-green">
+                  {pointsFlash}
+                </span>
+              ) : null}
+            </div>
+            <Link
+              href="/patient/home"
+              className="inline-flex items-center gap-1 h-9 px-3 rounded-full border border-clay/35 bg-[#FFF6EE] font-gilroy text-[12px] font-semibold text-clay hover:bg-[#F8E6D4] transition-colors"
+            >
+              <span aria-hidden="true">←</span>
+              Dashboard
+            </Link>
           </div>
         </div>
 
@@ -256,16 +266,18 @@ export default function ModuleIntakePage() {
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto">
-          <div className="rounded-[20px] bg-panel border border-line px-4 py-3.5 mb-3">
+          {/* Question — read-only, soft peach card */}
+          <section className="rounded-[22px] border border-clay/25 bg-[#F8E6D4] px-4 py-4 mb-5">
+            <p className="font-gilroy text-[10px] font-light uppercase tracking-[0.16em] text-clay mb-2">
+              Question
+            </p>
             {busy && !question ? (
               <p className="font-gilroy text-[13px] text-dim">Fetching the next question…</p>
             ) : (
-              <p className="font-gilroy text-[14px] font-medium leading-relaxed text-fg">
-                {question || "…"}
-              </p>
+              <p className="font-serif text-[17px] leading-snug text-fg">{question || "…"}</p>
             )}
             {error ? <p className="font-gilroy text-[12px] text-alarm mt-2">{error}</p> : null}
-          </div>
+          </section>
 
           {done ? (
             <div className="space-y-3">
@@ -277,36 +289,46 @@ export default function ModuleIntakePage() {
                 className="pill pill-lime w-full"
                 onClick={() => router.push("/patient/home")}
               >
-                Back to modules
+                Back to dashboard
               </button>
             </div>
-          ) : (
-            <>
-              {chips.length > 0 ? (
-                <div className="flex flex-wrap gap-2 mb-3">
-                  {chips.map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => sendAnswer(chip)}
-                      className="px-3.5 py-2 rounded-full border border-line2 bg-panel font-gilroy text-[12.5px] font-medium text-fg hover:border-clay/50 hover:bg-[#F7E0C8] disabled:opacity-50"
-                    >
+          ) : chips.length > 0 ? (
+            /* Answers — tappable white rows, clearly separate from question */
+            <section className="w-full">
+              <p className="font-gilroy text-[10px] font-light uppercase tracking-[0.16em] text-dim mb-2.5">
+                Tap an answer
+              </p>
+              <div className="flex flex-col gap-2 w-full">
+                {chips.map((chip, i) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => sendAnswer(chip)}
+                    className="w-full flex items-center gap-3 px-3.5 py-3.5 rounded-2xl border border-[#C4785A]/35 bg-panel text-left shadow-lift hover:border-clay hover:bg-[#FFF6EE] active:scale-[0.99] disabled:opacity-50 transition-all"
+                  >
+                    <span className="shrink-0 w-7 h-7 rounded-full bg-[#F8E6D4] text-clay grid place-items-center font-gilroy text-[11px] font-semibold">
+                      {String.fromCharCode(65 + i)}
+                    </span>
+                    <span className="font-gilroy text-[14px] font-medium text-fg leading-snug flex-1">
                       {chip}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </>
-          )}
+                    </span>
+                    <span className="shrink-0 font-gilroy text-[12px] text-clay" aria-hidden="true">
+                      →
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : null}
         </div>
 
-        {/* Composer: Demy frogs up on top of this typing box */}
-        <div className={`relative mt-2 shrink-0 overflow-visible ${discovery ? "min-h-[11rem]" : ""}`}>
+        {/* Composer below full-width options; Demy frogs up above it */}
+        <div className={`relative mt-3 shrink-0 overflow-visible ${discovery ? "min-h-[11rem]" : ""}`}>
           <DemyGuide discovery={discovery} onDismiss={() => setDiscovery(null)} />
           {!done ? (
             <form
-              className="flex gap-2 items-end relative z-10"
+              className="flex gap-2 items-end relative z-10 w-full"
               onSubmit={(e) => {
                 e.preventDefault();
                 sendAnswer(draft);
@@ -315,7 +337,7 @@ export default function ModuleIntakePage() {
               <input
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Type your answer…"
+                placeholder="Or type your answer…"
                 disabled={busy}
                 className="field flex-1 !rounded-full !py-2.5 !text-[13px]"
               />
