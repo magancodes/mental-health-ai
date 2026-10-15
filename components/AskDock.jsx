@@ -151,10 +151,10 @@ export default function AskDock() {
             type="submit"
             aria-label="Send"
             disabled={busy || status !== "ready"}
-            className="w-8 h-8 rounded-full bg-lime grid place-items-center shrink-0 disabled:opacity-40"
+            className="w-8 h-8 rounded-full bg-clay grid place-items-center shrink-0 disabled:opacity-40"
           >
             <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true">
-              <path d="M7 11V3M3.5 6.5L7 3l3.5 3.5" stroke="#0A0A0B" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+              <path d="M7 11V3M3.5 6.5L7 3l3.5 3.5" stroke="#FFFBF6" strokeWidth="1.8" fill="none" strokeLinecap="round" />
             </svg>
           </button>
         </form>

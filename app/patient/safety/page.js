@@ -18,7 +18,7 @@ export default function SafetyPage() {
         /* ignore */
       }
     }
-    router.push("/patient/session");
+    router.push("/patient/module");
   }
 
   return (
@@ -48,7 +48,7 @@ export default function SafetyPage() {
           </div>
 
           <a href="tel:14416" className="block mb-2.5">
-            <button className="pill w-full bg-white text-ink hover:bg-white/90">Call 14416 now</button>
+            <button className="pill w-full bg-panel text-fg hover:bg-panel2">Call 14416 now</button>
           </a>
           <button type="button" onClick={continueChat} className="pill pill-ghost w-full">
             I am sure I want to continue

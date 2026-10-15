@@ -2,7 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Heading serif from Magan portfolio: Tobias (local) + Cormorant Garamond fallback */
 @font-face {
   font-family: "Tobias";
   src: url("/fonts/Tobias/TobiasVF-TRIAL.woff2") format("woff2-variations"),
@@ -20,19 +19,61 @@
   font-display: swap;
 }
 
-:root {
-  color-scheme: dark;
-  --font-serif: "Tobias", var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
+/* Optional licensed Gilroy override */
+@font-face {
+  font-family: "Gilroy";
+  src: local("Gilroy Light"),
+       url("/fonts/Gilroy/Gilroy-Light.woff2") format("woff2");
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Gilroy";
+  src: local("Gilroy"),
+       url("/fonts/Gilroy/Gilroy-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Gilroy";
+  src: local("Gilroy Medium"),
+       url("/fonts/Gilroy/Gilroy-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Gilroy";
+  src: local("Gilroy SemiBold"),
+       url("/fonts/Gilroy/Gilroy-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Gilroy";
+  src: local("Gilroy Bold"),
+       url("/fonts/Gilroy/Gilroy-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
 }
 
-/* Keeps the rem-based Tailwind sizes in step with the explicit px ones. */
+:root {
+  color-scheme: light;
+  --font-serif: "Tobias", var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
+  --font-gilroy-stack: "Gilroy", var(--font-gilroy), "Poppins", system-ui, sans-serif;
+}
+
 html {
   font-size: 15px;
 }
 
 html, body {
-  background: #0a0a0b;
-  color: #f4f2ed;
+  background: #f3ebe0;
+  color: #2a211a;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -40,10 +81,14 @@ h1, h2, h3, .font-serif {
   font-family: var(--font-serif);
 }
 
+.font-gilroy {
+  font-family: var(--font-gilroy-stack);
+}
+
 * { -webkit-tap-highlight-color: transparent; }
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 4px; }
+::-webkit-scrollbar-thumb { background: rgba(42,33,26,0.16); border-radius: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -52,20 +97,56 @@ h1, h2, h3, .font-serif {
 
 @layer components {
   .eyebrow { @apply font-mono text-[10px] tracking-[0.18em] uppercase text-dim; }
-  .pill { @apply inline-flex items-center justify-center gap-2 h-14 px-7 rounded-pill font-mono text-[12px] tracking-[0.1em] uppercase font-bold cursor-pointer transition-colors; }
-  .pill-lime { @apply bg-lime text-ink hover:bg-[#e7ff6d]; }
-  .pill-ghost { @apply bg-transparent border border-line2 text-fg hover:bg-white/5; }
+  .pill {
+    @apply inline-flex items-center justify-center gap-2 h-14 px-7 rounded-pill
+      font-gilroy text-[13px] tracking-[0.04em] font-semibold cursor-pointer transition-all;
+  }
+  .pill-lime { @apply bg-clay text-panel shadow-lift hover:bg-[#b56b4e]; }
+  .pill-ghost { @apply bg-panel border border-line2 text-fg hover:bg-panel2; }
   .pill-dark { @apply bg-panel2 text-fg hover:bg-panel3; }
-  .pill-purple { @apply bg-purple text-white hover:bg-[#7a50f7]; }
-  .pill-danger { @apply bg-alarm text-white hover:bg-[#ff6d5a]; }
-  .pill-sm { @apply h-9 px-4 text-[10px]; }
-  .panelc { @apply bg-panel border border-line rounded-panel p-4; }
-  .qref { @apply inline-block font-mono text-[9.5px] px-1.5 py-0.5 rounded-[5px] bg-panel3 text-dim border border-line; }
-  .tag { @apply inline-flex items-center gap-1 px-2 py-[3px] rounded-md font-mono text-[9.5px] tracking-[0.08em] uppercase font-bold; }
+  .pill-purple { @apply bg-purple text-panel hover:bg-[#a66d5d]; }
+  .pill-danger { @apply bg-alarm text-panel hover:bg-[#c44e3a]; }
+  .pill-sm { @apply h-9 px-4 text-[11px]; }
+  .panelc { @apply bg-panel border border-line rounded-panel p-4 shadow-lift; }
+  .qref {
+    @apply inline-block font-mono text-[9.5px] px-1.5 py-0.5 rounded-[5px]
+      bg-panel2 text-dim border border-line;
+  }
+  .tag {
+    @apply inline-flex items-center gap-1 px-2 py-[3px] rounded-md
+      font-mono text-[9.5px] tracking-[0.08em] uppercase font-bold;
+  }
+  .field {
+    @apply w-full rounded-2xl border border-line bg-panel px-4 py-3.5 text-sm text-fg outline-none
+      placeholder:text-faint transition-colors font-gilroy
+      focus:border-clay/45 focus:shadow-[0_0_0_3px_rgba(196,120,90,0.12)];
+  }
+  .auth-card {
+    @apply rounded-[28px] border border-line bg-panel shadow-soft;
+  }
+  .auth-divider {
+    @apply relative my-5 text-center text-[11px] text-faint font-gilroy;
+  }
+  .auth-divider::before,
+  .auth-divider::after {
+    content: "";
+    @apply absolute top-1/2 w-[38%] h-px bg-line;
+  }
+  .auth-divider::before { left: 0; }
+  .auth-divider::after { right: 0; }
+
+  .bento {
+    @apply grid grid-cols-2 gap-3;
+  }
+  .bento-tile {
+    @apply rounded-[22px] border p-4 text-left transition-all active:scale-[0.99] shadow-[0_4px_16px_-10px_rgba(90,55,35,0.22)];
+  }
+  .bento-wide { @apply col-span-2; }
+  .bento-tall { @apply row-span-2 min-h-[210px]; }
 }
 
 button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
-  outline: 3px solid #a78bfa;
+  outline: 3px solid #edc4a0;
   outline-offset: 3px;
 }
 
@@ -83,3 +164,39 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
   50% { opacity: 1; }
 }
 .typing span { animation: dot 1.2s ease-in-out infinite; }
+
+@keyframes demy-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+.demy-bob { animation: demy-bob 2.8s ease-in-out infinite; }
+
+/* Frog hop up from the typing box */
+@keyframes demy-frog-pop {
+  0% { opacity: 0; transform: scale(0.2) translateY(40px); }
+  45% { opacity: 1; transform: scale(1.12) translateY(-12px); }
+  65% { transform: scale(0.94) translateY(4px); }
+  80% { transform: scale(1.04) translateY(-3px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+.demy-frog-pop {
+  animation: demy-frog-pop 0.65s cubic-bezier(0.34, 1.55, 0.64, 1) both;
+}
+
+@keyframes demy-frog-hop {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  25% { transform: translateY(-14px) rotate(-4deg); }
+  50% { transform: translateY(0) rotate(0deg); }
+  75% { transform: translateY(-8px) rotate(3deg); }
+}
+.demy-frog-hop {
+  animation: demy-frog-hop 1.1s ease-in-out 0.2s 2 both;
+}
+
+@keyframes demy-bubble-pop {
+  0% { opacity: 0; transform: scale(0.85); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.demy-bubble-pop {
+  animation: demy-bubble-pop 0.35s ease-out 0.2s both;
+}

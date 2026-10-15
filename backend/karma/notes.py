@@ -13,8 +13,200 @@ import time
 from pathlib import Path
 from typing import Any
 
-from karma.mood_mvp_questions import MVP_QUESTIONS, is_answered, mvp_required_ids
+from karma.mood_mvp_questions import (
+    MVP_QUESTIONS,
+    is_answered,
+    mvp_required_ids,
+    mvp_route,
+    next_mvp_question,
+)
 from karma.session import Session
+
+# Patient-facing module map (home bento). Order matters for guidance.
+_PATIENT_MODULES: list[dict[str, Any]] = [
+    {
+        "id": "start",
+        "title": "About you",
+        "blurb": "How you feel and how long it has been going on.",
+        "demy": "Hi, I am Demy. We will take this one small step at a time.",
+        "points": 15,
+        "size": "wide",
+        "qids": ["M00", "M03"],
+    },
+    {
+        "id": "mood",
+        "title": "Mood",
+        "blurb": "Low mood, interest, and the shape of your days.",
+        "demy": "There is no wrong answer here. Just what has been true for you.",
+        "points": 25,
+        "size": "tall",
+        "qids": ["D01", "D02", "D03"],
+    },
+    {
+        "id": "sleep",
+        "title": "Sleep",
+        "blurb": "Rest, nights, and how sleep has changed.",
+        "demy": "Sleep often tells us a lot. Ready when you are.",
+        "points": 20,
+        "size": "square",
+        "qids": ["D04"],
+    },
+    {
+        "id": "mind",
+        "title": "Thinking",
+        "blurb": "Focus, worth, and hard thoughts.",
+        "demy": "We can go slowly through these. You are doing fine.",
+        "points": 25,
+        "size": "square",
+        "qids": ["D10", "D11", "D12"],
+    },
+    {
+        "id": "body",
+        "title": "Body & drive",
+        "blurb": "Appetite, energy, and how you move through the day.",
+        "demy": "Your body is part of the story too.",
+        "points": 20,
+        "size": "square",
+        "qids": ["D14", "D16", "D17"],
+    },
+    {
+        "id": "safety",
+        "title": "Safety",
+        "blurb": "A careful check so we know you are safe right now.",
+        "demy": "This part matters. I will stay with you through it.",
+        "points": 35,
+        "size": "wide",
+        "qids": [
+            "D18",
+            "D19",
+            "D20",
+            "SR02",
+            "SR03",
+            "SR04",
+            "SR05",
+            "SR06",
+            "SR07",
+            "SR08",
+            "SR10",
+            "SR11",
+            "SR12",
+            "SR13",
+        ],
+    },
+    {
+        "id": "life",
+        "title": "Daily life",
+        "blurb": "How this has affected home, work, or school.",
+        "demy": "Almost there. How has day-to-day life felt?",
+        "points": 15,
+        "size": "square",
+        "qids": ["F07"],
+    },
+    {
+        "id": "energy",
+        "title": "High energy",
+        "blurb": "Times you felt unusually up, wired, or restless.",
+        "demy": "A new path opened. We will check high-energy periods next.",
+        "points": 30,
+        "size": "tall",
+        "qids": [
+            "B01",
+            "B02",
+            "B03",
+            "B04",
+            "B05",
+            "B06",
+            "B07",
+            "B08",
+            "B09",
+            "B11",
+            "B12",
+            "B13",
+            "B16",
+            "B20",
+            "B21",
+            "B22",
+        ],
+    },
+    {
+        "id": "health",
+        "title": "Health check",
+        "blurb": "Substances, medicines, and anything else that matters.",
+        "demy": "Last stretch. A few health questions for your doctor.",
+        "points": 20,
+        "size": "wide",
+        "qids": ["SUB01", "MED01", "MEDC01"],
+    },
+]
+
+
+def _module_rows(session: Session) -> tuple[list[dict[str, Any]], int, int, str | None]:
+    """Build patient module cards from the live MVP route."""
+    required = _required(session)
+    required_set = set(required)
+    answered = {qid for qid in required_set if _answered(session, qid)}
+    current = None if session.complete else next_mvp_question(session.answers)
+    route = list(mvp_route(session.answers))
+    order = {qid: i for i, qid in enumerate(route)}
+    cur_i = order[current] if current in order else (len(route) if session.complete else 0)
+
+    def reached(qid: str) -> bool:
+        if qid in answered:
+            return True
+        if qid not in order:
+            return False
+        return order[qid] <= cur_i
+
+    # These stay hidden until the interview reaches them (gates / late blocks).
+    appear_when_reached = {"safety", "energy", "health", "life"}
+
+    modules: list[dict[str, Any]] = []
+    points_earned = 0
+    points_total = 0
+
+    for spec in _PATIENT_MODULES:
+        qids = list(spec["qids"])
+        on_route = [q for q in qids if q in required_set]
+        if not on_route:
+            continue
+        if spec["id"] in appear_when_reached and not any(reached(q) for q in on_route):
+            continue
+        done_n = sum(1 for q in on_route if q in answered)
+        total_n = len(on_route)
+        complete = done_n >= total_n and total_n > 0
+        is_current = bool(current and current in qids)
+        locked = (not is_current) and done_n == 0 and not complete and (
+            min(order.get(q, 999) for q in on_route) > cur_i
+        )
+        if complete:
+            status = "done"
+        elif locked:
+            status = "locked"
+        elif is_current or done_n > 0:
+            status = "active" if is_current else "progress"
+        else:
+            status = "ready"
+        pts = int(spec["points"])
+        points_total += pts
+        earned = pts if complete else int(round(pts * (done_n / total_n))) if total_n else 0
+        points_earned += earned
+        modules.append(
+            {
+                "id": spec["id"],
+                "title": spec["title"],
+                "blurb": spec["blurb"],
+                "demy": spec["demy"],
+                "points": pts,
+                "points_earned": earned,
+                "size": spec["size"],
+                "status": status,
+                "done": done_n,
+                "total": total_n,
+                "current": is_current,
+            }
+        )
+
+    return modules, points_earned, points_total, current
 
 STORE = Path(__file__).resolve().parent.parent / "data" / "notes.json"
 
@@ -33,7 +225,7 @@ SHORT = {
     "M03": "How long",
     "D01": "Low mood",
     "D02": "Interest",
-    "D04": "Energy",
+    "D04": "Sleep",
     "D18": "Safety",
     "SR02": "Active ideation",
     "SR03": "Plan",
@@ -135,17 +327,26 @@ def progress_payload(session: Session) -> dict[str, Any]:
     ]
     for qid in extra[:6]:
         covered.append({"id": qid, "label": _label(qid), "value": str(session.answers[qid].get("value"))[:80]})
+    modules, points_earned, points_total, current_qid = _module_rows(session)
+    active_module = next((m["id"] for m in modules if m.get("current")), None)
+    if not active_module and modules and not session.complete:
+        active_module = next((m["id"] for m in modules if m["status"] != "done"), modules[0]["id"])
     return {
         "covered": covered,
         "left": left,
         "gates_covered": [r for r in covered if r["id"] in _MVP_GATE_IDS],
         "gates_left": [r for r in left if r["id"] in _MVP_GATE_IDS],
-        "answered_count": len(session.answers),
+        "answered_count": len([r for r in covered if r["id"] in set(required)]),
         "remaining_count": len(left),
         "coverage_pct": session.coverage_pct(),
         "complete": session.complete,
         "note": session.note or "",
         "session_id": session.id,
+        "modules": modules,
+        "points_earned": points_earned,
+        "points_total": points_total,
+        "current_qid": current_qid,
+        "active_module": active_module,
     }
 
 

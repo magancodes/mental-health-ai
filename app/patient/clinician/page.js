@@ -69,7 +69,7 @@ export default function ClinicianPickerPage() {
     if (startingFresh || forceNewIntake.get()) {
       forceNewIntake.set(true);
       activeSession.clear();
-      router.push("/patient/session");
+      router.push("/patient/module");
       return;
     }
 
@@ -82,7 +82,7 @@ export default function ClinicianPickerPage() {
     } catch {
       /* fall through to session */
     }
-    router.push("/patient/session");
+    router.push("/patient/module");
   }
 
   return (
@@ -136,7 +136,7 @@ export default function ClinicianPickerPage() {
                         aria-selected={on}
                         onClick={() => select(d)}
                         className={`w-full text-left px-4 py-3 border-b border-line last:border-0 ${
-                          on ? "bg-lime/[0.12]" : "hover:bg-white/5"
+                          on ? "bg-lime/35" : "hover:bg-black/[0.03]"
                         }`}
                       >
                         <p className="text-[14px] font-medium">{d.name}</p>
@@ -150,7 +150,7 @@ export default function ClinicianPickerPage() {
           </div>
 
           {picked && (
-            <div className="mt-4 rounded-card bg-lime text-ink p-4">
+            <div className="mt-4 rounded-card bg-clay text-panel p-4 shadow-lift">
               <p className="font-mono text-[9px] tracking-[0.14em] uppercase opacity-60">Linked to</p>
               <p className="font-serif text-[24px] leading-tight mt-1">{picked.name}</p>
               <p className="text-[11px] mt-1 opacity-70">{picked.clinic}</p>

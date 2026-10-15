@@ -57,7 +57,7 @@ export default function EvaluationSite() {
     <div className="pitch-page font-sans">
       <nav className="pitch-nav">
         <Link href="/evaluation" className="flex items-center gap-2.5 no-underline">
-          <span className="w-7 h-7 rounded-[8px] bg-lime text-ink grid place-items-center font-mono text-[11px] font-bold">
+          <span className="w-7 h-7 rounded-[8px] bg-clay text-panel grid place-items-center font-mono text-[11px] font-bold">
             K
           </span>
           <span className="font-serif text-[22px] leading-none text-fg">Karma AI</span>

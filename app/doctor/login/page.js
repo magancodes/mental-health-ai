@@ -37,19 +37,28 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-[100dvh] flex">
+    <div className="min-h-[100dvh] flex bg-ink">
       <div className="flex-1 grid place-items-center px-6 py-12">
-        <div className="w-full max-w-[380px]">
-          <Mark size={30} />
-          <AuthPanel
-            role="clinician"
-            next="/doctor/caseload"
-            title="Clinician sign in"
-            subtitle={clinician.clinic}
-          />
+        <div className="w-full max-w-[400px]">
+          <Link href="/" className="inline-flex items-center gap-2 text-[12px] text-dim hover:text-fg mb-5 font-gilroy">
+            <span aria-hidden="true">←</span> Back
+          </Link>
 
-          <form onSubmit={demoSubmit} className="mt-10 pt-8 border-t border-line" autoComplete="off">
-            <p className="eyebrow mb-3">Demo accounts</p>
+          <div className="auth-card px-6 py-8">
+            <div className="flex items-center gap-2.5 mb-1">
+              <Mark size={24} />
+              <span className="font-gilroy text-[22px] font-semibold text-fg leading-none">Karma</span>
+            </div>
+            <AuthPanel
+              role="clinician"
+              next="/doctor/caseload"
+              title="Clinician sign in"
+              subtitle={clinician.clinic}
+            />
+          </div>
+
+          <form onSubmit={demoSubmit} className="mt-4 auth-card px-6 py-5" autoComplete="off">
+            <p className="eyebrow mb-3">Try a demo account</p>
             <div className="flex gap-2 mb-3">
               <input
                 value={username}
@@ -57,7 +66,7 @@ export default function LoginPage() {
                 placeholder="username"
                 name="karma_demo_clinician_user"
                 autoComplete="off"
-                className="flex-1 rounded-xl border border-line bg-transparent px-3 py-2.5 text-sm outline-none"
+                className="field flex-1 !py-2.5 !rounded-xl"
               />
               <input
                 type="password"
@@ -66,7 +75,7 @@ export default function LoginPage() {
                 placeholder="password"
                 name="karma_demo_clinician_pass"
                 autoComplete="new-password"
-                className="w-[120px] rounded-xl border border-line bg-transparent px-3 py-2.5 text-sm outline-none"
+                className="field w-[120px] !py-2.5 !rounded-xl"
               />
             </div>
             <div className="flex flex-wrap gap-1.5 mb-3">
@@ -79,33 +88,31 @@ export default function LoginPage() {
                     setPassword(pass);
                     setError("");
                   }}
-                  className="qref hover:text-fg"
+                  className="qref hover:text-fg hover:border-clay/40"
                 >
-                  {id} / {pass}
+                  {id}
                 </button>
               ))}
             </div>
-            {error && <p className="text-[11.5px] text-[#FF8875] mb-3">{error}</p>}
+            {error && <p className="text-[11.5px] text-alarm mb-3">{error}</p>}
             <button type="submit" disabled={busy} className="pill pill-ghost w-full h-11 text-[10px]">
-              {busy ? "Signing in" : "Sign in with demo account"}
+              {busy ? "Signing in" : "Sign in with demo"}
             </button>
           </form>
-
-          <Link href="/" className="inline-block mt-6 text-[11px] text-dim hover:text-fg">
-            Not a clinician? Go back
-          </Link>
         </div>
       </div>
 
-      <div
-        className="hidden lg:grid w-[440px] place-items-center border-l border-line shrink-0"
-        style={{ background: "linear-gradient(160deg,#0E3A31,#0A0A0B)" }}
-      >
-        <svg viewBox="0 0 300 300" className="w-[300px]" aria-hidden="true">
-          <circle cx="150" cy="150" r="120" fill="none" stroke="rgba(46,215,162,.16)" />
-          <circle cx="150" cy="150" r="86" fill="none" stroke="rgba(46,215,162,.16)" />
-          <path d="M150 30a120 120 0 0 1 0 240z" fill="rgba(46,215,162,.10)" />
-        </svg>
+      <div className="hidden lg:flex w-[42%] max-w-[520px] items-end justify-center px-12 pb-16 border-l border-line bg-panel">
+        <div className="max-w-[320px]">
+          <p className="font-gilroy text-[36px] font-semibold leading-[1.08] text-fg">
+            Calm review,
+            <br />
+            ready evidence.
+          </p>
+          <p className="font-gilroy text-[14px] text-dim mt-4 leading-relaxed">
+            Open a patient record with structured notes waiting for your judgment.
+          </p>
+        </div>
       </div>
     </div>
   );

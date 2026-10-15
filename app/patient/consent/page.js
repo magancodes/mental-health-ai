@@ -88,7 +88,7 @@ export default function ConsentPage() {
             onClick={() => setAgreed((v) => !v)}
             aria-pressed={agreed}
             className={`w-full text-left rounded-card border p-3.5 flex gap-3 items-start transition-colors ${
-              agreed ? "border-lime/50 bg-lime/[0.06]" : "border-line hover:bg-white/5"
+              agreed ? "border-clay/40 bg-lime/30" : "border-line hover:bg-black/[0.03]"
             }`}
           >
             <span

@@ -125,15 +125,15 @@ export default function AuthPanel({ role, next, title, subtitle }) {
 
   return (
     <form onSubmit={onSubmit} className="w-full max-w-[380px]" autoComplete="off">
-      <h1 className="font-serif text-[40.5px] leading-none mt-6 mb-2">{title}</h1>
-      <p className="text-[12px] text-dim mb-7">{subtitle}</p>
+      <h1 className="font-serif text-[38px] leading-[1.05] mt-5 mb-2 text-fg">{title}</h1>
+      <p className="text-[13.5px] text-dim mb-6 leading-relaxed">{subtitle}</p>
 
-      <div className="flex gap-2 mb-6">
+      <div className="flex gap-1 p-1 rounded-pill bg-panel2/80 border border-line mb-6">
         <button
           type="button"
           onClick={() => setMode("signin")}
-          className={`flex-1 h-11 rounded-pill font-mono text-[10px] tracking-[0.12em] uppercase ${
-            mode === "signin" ? "bg-lime text-ink" : "border border-line2 text-dim"
+          className={`flex-1 h-10 rounded-pill text-[12px] font-medium transition-colors ${
+            mode === "signin" ? "bg-clay text-panel shadow-lift" : "text-dim hover:text-fg"
           }`}
         >
           Sign in
@@ -141,8 +141,8 @@ export default function AuthPanel({ role, next, title, subtitle }) {
         <button
           type="button"
           onClick={() => setMode("signup")}
-          className={`flex-1 h-11 rounded-pill font-mono text-[10px] tracking-[0.12em] uppercase ${
-            mode === "signup" ? "bg-lime text-ink" : "border border-line2 text-dim"
+          className={`flex-1 h-10 rounded-pill text-[12px] font-medium transition-colors ${
+            mode === "signup" ? "bg-clay text-panel shadow-lift" : "text-dim hover:text-fg"
           }`}
         >
           Create account
@@ -176,7 +176,7 @@ export default function AuthPanel({ role, next, title, subtitle }) {
             placeholder="Your name"
             name="karma_display_name"
             autoComplete="off"
-            className="w-full rounded-xl border border-line bg-transparent px-4 py-3.5 mb-3.5 text-sm outline-none focus:border-line2"
+            className="field mb-3.5"
           />
         </>
       )}
@@ -194,8 +194,8 @@ export default function AuthPanel({ role, next, title, subtitle }) {
         onFocus={unlockFields}
         value={email}
         onChange={(e) => setEmail(e.target.value)}
-        placeholder="Email"
-        className="w-full rounded-xl border border-line bg-transparent px-4 py-3.5 mb-3.5 text-sm outline-none focus:border-line2"
+        placeholder="you@clinic.com"
+        className="field mb-3.5"
       />
 
       <label className="eyebrow block mb-2">Password</label>
@@ -207,13 +207,13 @@ export default function AuthPanel({ role, next, title, subtitle }) {
         onFocus={unlockFields}
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        placeholder="Password"
-        className="w-full rounded-xl border border-line bg-transparent px-4 py-3.5 mb-4 text-sm outline-none focus:border-line2"
+        placeholder="At least 6 characters"
+        className="field mb-5"
       />
 
       {error && (
-        <div className="rounded-xl border border-alarm/40 bg-alarm/[0.06] px-4 py-3 mb-3.5">
-          <p className="text-[11.5px] text-[#FF8875] leading-relaxed">{error}</p>
+        <div className="rounded-2xl border border-alarm/25 bg-alarm/[0.08] px-4 py-3 mb-3.5">
+          <p className="text-[11.5px] text-alarm leading-relaxed">{error}</p>
         </div>
       )}
       {notice && (
@@ -221,14 +221,16 @@ export default function AuthPanel({ role, next, title, subtitle }) {
       )}
 
       <button type="submit" disabled={busy} className="pill pill-lime w-full h-[52px] disabled:opacity-50">
-        {busy ? "Working" : mode === "signup" ? "Create account" : "Sign in"}
+        {busy ? "Working" : mode === "signup" ? "Create account" : "Continue"}
       </button>
+
+      <p className="auth-divider">or</p>
 
       <button
         type="button"
         onClick={onGoogle}
         disabled={busy}
-        className="pill pill-ghost w-full h-[52px] mt-3 disabled:opacity-50"
+        className="pill pill-ghost w-full h-[52px] disabled:opacity-50"
       >
         Continue with Google
       </button>

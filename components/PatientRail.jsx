@@ -46,7 +46,7 @@ export default function PatientRail({ patient, sessionId }) {
                   className={`block rounded-card px-3 py-2.5 border transition-colors ${
                     active
                       ? "border-lime/40 bg-lime/[0.08]"
-                      : "border-line bg-panel2 hover:bg-white/5"
+                      : "border-line bg-panel2 hover:bg-black/[0.03]"
                   }`}
                 >
                   <p className="font-mono text-[9px] tracking-[0.08em] text-faint mb-1">

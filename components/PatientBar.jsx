@@ -59,7 +59,7 @@ export default function PatientBar({
     <header className="flex items-center justify-between px-5 pt-3 pb-3 shrink-0">
       <Link
         href={leftHref}
-        className={`font-mono text-[9.5px] tracking-[0.1em] uppercase ${muted ? "text-dim" : "text-fg"}`}
+        className={`font-gilroy font-light text-[11px] tracking-[0.14em] uppercase ${muted ? "text-dim" : "text-fg"}`}
       >
         {left}
       </Link>

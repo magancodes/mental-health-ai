@@ -1,10 +1,10 @@
 const tones = {
   green: "bg-green/[0.14] text-green",
-  lime: "bg-lime/[0.15] text-lime",
-  red: "bg-alarm/[0.16] text-[#FF8875]",
-  amber: "bg-caution/[0.15] text-caution",
+  lime: "bg-lime/40 text-clay",
+  red: "bg-alarm/[0.12] text-alarm",
+  amber: "bg-caution/[0.18] text-[#9A6E2A]",
   grey: "bg-panel3 text-dim",
-  purple: "bg-purple/[0.22] text-purples",
+  purple: "bg-purple/[0.14] text-purple",
 };
 
 export default function Tag({ tone = "grey", children, className = "" }) {

@@ -174,7 +174,7 @@ export default function SessionPage() {
               <div
                 className={`px-4 py-3 text-[13.5px] leading-snug rounded-[20px] ${
                   m.from === "me"
-                    ? "bg-lime text-ink rounded-br-[7px] font-medium"
+                    ? "bg-clay text-panel rounded-br-[7px] font-medium"
                     : "bg-panel2 text-fg rounded-bl-[7px]"
                 }`}
               >
@@ -275,7 +275,7 @@ export default function SessionPage() {
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
                 <path
                   d="M7 11V3M3.5 6.5L7 3l3.5 3.5"
-                  stroke="#F4F2ED"
+                  stroke="#2A211A"
                   strokeWidth="1.8"
                   fill="none"
                   strokeLinecap="round"

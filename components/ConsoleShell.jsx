@@ -105,7 +105,7 @@ export default function ConsoleShell({
                     key={t.label}
                     href={href}
                     className={`px-3 lg:px-4 py-2.5 text-[12px] whitespace-nowrap border-b-2 ${
-                      active ? "text-fg border-lime font-medium" : "text-dim border-transparent hover:text-fg"
+                      active ? "text-fg border-clay font-medium" : "text-dim border-transparent hover:text-fg"
                     }`}
                   >
                     {t.label}
@@ -118,7 +118,7 @@ export default function ConsoleShell({
         </main>
 
         {dock && (
-          <aside className="hidden xl:flex w-[352px] border-l border-line flex-col bg-[#101012] shrink-0">{dock}</aside>
+          <aside className="hidden xl:flex w-[352px] border-l border-line flex-col bg-panel shrink-0">{dock}</aside>
         )}
       </div>
 
@@ -133,7 +133,7 @@ export default function ConsoleShell({
           {dockOpen && (
             <div className="xl:hidden fixed inset-0 z-50 flex flex-col justify-end">
               <div className="flex-1 bg-black/60" onClick={() => setDockOpen(false)} />
-              <div className="bg-[#101012] border-t border-line rounded-t-3xl max-h-[85dvh] flex flex-col">
+              <div className="bg-panel border-t border-line rounded-t-3xl max-h-[85dvh] flex flex-col shadow-soft">
                 <div className="flex items-center justify-between px-5 py-4 border-b border-line">
                   <span className="eyebrow">{dockTitle}</span>
                   <button onClick={() => setDockOpen(false)} className="font-mono text-[9px] uppercase text-dim">

@@ -1,4 +1,4 @@
-export default function Mark({ size = 26, color = "#2ED7A2", className = "" }) {
+export default function Mark({ size = 26, color = "#C4785A", className = "" }) {
   const dots = [
     [3, 13], [3, 18],
     [8, 8], [8, 13], [8, 18],

@@ -1,4 +1,4 @@
-import { Cormorant_Garamond, Inter, JetBrains_Mono } from "next/font/google";
+import { Cormorant_Garamond, JetBrains_Mono, Poppins } from "next/font/google";
 import "./globals.css";
 
 const cormorant = Cormorant_Garamond({
@@ -8,7 +8,16 @@ const cormorant = Cormorant_Garamond({
   variable: "--font-cormorant",
   display: "swap",
 });
-const sans = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
+
+/* Gilroy is commercial; Poppins is the closest free geometric match.
+   Drop licensed Gilroy files in /public/fonts/Gilroy/ to override. */
+const gilroy = Poppins({
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700"],
+  variable: "--font-gilroy",
+  display: "swap",
+});
+
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap" });
 
 export const metadata = {
@@ -17,7 +26,7 @@ export const metadata = {
 };
 
 export const viewport = {
-  themeColor: "#0A0A0B",
+  themeColor: "#F3EBE0",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -25,8 +34,8 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={`${cormorant.variable} ${sans.variable} ${mono.variable}`}>
-      <body className="font-sans bg-ink text-fg antialiased">{children}</body>
+    <html lang="en" className={`${cormorant.variable} ${gilroy.variable} ${mono.variable}`}>
+      <body className="font-gilroy bg-ink text-fg antialiased">{children}</body>
     </html>
   );
 }
