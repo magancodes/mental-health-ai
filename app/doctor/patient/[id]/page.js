@@ -60,6 +60,9 @@ export default function Summary() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [saved, setSaved] = useState(null);
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [verifyDx, setVerifyDx] = useState("");
+  const [verifyReason, setVerifyReason] = useState("");
 
   useEffect(() => {
     if (patient?.sign_off) setSaved(patient.sign_off);
@@ -69,27 +72,57 @@ export default function Summary() {
     if (cds?.direction && !finalDx) setFinalDx(cds.direction);
   }, [cds?.direction, finalDx]);
 
-  async function submitDecision() {
-    if ((decision === "modify" || decision === "reject") && !reason.trim()) {
-      setSaveError("Add a reason when modifying or rejecting.");
+  async function submitDecision(overrides = {}) {
+    const nextDecision = overrides.decision || decision;
+    const nextReason = overrides.comment !== undefined ? overrides.comment : reason;
+    const nextDx = overrides.final_diagnosis !== undefined ? overrides.final_diagnosis : finalDx;
+    if ((nextDecision === "modify" || nextDecision === "reject") && !String(nextReason || "").trim()) {
+      setSaveError("Add a reason when the prediction was not right.");
       return;
     }
     setSaving(true);
     setSaveError("");
     try {
       const data = await doctorApi.signOff(sessionId, {
-        decision,
-        comment: reason,
-        final_diagnosis: finalDx,
-        checklist: ["Mood MVP CDS reviewed"],
+        decision: nextDecision,
+        comment: nextReason,
+        final_diagnosis: nextDx,
+        checklist: ["Mood MVP CDS reviewed", "Predicted diagnosis verified"],
       });
-      setSaved(data?.sign_off || { decision, comment: reason, final_diagnosis: finalDx });
+      setDecision(nextDecision);
+      setReason(nextReason);
+      setFinalDx(nextDx);
+      setSaved(
+        data?.sign_off || {
+          decision: nextDecision,
+          comment: nextReason,
+          final_diagnosis: nextDx,
+        }
+      );
+      setVerifyOpen(false);
       reload?.();
     } catch (err) {
       setSaveError(err?.message || "Could not save the decision");
     } finally {
       setSaving(false);
     }
+  }
+
+  function approvePredicted() {
+    submitDecision({
+      decision: "confirm",
+      final_diagnosis: cds?.direction || finalDx,
+      comment: reason,
+    });
+  }
+
+  function saveCorrection() {
+    const corrected = verifyDx.trim();
+    submitDecision({
+      decision: corrected ? "modify" : "reject",
+      final_diagnosis: corrected,
+      comment: verifyReason,
+    });
   }
 
   if (!cds) {
@@ -127,6 +160,84 @@ export default function Summary() {
           Open interview trail ({trailCount})
         </Link>
       </div>
+
+      {cds.direction ? (
+        <div className="panelc mt-5 border-clay/40">
+          <p className="eyebrow mb-2">Verify the prediction</p>
+          <p className="text-[13px] text-dim leading-relaxed max-w-[68ch] mb-3">
+            Karma suspected this diagnosis from the intake. Was the prediction right?
+          </p>
+          <p className="font-serif text-[26px] leading-tight">{cds.direction}</p>
+          <p className="text-[12px] text-faint mt-1 mb-4">
+            Predicted result
+            {cds.confidence ? ` · ${cds.confidence}` : ""}
+          </p>
+          {saved?.decision === "confirm" ? (
+            <p className="text-[13px] text-green mb-3">
+              You confirmed this prediction was right
+              {saved.final_diagnosis ? ` · ${saved.final_diagnosis}` : ""}.
+            </p>
+          ) : saved ? (
+            <p className="text-[13px] text-dim mb-3">
+              You recorded that this prediction was not right
+              {saved.final_diagnosis ? ` · ${saved.final_diagnosis}` : ""}
+              {saved.comment ? `. ${saved.comment}` : "."}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="pill pill-lime h-11 px-5"
+              disabled={saving}
+              onClick={approvePredicted}
+            >
+              {saving ? "Saving…" : "Approve suspected diagnosis"}
+            </button>
+            <button
+              type="button"
+              className={`pill h-11 px-5 ${verifyOpen ? "pill-lime" : "pill-ghost"}`}
+              disabled={saving}
+              onClick={() => {
+                setVerifyOpen(true);
+                setSaveError("");
+              }}
+            >
+              Prediction was not right
+            </button>
+          </div>
+          {verifyOpen ? (
+            <div className="mt-4 pt-4 border-t border-line">
+              <label className="block mb-3">
+                <span className="eyebrow mb-1.5 block">Correct diagnosis</span>
+                <input
+                  className="w-full bg-transparent border border-line rounded-md px-3 py-2 text-[13px]"
+                  value={verifyDx}
+                  onChange={(e) => setVerifyDx(e.target.value)}
+                  placeholder="What should this be instead?"
+                />
+              </label>
+              <label className="block mb-3">
+                <span className="eyebrow mb-1.5 block">What was off</span>
+                <textarea
+                  className="w-full bg-transparent border border-line rounded-md px-3 py-2 text-[13px] min-h-[72px]"
+                  value={verifyReason}
+                  onChange={(e) => setVerifyReason(e.target.value)}
+                  placeholder="Required — say why the prediction was not right"
+                />
+              </label>
+              <button
+                type="button"
+                className="pill pill-lime pill-sm"
+                disabled={saving || !verifyReason.trim()}
+                onClick={saveCorrection}
+              >
+                {saving ? "Saving…" : "Save correction"}
+              </button>
+            </div>
+          ) : null}
+          {saveError ? <p className="text-[12px] text-[#FF8875] mt-3">{saveError}</p> : null}
+        </div>
+      ) : null}
 
       <Section eyebrow="At a glance">
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-3">

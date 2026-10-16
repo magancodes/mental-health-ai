@@ -14,11 +14,15 @@ from pathlib import Path
 from typing import Any
 
 from karma.mood_mvp_questions import (
+    BIPOLAR_ORDER,
     MVP_QUESTIONS,
     is_answered,
     mvp_required_ids,
     mvp_route,
+    mvp_safety_route,
     next_mvp_question,
+    opens_bipolar_block,
+    opens_safety_block,
 )
 from karma.session import Session
 
@@ -298,6 +302,54 @@ def _recent_utterances(session: Session, n: int = 4) -> list[str]:
     return [t[:240] for t in texts[-n:]]
 
 
+def _answer_token(session: Session, qid: str) -> str | None:
+    a = session.answers.get(qid)
+    if not isinstance(a, dict):
+        return None
+    val = a.get("value")
+    if val in _EMPTY:
+        return None
+    return str(val).strip().upper()
+
+
+def open_gates(session: Session) -> list[dict[str, Any]]:
+    """Gates that spliced extra questions onto the live Mood MVP route.
+
+    The patient app uses this to tell Demy how many questions just increased.
+    """
+    answers = session.answers
+    gates: list[dict[str, Any]] = []
+    safety_ids = list(mvp_safety_route(answers, force=bool(session.safety_only)))
+    if not safety_ids and opens_safety_block(_answer_token(session, "D18")):
+        safety_ids = list(mvp_safety_route(answers))
+    if safety_ids:
+        gates.append(
+            {
+                "id": "safety",
+                "label": "Safety check",
+                "why": (
+                    "Your last answer opened a safety gate, so we can make sure you are safe."
+                ),
+                "question_ids": safety_ids,
+                "questions_added": len(safety_ids),
+            }
+        )
+    if opens_bipolar_block(_answer_token(session, "B01")):
+        bipolar_ids = list(BIPOLAR_ORDER)
+        gates.append(
+            {
+                "id": "bipolar",
+                "label": "High-energy history",
+                "why": (
+                    "Your answer about unusually high energy opened a new gate."
+                ),
+                "question_ids": bipolar_ids,
+                "questions_added": len(bipolar_ids),
+            }
+        )
+    return gates
+
+
 def _gate_lists(session: Session) -> tuple[list[str], list[str]]:
     covered: list[str] = []
     left: list[str] = []
@@ -347,6 +399,9 @@ def progress_payload(session: Session) -> dict[str, Any]:
         "points_total": points_total,
         "current_qid": current_qid,
         "active_module": active_module,
+        "route_ids": required,
+        "route_count": len(required),
+        "open_gates": open_gates(session),
     }
 
 

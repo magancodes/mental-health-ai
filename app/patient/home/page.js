@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
 import Demy from "@/components/Demy";
+import DemyModal from "@/components/DemyModal";
 import {
   activeSession,
   assignedClinician,
@@ -15,6 +16,11 @@ import {
   storedUser,
   token,
 } from "@/lib/api";
+import {
+  explainProgressChange,
+  readProgressAck,
+  writeProgressAck,
+} from "@/lib/demyDiscoveries";
 
 function partsFrom(ts) {
   const d = new Date((ts || 0) * 1000);
@@ -142,6 +148,11 @@ export default function PatientHomePage() {
   const [discardTarget, setDiscardTarget] = useState(null);
   const [discardBusy, setDiscardBusy] = useState(false);
   const [discardError, setDiscardError] = useState("");
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [summaryOverflows, setSummaryOverflows] = useState(false);
+  const [explain, setExplain] = useState(null);
+  const noteRef = useRef(null);
+  const pendingAckRef = useRef(null);
 
   useEffect(() => {
     const user = storedUser.get();
@@ -172,6 +183,14 @@ export default function PatientHomePage() {
             const p = await patientApi.progress(intake.open_session_id);
             setProgress(p);
             if (p?.session_id) activeSession.set(p.session_id);
+            const prevAck = p?.session_id ? readProgressAck(p.session_id) : null;
+            const found = explainProgressChange(prevAck, p);
+            if (found) {
+              pendingAckRef.current = { sid: p.session_id, progress: p };
+              setExplain(found);
+            } else if (p?.session_id) {
+              writeProgressAck(p.session_id, p);
+            }
           } catch {
             setProgress(null);
           }
@@ -233,6 +252,32 @@ export default function PatientHomePage() {
   const openEntries = entries.filter((e) => !e.complete);
   const pastEntries = entries.filter((e) => e.complete);
   const lastSent = pastEntries[0] || null;
+
+  useEffect(() => {
+    setSummaryOpen(false);
+  }, [lastSent?.id]);
+
+  useEffect(() => {
+    if (summaryOpen) return undefined;
+    const el = noteRef.current;
+    if (!el) {
+      setSummaryOverflows(false);
+      return undefined;
+    }
+    const measure = () => {
+      setSummaryOverflows(el.scrollHeight > el.clientHeight + 2);
+    };
+    measure();
+    const id = window.requestAnimationFrame(measure);
+    return () => window.cancelAnimationFrame(id);
+  }, [lastSent?.note, summaryOpen, status]);
+
+  function dismissExplain() {
+    const pending = pendingAckRef.current;
+    if (pending?.sid && pending.progress) writeProgressAck(pending.sid, pending.progress);
+    pendingAckRef.current = null;
+    setExplain(null);
+  }
   const modules = progress?.modules?.length ? progress.modules : PREVIEW_MODULES;
   const pointsEarned = progress?.points_earned ?? 0;
   const pointsTotal = progress?.points_total ?? 205;
@@ -348,9 +393,24 @@ export default function PatientHomePage() {
               </span>
             </div>
             {lastSent.note ? (
-              <p className="font-gilroy text-[12.5px] text-dim leading-relaxed whitespace-pre-wrap mt-2 line-clamp-4">
+              <p
+                ref={noteRef}
+                className={`font-gilroy text-[12.5px] text-dim leading-relaxed whitespace-pre-wrap mt-2 ${
+                  summaryOpen ? "" : "line-clamp-4"
+                }`}
+              >
                 {lastSent.note}
               </p>
+            ) : null}
+            {lastSent.note && (summaryOverflows || summaryOpen) ? (
+              <button
+                type="button"
+                aria-expanded={summaryOpen}
+                onClick={() => setSummaryOpen((open) => !open)}
+                className="mt-2 font-gilroy text-[12.5px] font-semibold text-green"
+              >
+                {summaryOpen ? "Show less" : "Show more"}
+              </button>
             ) : null}
             <p className="font-gilroy text-[12px] text-dim mt-3">
               To{" "}
@@ -508,6 +568,8 @@ export default function PatientHomePage() {
           </Link>
         </div>
       ) : null}
+
+      <DemyModal discovery={explain} onDismiss={dismissExplain} />
 
       {discardTarget && (
         <div className="fixed inset-0 z-50 flex justify-center">
