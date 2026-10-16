@@ -6,33 +6,20 @@ import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
 import DemyGuide from "@/components/DemyGuide";
+import DemyModal from "@/components/DemyModal";
 import {
   activeSession,
   assignedClinician,
   forceNewIntake,
   patientApi,
 } from "@/lib/api";
+import {
+  explainProgressChange,
+  readProgressAck,
+  writeProgressAck,
+} from "@/lib/demyDiscoveries";
 
 const SAFETY_ACK = "karma_safety_ack";
-
-const MODULE_UNLOCK_COPY = {
-  safety: {
-    title: "Safety check unlocked",
-    body: "A new module appeared so we can make sure you are safe. Take it one question at a time — I am with you.",
-  },
-  energy: {
-    title: "High-energy path opened",
-    body: "Based on what you shared, we unlocked a few questions about unusually up or restless periods.",
-  },
-  health: {
-    title: "Health check unlocked",
-    body: "Almost finished. A short module on substances and medicines just opened for your doctor.",
-  },
-  life: {
-    title: "Daily life unlocked",
-    body: "We can now talk about how this has affected home, work, or school.",
-  },
-};
 
 function safetyAcked(id) {
   if (!id || typeof window === "undefined") return false;
@@ -50,6 +37,9 @@ export default function ModuleIntakePage() {
   const pointsRef = useRef(0);
   const moduleIdsRef = useRef([]);
   const doneModulesRef = useRef([]);
+  const progressAckRef = useRef(null);
+  const pendingAckRef = useRef(null);
+  const explainSigRef = useRef("");
 
   const [question, setQuestion] = useState("");
   const [chips, setChips] = useState([]);
@@ -61,30 +51,37 @@ export default function ModuleIntakePage() {
   const [sessionId, setSessionId] = useState(null);
   const [pointsFlash, setPointsFlash] = useState(null);
   const [discovery, setDiscovery] = useState(null);
+  const [explain, setExplain] = useState(null);
 
   function noteProgressChanges(p) {
     if (!p?.modules) return;
+    const sid = p.session_id || activeSession.get();
+    const prevAck = progressAckRef.current || (sid ? readProgressAck(sid) : null);
+    const found = explainProgressChange(prevAck, p);
     const ids = p.modules.map((m) => m.id);
     const prev = moduleIdsRef.current;
-    if (prev.length) {
-      const added = ids.filter((id) => !prev.includes(id));
-      for (const id of added) {
-        const copy = MODULE_UNLOCK_COPY[id];
-        const mod = p.modules.find((m) => m.id === id);
-        setDiscovery(
-          copy || {
-            title: `${mod?.title || "New module"} unlocked`,
-            body: "A new set of questions just opened from what you shared. Answer them when you are ready.",
-          }
-        );
-        break;
+
+    if (found) {
+      const sig = `${found.title}|${found.increased}|${ids.join(",")}|${(p.open_gates || [])
+        .map((g) => (g.question_ids || []).length)
+        .join(",")}`;
+      if (explainSigRef.current !== sig) {
+        explainSigRef.current = sig;
+        setExplain(found);
+        setDiscovery(null);
+        pendingAckRef.current = { sid, progress: p };
       }
+    } else if (sid) {
+      writeProgressAck(sid, p);
+      progressAckRef.current = readProgressAck(sid);
+      pendingAckRef.current = null;
     }
+
     moduleIdsRef.current = ids;
 
     const doneIds = p.modules.filter((m) => m.status === "done").map((m) => m.id);
     const newlyDone = doneIds.filter((id) => !doneModulesRef.current.includes(id));
-    if (newlyDone.length && prev.length) {
+    if (!found && newlyDone.length && prev.length) {
       const mod = p.modules.find((m) => m.id === newlyDone[0]);
       if (mod) {
         setDiscovery({
@@ -94,6 +91,17 @@ export default function ModuleIntakePage() {
       }
     }
     doneModulesRef.current = doneIds;
+  }
+
+  function dismissExplain() {
+    const pending = pendingAckRef.current;
+    if (pending?.sid && pending.progress) {
+      writeProgressAck(pending.sid, pending.progress);
+      progressAckRef.current = readProgressAck(pending.sid);
+    }
+    pendingAckRef.current = null;
+    explainSigRef.current = "";
+    setExplain(null);
   }
 
   async function refreshProgress(sid) {
@@ -138,10 +146,12 @@ export default function ModuleIntakePage() {
     if (result?.done || result?.session?.complete || p?.complete) {
       setDone(true);
       setChips([]);
-      setDiscovery({
-        title: "Intake complete",
-        body: "You finished every open module. Head home to see what was sent to your doctor.",
-      });
+      if (!pendingAckRef.current) {
+        setDiscovery({
+          title: "Intake complete",
+          body: "You finished every open module. Head home to see what was sent to your doctor.",
+        });
+      }
     }
   }
 
@@ -371,6 +381,7 @@ export default function ModuleIntakePage() {
           </div>
         ) : null}
       </div>
+      <DemyModal discovery={explain} onDismiss={dismissExplain} />
     </PatientShell>
   );
 }
