@@ -126,9 +126,17 @@ export default function Transcript() {
   const [filter, setFilter] = useState("all"); // all | answered | gates | safety
 
   const trail = useMemo(() => {
-    const rows = record.interview_trail?.length
-      ? record.interview_trail
-      : record.mvp_cds?.interview_trail || [];
+    const rows = [
+      ...(record.interview_trail?.length
+        ? record.interview_trail
+        : record.mvp_cds?.interview_trail || []),
+    ];
+    // Patient presentation order — never re-rank by catalog/block.
+    rows.sort((a, b) => {
+      const an = Number.isFinite(Number(a?.n)) ? Number(a.n) : Number.MAX_SAFE_INTEGER;
+      const bn = Number.isFinite(Number(b?.n)) ? Number(b.n) : Number.MAX_SAFE_INTEGER;
+      return an - bn;
+    });
     if (filter === "answered") return rows.filter((r) => !r.pending);
     if (filter === "gates")
       return rows.filter((r) => r.tone === "gate" || r.question_id === "B01" || r.block === "rule_out");
@@ -144,7 +152,18 @@ export default function Transcript() {
     return rows;
   }, [record.interview_trail, record.mvp_cds?.interview_trail, filter]);
 
-  const chat = record.chat_log || [];
+  const chat = useMemo(() => {
+    const rows = [...(record.chat_log || [])];
+    rows.sort((a, b) => {
+      const at = Number.isFinite(Number(a?.ts)) ? Number(a.ts) : null;
+      const bt = Number.isFinite(Number(b?.ts)) ? Number(b.ts) : null;
+      if (at != null && bt != null && at !== bt) return at - bt;
+      if (at != null && bt == null) return -1;
+      if (at == null && bt != null) return 1;
+      return 0;
+    });
+    return rows;
+  }, [record.chat_log]);
 
   return (
     <div className="max-w-[920px]">
@@ -157,8 +176,8 @@ export default function Transcript() {
           </h2>
           <p className="text-[12px] text-dim mt-1.5 max-w-[70ch]">
             {view === "trail"
-              ? "Each Mood MVP item: the question asked, what the patient said, the normalized value stored, and any routing or criteria decision that followed."
-              : "Raw assistant and patient turns in order — unedited chat log for this intake."}
+              ? "Each Mood MVP item in the exact order shown to the patient: the question asked, what they said, the normalized value stored, and any routing or criteria decision that followed."
+              : "Raw assistant and patient turns in the exact order shown to the patient — unedited chat log for this intake."}
           </p>
         </div>
         <div className="flex gap-1.5">

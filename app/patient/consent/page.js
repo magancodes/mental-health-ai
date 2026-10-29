@@ -1,9 +1,11 @@
 ﻿"use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
+import DemyCompanion from "@/components/DemyCompanion";
+import { demyConsentSpeech } from "@/lib/demyCompanion";
 import { patientConsent, storedUser, token } from "@/lib/api";
 
 const promises = [
@@ -32,7 +34,7 @@ const promises = [
   {
     bg: "bg-pink",
     title: "If something is urgent, say so",
-    body: "Tell Karma at any point and we will stop the questions and get a person to you.",
+    body: "Tell me at any point and we will stop the questions and get a person to you.",
     icon: (
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
         <path d="M10 3v9M10 15.5v.5" stroke="#0A0A0B" strokeWidth="2.2" strokeLinecap="round" />
@@ -44,21 +46,25 @@ const promises = [
 export default function ConsentPage() {
   const router = useRouter();
   const [agreed, setAgreed] = useState(false);
+  const [user, setUser] = useState(null);
 
   useEffect(() => {
     if (!token.get()) {
       router.replace("/patient/login");
       return;
     }
-    const user = storedUser.get();
-    if (user?.id && patientConsent.has(user.id)) {
+    const u = storedUser.get();
+    setUser(u);
+    if (u?.id && patientConsent.has(u.id)) {
       router.replace("/patient/home");
     }
   }, [router]);
 
+  const speech = useMemo(() => demyConsentSpeech(user), [user]);
+
   function continueAfterConsent() {
-    const user = storedUser.get();
-    if (user?.id) patientConsent.grant(user.id);
+    const u = storedUser.get();
+    if (u?.id) patientConsent.grant(u.id);
     router.push("/patient/home");
   }
 
@@ -67,7 +73,9 @@ export default function ConsentPage() {
       <PatientBar left="Back" leftHref="/patient/login" />
       <div className="flex-1 flex flex-col justify-between px-5 pb-8">
         <div>
-          <h1 className="font-serif text-[37px] leading-[1.05] mt-1 mb-6">
+          <DemyCompanion speech={speech} mood="guide" className="mb-5" />
+
+          <h1 className="font-serif text-[32px] leading-[1.05] mt-1 mb-5">
             Before we start,
             <br />
             three things.
@@ -103,7 +111,7 @@ export default function ConsentPage() {
               )}
             </span>
             <p className="text-[12px] text-dim leading-relaxed">
-              I understand Karma AI helps my clinician prepare and does not give me a diagnosis.
+              I understand this helps my clinician prepare and does not give me a diagnosis — and Demy stays with me.
             </p>
           </button>
         </div>
@@ -113,7 +121,7 @@ export default function ConsentPage() {
           disabled={!agreed}
           className="pill pill-lime w-full mt-8 disabled:opacity-40"
         >
-          Continue to home
+          {agreed ? "I’m ready — walk with me" : "Agree above to continue"}
         </button>
       </div>
     </PatientShell>

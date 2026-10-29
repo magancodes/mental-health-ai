@@ -33,6 +33,34 @@ from karma.questions import BY_ID as CORE_BY_ID, is_positive
 
 # Flip this to restore the full differential / evidence / scales formulation.
 
+
+def _session_safety_trigger(session: Session) -> dict[str, Any]:
+    return {
+        "qid": getattr(session, "safety_trigger_qid", "") or "",
+        "question": getattr(session, "safety_trigger_question", "") or "",
+        "response": getattr(session, "safety_trigger_response", "") or "",
+        "evidence": getattr(session, "safety_trigger_evidence", "") or "",
+        "reason": getattr(session, "safety_trigger_reason", "") or "",
+    }
+
+
+def cds_from_session(
+    session: Session,
+    *,
+    safety_trigger: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build CDS with trail ordered as questions were shown to the patient."""
+    return build_clinician_cds(
+        session.answers,
+        safety_trigger=safety_trigger
+        if safety_trigger is not None
+        else _session_safety_trigger(session),
+        asked_order=list(getattr(session, "asked_order", None) or []),
+        current_qid=session.current_qid,
+        turns=session.turns,
+    )
+
+
 def _item_text(qid: str) -> str:
     if _HAS_INVENTORY:
         for it in INVENTORY:
@@ -395,6 +423,10 @@ def build_transcript_rows(session: Session) -> list[dict[str, Any]]:
     trail = build_interview_trail(
         session.answers,
         report=session.diagnosis_report,
+        safety_trigger=_session_safety_trigger(session),
+        asked_order=list(getattr(session, "asked_order", None) or []),
+        current_qid=session.current_qid,
+        turns=session.turns,
     )
     rows = []
     for item in trail:
@@ -433,9 +465,17 @@ def build_transcript_rows(session: Session) -> list[dict[str, Any]]:
 
 
 def build_chat_log(session: Session) -> list[dict[str, Any]]:
-    """Full turn-by-turn conversation (assistant + patient), no structuring."""
+    """Full turn-by-turn conversation in the order shown to the patient."""
+    indexed: list[tuple[int, Any]] = list(enumerate(session.turns or []))
+    # Stable chronological order: timestamp first, original index as tie-break.
+    indexed.sort(
+        key=lambda pair: (
+            float(getattr(pair[1], "ts", None) or 0.0),
+            pair[0],
+        )
+    )
     out: list[dict[str, Any]] = []
-    for t in session.turns:
+    for _, t in indexed:
         text = (t.text or "").strip()
         if not text:
             continue
@@ -445,6 +485,7 @@ def build_chat_log(session: Session) -> list[dict[str, Any]]:
                 "text": text,
                 "source": getattr(t, "source", "text") or "text",
                 "ts": getattr(t, "ts", None),
+                "qid": getattr(t, "qid", None),
             }
         )
     return out
@@ -455,7 +496,8 @@ def backfill_answer_evidence_from_transcript(session: Session) -> int:
     Older saves stripped evidence/raw. Recover quotes from the chat transcript
     by pairing route answers (in order) with patient turns (in order).
     """
-    from karma.mood_mvp_questions import MVP_QUESTIONS, mvp_required_ids, patient_facing_text
+    from karma.mood_mvp_questions import MVP_QUESTIONS, patient_facing_text
+    from karma.mood_rules import presentation_question_order
 
     user_texts = [
         (t.text or "").strip()
@@ -465,7 +507,12 @@ def backfill_answer_evidence_from_transcript(session: Session) -> int:
     if not user_texts:
         return 0
 
-    order = list(mvp_required_ids(session.answers))
+    order = presentation_question_order(
+        session.answers,
+        asked_order=list(getattr(session, "asked_order", None) or []),
+        current_qid=session.current_qid,
+        turns=session.turns,
+    )
     for qid in session.answers:
         if qid not in order and qid in MVP_QUESTIONS:
             order.append(qid)
@@ -712,7 +759,7 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
         rec["degraded_reason"] = ""
         rec["transcript"] = build_transcript_rows(session)
         try:
-            cds = build_clinician_cds(session.answers)
+            cds = cds_from_session(session)
             rec["mvp_cds"] = cds
             rec["interview_trail"] = cds.get("interview_trail") or []
         except Exception:
@@ -740,14 +787,8 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
             except Exception:
                 pass
 
-    safety_trigger = {
-        "qid": getattr(session, "safety_trigger_qid", "") or "",
-        "question": getattr(session, "safety_trigger_question", "") or "",
-        "response": getattr(session, "safety_trigger_response", "") or "",
-        "evidence": getattr(session, "safety_trigger_evidence", "") or "",
-        "reason": getattr(session, "safety_trigger_reason", "") or "",
-    }
-    cds = build_clinician_cds(session.answers, safety_trigger=safety_trigger)
+    safety_trigger = _session_safety_trigger(session)
+    cds = cds_from_session(session, safety_trigger=safety_trigger)
     # Prefer stored primary when interview already finalized.
     if session.diagnosis and session.diagnosis != "None":
         from karma.mood_rules import _DIRECTION_LABELS, _ENGINE_RESULTS
@@ -765,7 +806,7 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
     # Recover quotes stripped by older compact saves (evidence/raw missing).
     try:
         if backfill_answer_evidence_from_transcript(session):
-            cds = build_clinician_cds(session.answers, safety_trigger=safety_trigger)
+            cds = cds_from_session(session, safety_trigger=safety_trigger)
             if session.diagnosis and session.diagnosis != "None":
                 from karma.mood_rules import _DIRECTION_LABELS, _ENGINE_RESULTS
 

@@ -26,64 +26,68 @@ from karma.mood_mvp_questions import (
 )
 from karma.session import Session
 
-# Patient-facing module map (home bento). Order matters for guidance.
+# Patient-facing module map (home bento + intake). Order matches interview route.
 _PATIENT_MODULES: list[dict[str, Any]] = [
     {
         "id": "start",
-        "title": "About you",
-        "blurb": "How you feel and how long it has been going on.",
-        "demy": "Hi, I am Demy. We will take this one small step at a time.",
+        "title": "Getting started",
+        "blurb": (
+            "We’d like to understand how you’ve been feeling and how long these "
+            "changes have been happening."
+        ),
+        "demy": (
+            "We’d like to understand how you’ve been feeling and how long these "
+            "changes have been happening."
+        ),
         "points": 15,
         "size": "wide",
         "qids": ["M00", "M03"],
     },
     {
-        "id": "mood",
-        "title": "Mood",
-        "blurb": "Low mood, interest, and the shape of your days.",
-        "demy": "There is no wrong answer here. Just what has been true for you.",
+        "id": "mood_thoughts",
+        "title": "Mood and thoughts",
+        "blurb": (
+            "These questions help us understand how your mood has affected your "
+            "enjoyment, thoughts and concentration."
+        ),
+        "demy": (
+            "These questions help us understand how your mood has affected your "
+            "enjoyment, thoughts and concentration."
+        ),
         "points": 25,
         "size": "square",
-        "qids": ["D01", "D02", "D03"],
+        "qids": ["D01", "D02", "D14", "D12"],
     },
     {
-        "id": "sleep",
-        "title": "Sleep",
-        "blurb": "Rest, nights, and how sleep has changed.",
-        "demy": "Sleep often tells us a lot. Ready when you are.",
-        "points": 20,
-        "size": "square",
-        "qids": ["D04"],
-    },
-    {
-        "id": "mind",
-        "title": "Thinking",
-        "blurb": "Focus, worth, and hard thoughts.",
-        "demy": "We can go slowly through these. You are doing fine.",
+        "id": "physical",
+        "title": "Physical wellbeing",
+        "blurb": (
+            "How you feel can affect your sleep, appetite, energy and movement. "
+            "We’ll ask about changes you’ve noticed."
+        ),
+        "demy": (
+            "How you feel can affect your sleep, appetite, energy and movement. "
+            "We’ll ask about changes you’ve noticed."
+        ),
         "points": 25,
         "size": "square",
-        "qids": ["D10", "D11", "D12"],
-    },
-    {
-        "id": "body",
-        "title": "Body & drive",
-        "blurb": "Appetite, energy, and how you move through the day.",
-        "demy": "Your body is part of the story too.",
-        "points": 20,
-        "size": "square",
-        "qids": ["D14", "D16", "D17"],
+        "qids": ["D03", "D04", "D10", "D11", "D16", "D17"],
     },
     {
         "id": "safety",
-        "title": "Safety",
-        "blurb": "A careful check so we know you are safe right now.",
-        "demy": "This part matters. I will stay with you through it.",
+        "title": "Safety and support",
+        "blurb": (
+            "We ask these questions to understand how safe you feel and what "
+            "support you may need right now."
+        ),
+        "demy": (
+            "We ask these questions to understand how safe you feel and what "
+            "support you may need right now."
+        ),
         "points": 35,
         "size": "wide",
         "qids": [
             "D18",
-            "D19",
-            "D20",
             "SR02",
             "SR03",
             "SR04",
@@ -98,50 +102,196 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         ],
     },
     {
-        "id": "life",
+        "id": "daily",
         "title": "Daily life",
-        "blurb": "How this has affected home, work, or school.",
-        "demy": "Almost there. How has day-to-day life felt?",
+        "blurb": (
+            "Understanding when these changes happened together and how they "
+            "affected your routine helps us see their impact on your life."
+        ),
+        "demy": (
+            "Understanding when these changes happened together and how they "
+            "affected your routine helps us see their impact on your life."
+        ),
         "points": 15,
         "size": "square",
-        "qids": ["F07"],
+        "qids": ["D19", "D20", "F07"],
+    },
+    {
+        "id": "past",
+        "title": "Past changes",
+        "blurb": (
+            "Looking back at periods when you felt different from usual helps us "
+            "understand your experiences over time."
+        ),
+        "demy": (
+            "Looking back at periods when you felt different from usual helps us "
+            "understand your experiences over time."
+        ),
+        "points": 20,
+        "size": "square",
+        "qids": ["B01", "B03", "B04"],
     },
     {
         "id": "energy",
-        "title": "High energy",
-        "blurb": "Times you felt unusually up, wired, or restless.",
-        "demy": "A new path opened. We will check high-energy periods next.",
+        "title": "Mood and energy",
+        "blurb": (
+            "We’ll explore changes in your mood, sleep, energy and thoughts to "
+            "understand what that same period was like for you."
+        ),
+        "demy": (
+            "We’ll explore changes in your mood, sleep, energy and thoughts to "
+            "understand what that same period was like for you."
+        ),
         "points": 30,
         "size": "square",
-        "qids": [
-            "B01",
-            "B02",
-            "B03",
-            "B04",
-            "B05",
-            "B06",
-            "B07",
-            "B08",
-            "B09",
-            "B11",
-            "B12",
-            "B13",
-            "B16",
-            "B20",
-            "B21",
-            "B22",
-        ],
+        "qids": ["B05", "B16", "B06", "B02", "B07", "B12", "B08", "B09", "B11"],
+    },
+    {
+        "id": "behaviour",
+        "title": "Behaviour and experiences",
+        "blurb": (
+            "These questions help us understand how that period affected your "
+            "choices, experiences and the things that matter to you."
+        ),
+        "demy": (
+            "These questions help us understand how that period affected your "
+            "choices, experiences and the things that matter to you."
+        ),
+        "points": 25,
+        "size": "square",
+        "qids": ["B13", "B20", "B21", "B22"],
     },
     {
         "id": "health",
-        "title": "Health check",
-        "blurb": "Substances, medicines, and anything else that matters.",
-        "demy": "Last stretch. A few health questions for your doctor.",
+        "title": "Health background",
+        "blurb": (
+            "Medicines, alcohol, other substances and physical health can affect "
+            "how you feel. These questions help us understand what else may be "
+            "contributing."
+        ),
+        "demy": (
+            "Medicines, alcohol, other substances and physical health can affect "
+            "how you feel. These questions help us understand what else may be "
+            "contributing."
+        ),
         "points": 20,
         "size": "wide",
         "qids": ["SUB01", "MED01", "MEDC01"],
     },
 ]
+
+
+def module_spec_for_qid(qid: str | None) -> dict[str, Any] | None:
+    """Return the patient-facing module that owns this question id."""
+    key = (qid or "").strip()
+    if not key:
+        return None
+    for spec in _PATIENT_MODULES:
+        if key in spec["qids"]:
+            return spec
+    return None
+
+
+def module_intro_text(qid: str | None) -> str:
+    """Patient-facing explanation shown when a module starts."""
+    spec = module_spec_for_qid(qid)
+    if not spec:
+        return ""
+    return str(spec.get("demy") or spec.get("blurb") or "").strip()
+
+
+def is_module_start_qid(
+    qid: str | None,
+    answers: dict[str, Any],
+    *,
+    last_module_id: str | None = None,
+) -> bool:
+    """True when presenting ``qid`` enters a patient module not yet introduced."""
+    key = (qid or "").strip()
+    spec = module_spec_for_qid(key)
+    if not spec or not key:
+        return False
+    mid = str(spec.get("id") or "")
+    if mid and last_module_id and mid == last_module_id:
+        return False
+    # First on-module question that is still open (prior module items answered).
+    for item in spec["qids"]:
+        if item == key:
+            return True
+        if not is_answered(answers, item):
+            # An earlier module item is still pending — not a fresh module start.
+            return False
+    return False
+
+
+def _patient_answer_display(payload: dict[str, Any] | None) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    raw = str(payload.get("raw") or "").strip()
+    if raw:
+        return raw[:400]
+    evidence = str(payload.get("evidence") or "").strip()
+    if evidence:
+        return evidence[:400]
+    value = payload.get("value")
+    if value in _EMPTY:
+        return ""
+    return str(value)
+
+
+def _patient_question_display(qid: str, payload: dict[str, Any] | None) -> str:
+    from karma.mood_mvp_questions import patient_facing_text
+
+    if isinstance(payload, dict):
+        asked = str(payload.get("asked") or "").strip()
+        if asked and not asked.lower().startswith("skipped"):
+            return asked[:400]
+    try:
+        return patient_facing_text(qid) or _label(qid)
+    except Exception:
+        return _label(qid)
+
+
+def _why_module_added(spec: dict[str, Any], gates: list[dict[str, Any]]) -> str:
+    """Patient-facing reason this module is on their path."""
+    mid = str(spec.get("id") or "")
+    demy = str(spec.get("demy") or spec.get("blurb") or "").strip()
+    gate_by_id = {str(g.get("id") or ""): g for g in gates}
+    if mid == "safety" and "safety" in gate_by_id:
+        return str(gate_by_id["safety"].get("why") or demy)
+    if mid in {"energy", "behaviour", "past"} and "bipolar" in gate_by_id:
+        # Past starts with B01 (always); energy/behaviour follow the bipolar gate.
+        if mid in {"energy", "behaviour"}:
+            return str(gate_by_id["bipolar"].get("why") or demy)
+    return demy
+
+
+def _module_items(session: Session, on_route: list[str]) -> list[dict[str, Any]]:
+    """Answered Q&A rows for patient review inside a module."""
+    items: list[dict[str, Any]] = []
+    for qid in on_route:
+        payload = session.answers.get(qid) if isinstance(session.answers.get(qid), dict) else None
+        if not _answered(session, qid):
+            # Keep interrupt placeholders visible when the patient spoke.
+            if not (
+                isinstance(payload, dict)
+                and (
+                    payload.get("safety_interrupt")
+                    or str(payload.get("source") or "") == "safety_interrupt_trigger"
+                )
+                and str(payload.get("raw") or "").strip()
+            ):
+                continue
+        items.append(
+            {
+                "question_id": qid,
+                "label": _label(qid),
+                "question": _patient_question_display(qid, payload),
+                "answer": _patient_answer_display(payload) or "—",
+                "value": None if not payload else payload.get("value"),
+            }
+        )
+    return items
 
 
 def _module_rows(session: Session) -> tuple[list[dict[str, Any]], int, int, str | None]:
@@ -153,6 +303,7 @@ def _module_rows(session: Session) -> tuple[list[dict[str, Any]], int, int, str 
     route = list(mvp_route(session.answers))
     order = {qid: i for i, qid in enumerate(route)}
     cur_i = order[current] if current in order else (len(route) if session.complete else 0)
+    gates = open_gates(session)
 
     def reached(qid: str) -> bool:
         if qid in answered:
@@ -162,7 +313,7 @@ def _module_rows(session: Session) -> tuple[list[dict[str, Any]], int, int, str 
         return order[qid] <= cur_i
 
     # These stay hidden until the interview reaches them (gates / late blocks).
-    appear_when_reached = {"safety", "energy", "health", "life"}
+    appear_when_reached = {"safety", "daily", "past", "energy", "behaviour", "health"}
 
     modules: list[dict[str, Any]] = []
     points_earned = 0
@@ -194,12 +345,16 @@ def _module_rows(session: Session) -> tuple[list[dict[str, Any]], int, int, str 
         points_total += pts
         earned = pts if complete else int(round(pts * (done_n / total_n))) if total_n else 0
         points_earned += earned
+        items = _module_items(session, on_route)
+        # Navigable once the patient has entered the module (answered or current).
+        navigable = status != "locked" and (done_n > 0 or is_current or complete or status == "progress")
         modules.append(
             {
                 "id": spec["id"],
                 "title": spec["title"],
                 "blurb": spec["blurb"],
                 "demy": spec["demy"],
+                "why_added": _why_module_added(spec, gates),
                 "points": pts,
                 "points_earned": earned,
                 "size": spec["size"],
@@ -207,6 +362,8 @@ def _module_rows(session: Session) -> tuple[list[dict[str, Any]], int, int, str 
                 "done": done_n,
                 "total": total_n,
                 "current": is_current,
+                "navigable": navigable,
+                "items": items,
             }
         )
 
@@ -1232,7 +1389,19 @@ def _cds_rationale_context(session: Session) -> dict[str, Any]:
     from karma.mood_rules import build_clinician_cds, build_diagnosis_report
 
     report = session.diagnosis_report or build_diagnosis_report(session.answers)
-    cds = build_clinician_cds(session.answers)
+    cds = build_clinician_cds(
+        session.answers,
+        safety_trigger={
+            "qid": getattr(session, "safety_trigger_qid", "") or "",
+            "question": getattr(session, "safety_trigger_question", "") or "",
+            "response": getattr(session, "safety_trigger_response", "") or "",
+            "evidence": getattr(session, "safety_trigger_evidence", "") or "",
+            "reason": getattr(session, "safety_trigger_reason", "") or "",
+        },
+        asked_order=list(getattr(session, "asked_order", None) or []),
+        current_qid=session.current_qid,
+        turns=session.turns,
+    )
     if session.diagnosis:
         from karma.mood_rules import _DIRECTION_LABELS, _ENGINE_RESULTS
 
@@ -2091,10 +2260,18 @@ def _record(session: Session) -> dict[str, Any]:
         "left_gates": left,
         "recent_utterances": _recent_utterances(session),
         "transcript": [
-            {"role": t.role, "text": t.text}
+            {
+                "role": t.role,
+                "text": t.text,
+                "ts": getattr(t, "ts", None),
+                "source": getattr(t, "source", None) or "text",
+                "qid": getattr(t, "qid", None),
+            }
             for t in session.turns[-80:]
             if (t.text or "").strip()
         ],
+        "asked_order": list(getattr(session, "asked_order", None) or []),
+        "last_module_id": getattr(session, "last_module_id", None),
         "current_qid": session.current_qid,
         "coverage_pct": session.coverage_pct(),
         "answered_count": len(session.answers),
@@ -2117,6 +2294,8 @@ def _record(session: Session) -> dict[str, Any]:
         "pathway": list(session.pathway),
         "clinician_meta": {
             "current_qid": session.current_qid,
+            "asked_order": list(getattr(session, "asked_order", None) or []),
+            "last_module_id": getattr(session, "last_module_id", None),
             "safety_triggered": session.safety_triggered,
             "safety_only": session.safety_only,
             "safety_disposition": session.safety_disposition,
@@ -2496,6 +2675,12 @@ def session_from_record(row: dict[str, Any]) -> Session:
     s.patient_name = row.get("patient_name")
     s.current_qid = row.get("current_qid")
     meta = row.get("clinician_meta") if isinstance(row.get("clinician_meta"), dict) else {}
+    raw_asked = row.get("asked_order") or meta.get("asked_order") or []
+    if isinstance(raw_asked, list):
+        s.asked_order = [str(q) for q in raw_asked if str(q or "").strip()]
+    s.last_module_id = row.get("last_module_id") or meta.get("last_module_id") or None
+    if s.last_module_id is not None:
+        s.last_module_id = str(s.last_module_id)
     s.diagnosis = row.get("diagnosis") or meta.get("diagnosis")
     s.diagnosis_report = row.get("diagnosis_report") or meta.get("diagnosis_report")
     s.bipolar_block_open = bool(row.get("bipolar_block_open"))
@@ -2559,12 +2744,35 @@ def session_from_record(row: dict[str, Any]) -> Session:
                 continue
             role = turn.get("role") or "user"
             text = str(turn.get("text") or "").strip()
-            if text:
-                s.turns.append(Turn(role=role, text=text))
+            if not text:
+                continue
+            ts_raw = turn.get("ts")
+            try:
+                ts_val = float(ts_raw) if ts_raw is not None else time.time()
+            except (TypeError, ValueError):
+                ts_val = time.time()
+            s.turns.append(
+                Turn(
+                    role=role,
+                    text=text,
+                    ts=ts_val,
+                    source=str(turn.get("source") or "text"),
+                    qid=(str(turn["qid"]) if turn.get("qid") else None),
+                )
+            )
     else:
         for quote in row.get("recent_utterances") or []:
             if quote:
                 s.turns.append(Turn(role="user", text=str(quote)))
+    # Rebuild presentation order from turns when older records lack asked_order.
+    if not s.asked_order and s.turns:
+        from karma.mood_rules import presentation_question_order
+
+        s.asked_order = presentation_question_order(
+            s.answers,
+            current_qid=s.current_qid,
+            turns=s.turns,
+        )
     return s
 
 

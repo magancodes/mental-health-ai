@@ -859,10 +859,28 @@ _CLOSE_SAFETY_URGENT = (
 _INTERRUPT_PREFIX = "I hear you — that matters. "
 
 
+def _mark_module_start(session: Session) -> None:
+    """Record when the patient enters a new module (explanation shown in UI)."""
+    from karma.notes import is_module_start_qid, module_spec_for_qid
+
+    session.module_intro_just_shown = False
+    qid = session.current_qid
+    if not is_module_start_qid(
+        qid, session.answers, last_module_id=getattr(session, "last_module_id", None)
+    ):
+        return
+    spec = module_spec_for_qid(qid)
+    if not spec or not spec.get("id"):
+        return
+    session.last_module_id = str(spec["id"])
+    session.module_intro_just_shown = True
+
+
 def _fixed_assistant_reply(session: Session, *, just_interrupted: bool = False) -> str:
     """Patient-facing line from the approved bank only — no LLM paraphrase."""
     qid = session.current_qid
     ask = _mvp_ask_text(qid)
+    _mark_module_start(session)
     if ask:
         if just_interrupted:
             return f"{_INTERRUPT_PREFIX}{ask}"
@@ -980,11 +998,15 @@ async def stream_voice_turn(
     if not text:
         raise ValueError("Empty message")
 
-    session.turns.append(Turn(role="user", text=text, source=source))
+    answering_qid = session.current_qid
+    session.turns.append(
+        Turn(role="user", text=text, source=source, qid=answering_qid)
+    )
     yield {"type": "user", "text": text}
 
     if not session.current_qid:
         session.current_qid = session.next_question_id() or "M00"
+        session.record_question_shown(session.current_qid)
 
     just_interrupted = False
     try:
@@ -1002,11 +1024,12 @@ async def stream_voice_turn(
 
     nxt = session.next_question_id()
     session.current_qid = nxt
+    session.record_question_shown(nxt)
     # Fixed bank wording only — no LLM paraphrase call for the next question.
     msg = _fixed_assistant_reply(session, just_interrupted=just_interrupted)
     yield {"type": "assistant_delta", "delta": msg}
 
-    session.turns.append(Turn(role="assistant", text=msg))
+    session.turns.append(Turn(role="assistant", text=msg, qid=nxt))
     # Mood MVP turn path does not build a RoutingDecision; completion uses gaps only.
     became_complete = _maybe_complete(session, msg, None)
     if became_complete and not (session.patient_summary or "").strip():
@@ -1028,6 +1051,10 @@ async def stream_voice_turn(
         chips = mvp_reply_chips(session.current_qid)
 
     safety_flags = set(session.safety_flags) & {"suicidality", "violence", "psychosis"}
+    from karma.notes import module_intro_text, module_spec_for_qid
+
+    mod = module_spec_for_qid(session.current_qid)
+    mod_qids = list((mod or {}).get("qids") or [])
     yield {
         "type": "final",
         "assistant": msg,
@@ -1037,6 +1064,13 @@ async def stream_voice_turn(
             safety_flags or session.safety_block_open or session.safety_triggered
         ),
         "done": session.complete,
+        "module": {
+            "id": (mod or {}).get("id"),
+            "title": (mod or {}).get("title"),
+            "explanation": module_intro_text(session.current_qid) if mod else "",
+            "question_count": len(mod_qids),
+            "started": bool(getattr(session, "module_intro_just_shown", False)),
+        },
     }
 
 
@@ -1057,17 +1091,31 @@ async def start_session(
     session.prior_memory = {}
     first_qid = "M00"
     first_ask = _mvp_ask_text(first_qid)
-    opening = opening_for("en-IN") or OPENINGS["en-IN"]
-    if first_ask:
-        opening = f"Hi, I'm Karmaa. {first_ask}"
-    session.turns.append(Turn(role="assistant", text=opening))
     session.current_qid = first_qid
+    session.record_question_shown(first_qid)
+    _mark_module_start(session)
+    if first_ask:
+        opening = first_ask
+    else:
+        opening = opening_for("en-IN") or OPENINGS["en-IN"]
+    session.turns.append(Turn(role="assistant", text=opening, qid=first_qid))
+    from karma.notes import module_intro_text, module_spec_for_qid
+
+    first_mod = module_spec_for_qid(first_qid)
+    first_qids = list((first_mod or {}).get("qids") or [])
     return {
         "session": session.to_patient(),
         "assistant": opening,
         "chips": mvp_reply_chips(first_qid),
         "done": False,
         "resumed": False,
+        "module": {
+            "id": (first_mod or {}).get("id"),
+            "title": (first_mod or {}).get("title"),
+            "explanation": module_intro_text(first_qid),
+            "question_count": len(first_qids),
+            "started": bool(getattr(session, "module_intro_just_shown", False)),
+        },
         "turns": [{"role": t.role, "text": t.text} for t in session.turns],
     }
 
@@ -1078,12 +1126,25 @@ def resume_session(session: Session) -> dict[str, Any]:
     last = next((t.text for t in reversed(session.turns) if t.role == "assistant"), "")
     if not session.current_qid:
         session.current_qid = session.next_question_id() or "M00"
+    # Never mark module.started on resume — the patient is continuing, not entering a module.
+    session.module_intro_just_shown = False
+    from karma.notes import module_intro_text, module_spec_for_qid
+
+    mod = module_spec_for_qid(session.current_qid)
+    mod_qids = list((mod or {}).get("qids") or [])
     return {
         "session": session.to_patient(),
         "assistant": last,
         "chips": mvp_reply_chips(session.current_qid),
         "done": session.complete,
         "resumed": True,
+        "module": {
+            "id": (mod or {}).get("id"),
+            "title": (mod or {}).get("title"),
+            "explanation": module_intro_text(session.current_qid) if mod else "",
+            "question_count": len(mod_qids),
+            "started": False,
+        },
         "turns": [{"role": t.role, "text": t.text} for t in session.turns],
     }
 
@@ -1107,6 +1168,7 @@ async def handle_patient_message(
         "session": final["session"],
         "assistant": final["assistant"],
         "chips": final.get("chips") or [],
+        "module": final.get("module"),
         "safety_gate": final.get("safety_gate", False),
         "safety_interrupt": final.get("safety_interrupt", False),
         "done": final.get("done", False),

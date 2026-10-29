@@ -26,6 +26,8 @@ class Turn:
     text: str
     ts: float = field(default_factory=time.time)
     source: str = "text"
+    # Question id that was on screen for this turn (patient presentation order).
+    qid: str | None = None
 
 
 @dataclass
@@ -34,6 +36,8 @@ class Session:
     created_at: float = field(default_factory=time.time)
     turns: list[Turn] = field(default_factory=list)
     answers: dict[str, Any] = field(default_factory=dict)
+    # Question ids in the exact order they were shown to the patient.
+    asked_order: list[str] = field(default_factory=list)
     safety_flags: list[str] = field(default_factory=list)
     pathway: list[str] = field(default_factory=list)
     complete: bool = False
@@ -58,6 +62,10 @@ class Session:
     prior_notes: list[dict[str, Any]] = field(default_factory=list)
     prior_memory: dict[str, Any] = field(default_factory=dict)
     current_qid: str | None = None
+    # Patient-facing module id whose intro was last shown (avoid re-announcing).
+    last_module_id: str | None = None
+    # Set for one turn when a module explanation was just prefixed onto the ask.
+    module_intro_just_shown: bool = False
     # Mood MVP clinical state (updated after each normalized answer).
     features: dict[str, Any] = field(default_factory=dict)
     bipolar_block_open: bool = False
@@ -86,6 +94,15 @@ class Session:
     def unanswered(self, ids: list[str] | None = None) -> list[str]:
         want = ids if ids is not None else list(MVP_QUESTIONS)
         return [qid for qid in want if not is_answered(self.answers, qid)]
+
+    def record_question_shown(self, qid: str | None) -> None:
+        """Append qid the first time it is presented to the patient."""
+        key = (qid or "").strip()
+        if not key or key not in MVP_QUESTIONS:
+            return
+        if key in self.asked_order:
+            return
+        self.asked_order.append(key)
 
     def required_ids(self) -> list[str]:
         """Mood MVP route only — matches what the interviewer actually asks."""
@@ -346,6 +363,7 @@ class Session:
             "created_at": self.created_at,
             "turns": [asdict(t) for t in self.turns],
             "answers": self.answers,
+            "asked_order": list(self.asked_order),
             "features": self.features,
             "safety_flags": self.safety_flags,
             "safety_triggered": self.safety_triggered,

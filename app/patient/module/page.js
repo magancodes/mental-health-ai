@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
 import DemyGuide from "@/components/DemyGuide";
-import DemyModal from "@/components/DemyModal";
+import AnswersDrawer from "@/components/AnswersDrawer";
 import {
   activeSession,
   assignedClinician,
@@ -14,9 +13,9 @@ import {
   patientApi,
 } from "@/lib/api";
 import {
-  explainProgressChange,
-  readProgressAck,
-  writeProgressAck,
+  markModuleIntroSeen,
+  markTouchedModulesSeen,
+  resolveDemyModuleEvent,
 } from "@/lib/demyDiscoveries";
 
 const SAFETY_ACK = "karma_safety_ack";
@@ -35,11 +34,7 @@ export default function ModuleIntakePage() {
   const started = useRef(false);
   const gated = useRef(false);
   const pointsRef = useRef(0);
-  const moduleIdsRef = useRef([]);
-  const doneModulesRef = useRef([]);
-  const progressAckRef = useRef(null);
-  const pendingAckRef = useRef(null);
-  const explainSigRef = useRef("");
+  const currentModuleRef = useRef(null);
 
   const [question, setQuestion] = useState("");
   const [chips, setChips] = useState([]);
@@ -51,71 +46,38 @@ export default function ModuleIntakePage() {
   const [sessionId, setSessionId] = useState(null);
   const [pointsFlash, setPointsFlash] = useState(null);
   const [discovery, setDiscovery] = useState(null);
-  const [explain, setExplain] = useState(null);
+  const [answersOpen, setAnswersOpen] = useState(false);
 
-  function noteProgressChanges(p) {
-    if (!p?.modules) return;
-    const sid = p.session_id || activeSession.get();
-    const prevAck = progressAckRef.current || (sid ? readProgressAck(sid) : null);
-    const found = explainProgressChange(prevAck, p);
-    const ids = p.modules.map((m) => m.id);
-    const prev = moduleIdsRef.current;
-
-    if (found) {
-      const sig = `${found.title}|${found.increased}|${ids.join(",")}|${(p.open_gates || [])
-        .map((g) => (g.question_ids || []).length)
-        .join(",")}`;
-      if (explainSigRef.current !== sig) {
-        explainSigRef.current = sig;
-        setExplain(found);
-        setDiscovery(null);
-        pendingAckRef.current = { sid, progress: p };
-      }
-    } else if (sid) {
-      writeProgressAck(sid, p);
-      progressAckRef.current = readProgressAck(sid);
-      pendingAckRef.current = null;
+  function applyDemyEvent(sid, event) {
+    if (event?.type === "announce" && event.speech && event.mod?.id) {
+      markModuleIntroSeen(sid, event.mod.id);
+      currentModuleRef.current = event.mod.id;
+      setDiscovery(event.speech);
+      return;
     }
-
-    moduleIdsRef.current = ids;
-
-    const doneIds = p.modules.filter((m) => m.status === "done").map((m) => m.id);
-    const newlyDone = doneIds.filter((id) => !doneModulesRef.current.includes(id));
-    if (!found && newlyDone.length && prev.length) {
-      const mod = p.modules.find((m) => m.id === newlyDone[0]);
-      if (mod) {
-        setDiscovery({
-          title: `${mod.title} complete`,
-          body: "You finished this module and earned points. Keep going — tap an answer below when you are ready.",
-        });
-      }
+    if (event?.type === "silence") {
+      markTouchedModulesSeen(sid, event.trackModules || []);
+      const current =
+        (event.trackModules || []).find((m) => m.current) ||
+        (event.trackModules || []).find((m) => m.status === "active");
+      if (current?.id) currentModuleRef.current = current.id;
+      setDiscovery(null);
+      return;
     }
-    doneModulesRef.current = doneIds;
-  }
-
-  function dismissExplain() {
-    const pending = pendingAckRef.current;
-    if (pending?.sid && pending.progress) {
-      writeProgressAck(pending.sid, pending.progress);
-      progressAckRef.current = readProgressAck(pending.sid);
-    }
-    pendingAckRef.current = null;
-    explainSigRef.current = "";
-    setExplain(null);
+    if (event?.moduleId) currentModuleRef.current = event.moduleId;
   }
 
   async function refreshProgress(sid) {
     try {
       const p = await patientApi.progress(sid);
       setProgress(p);
-      noteProgressChanges(p);
       return p;
     } catch {
       return null;
     }
   }
 
-  async function applyTurn(result) {
+  async function applyTurn(result, { resuming = false } = {}) {
     const sid = result?.session?.id || activeSession.get();
     if (sid) {
       activeSession.set(sid);
@@ -125,6 +87,19 @@ export default function ModuleIntakePage() {
     setChips(Array.isArray(result?.chips) ? result.chips : []);
     const prevPts = pointsRef.current || 0;
     const p = await refreshProgress(sid);
+
+    applyDemyEvent(
+      sid,
+      resolveDemyModuleEvent({
+        resuming,
+        moduleStarted: Boolean(result?.module?.started),
+        apiModule: result?.module || null,
+        progressModules: p?.modules || [],
+        previousModuleId: currentModuleRef.current,
+        sessionId: sid,
+      })
+    );
+
     if (p && typeof p.points_earned === "number") {
       if (p.points_earned > prevPts) {
         setPointsFlash(`+${p.points_earned - prevPts} pts`);
@@ -135,10 +110,6 @@ export default function ModuleIntakePage() {
     if (result?.safety_gate && result?.done) {
       if (!gated.current && !safetyAcked(sid)) {
         gated.current = true;
-        setDiscovery({
-          title: "Safety support",
-          body: "We need a short safety pause. I will walk you through the next screen carefully.",
-        });
         router.push("/patient/safety");
         return;
       }
@@ -146,12 +117,6 @@ export default function ModuleIntakePage() {
     if (result?.done || result?.session?.complete || p?.complete) {
       setDone(true);
       setChips([]);
-      if (!pendingAckRef.current) {
-        setDiscovery({
-          title: "Intake complete",
-          body: "You finished every open module. Head home to see what was sent to your doctor.",
-        });
-      }
     }
   }
 
@@ -183,11 +148,7 @@ export default function ModuleIntakePage() {
           await refreshProgress(result?.session?.id);
           return;
         }
-        setDiscovery({
-          title: "Hi, I am Demy",
-          body: "Answer each question below — tap a choice or type. I will pop up when a new module unlocks or you finish one.",
-        });
-        await applyTurn(result);
+        await applyTurn(result, { resuming: Boolean(result?.resumed) });
       } catch (err) {
         setError(err?.message || "Could not start the intake.");
       } finally {
@@ -208,6 +169,8 @@ export default function ModuleIntakePage() {
     setBusy(true);
     setError("");
     setDraft("");
+    // Clear any prior intro so a new module notice can replace it cleanly.
+    setDiscovery(null);
     try {
       const result = await patientApi.send(sid, value, { source: "text", wantChips: true });
       await applyTurn(result);
@@ -261,13 +224,13 @@ export default function ModuleIntakePage() {
                 </span>
               ) : null}
             </div>
-            <Link
-              href="/patient/home"
-              className="inline-flex items-center gap-1 h-9 px-3 rounded-full border border-clay/35 bg-[#FFF6EE] font-gilroy text-[12px] font-semibold text-clay hover:bg-[#F8E6D4] transition-colors"
+            <button
+              type="button"
+              onClick={() => setAnswersOpen(true)}
+              className="inline-flex items-center h-9 px-3 rounded-full border border-line bg-panel font-gilroy text-[12px] font-semibold text-fg hover:border-clay/40 transition-colors"
             >
-              <span aria-hidden="true">←</span>
-              Dashboard
-            </Link>
+              Overview
+            </button>
           </div>
         </div>
 
@@ -363,25 +326,40 @@ export default function ModuleIntakePage() {
         </div>
 
         {progress?.modules?.length ? (
-          <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
-            {progress.modules.map((m) => (
-              <div
-                key={m.id}
-                className={`shrink-0 rounded-full px-2.5 py-1 border font-gilroy text-[10px] font-medium ${
-                  m.current
-                    ? "bg-clay text-panel border-clay"
-                    : m.status === "done"
-                      ? "bg-mint border-green/30 text-green"
-                      : "bg-panel border-line text-dim"
-                }`}
-              >
-                {m.title}
-              </div>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={() => setAnswersOpen(true)}
+            className="mt-3 w-full text-left"
+            aria-label="Open intake overview"
+          >
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {progress.modules.map((m) => (
+                <div
+                  key={m.id}
+                  className={`shrink-0 rounded-full px-2.5 py-1 border font-gilroy text-[10px] font-medium ${
+                    m.current
+                      ? "bg-clay text-panel border-clay"
+                      : m.status === "done"
+                        ? "bg-mint border-green/30 text-green"
+                        : "bg-panel border-line text-dim"
+                  }`}
+                >
+                  {m.title}
+                </div>
+              ))}
+            </div>
+          </button>
         ) : null}
       </div>
-      <DemyModal discovery={explain} onDismiss={dismissExplain} />
+      <AnswersDrawer
+        open={answersOpen}
+        onClose={() => setAnswersOpen(false)}
+        sessionId={sessionId}
+        title="Your intake"
+        doneCount={(progress?.modules || []).filter((m) => m.status === "done").length}
+        moduleCount={(progress?.modules || []).length}
+        activeTitle={activeModule?.title || ""}
+      />
     </PatientShell>
   );
 }

@@ -1,62 +1,86 @@
 ﻿"use client";
 
-import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import Link from "next/link";
 import PatientShell from "@/components/PatientShell";
+import Demy from "@/components/Demy";
 import { activeSession } from "@/lib/api";
 
 const SAFETY_ACK = "karma_safety_ack";
 
 export default function SafetyPage() {
-  const router = useRouter();
-
-  function continueChat() {
+  useEffect(() => {
     const id = activeSession.get();
-    if (id) {
-      try {
-        sessionStorage.setItem(SAFETY_ACK, id);
-      } catch {
-        /* ignore */
-      }
+    if (!id) return;
+    try {
+      sessionStorage.setItem(SAFETY_ACK, id);
+    } catch {
+      /* ignore */
     }
-    router.push("/patient/module");
-  }
+  }, []);
 
   return (
-    <PatientShell className="bg-alarmink">
-      <div className="flex-1 flex flex-col justify-between px-5 pt-12 pb-8 bg-alarmink">
-        <div>
-          <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
-            <circle cx="22" cy="22" r="22" fill="#FF5A45" />
-            <path d="M22 12v13M22 29.5v.5" stroke="#1A0F0D" strokeWidth="3.4" strokeLinecap="round" />
-          </svg>
-          <h1 className="font-serif text-[37px] leading-[1.06] mt-6 mb-3">
-            Let us stop the
-            <br />
-            questions here.
-          </h1>
-          <p className="text-[14px] leading-relaxed text-fg/80">
-            What you just told me matters more than finishing this session. It is flagged at the top
-            of your clinician&rsquo;s list, and someone from the clinic will call you.
+    <PatientShell>
+      <div
+        className="flex-1 flex flex-col min-h-0"
+        style={{
+          background:
+            "radial-gradient(120% 80% at 50% 0%, #F8E6D4 0%, #F3EBE0 45%, #EFE4D6 100%)",
+        }}
+      >
+        <div className="flex-1 overflow-y-auto px-5 pt-8 pb-4">
+          <p className="font-gilroy text-[10px] uppercase tracking-[0.16em] text-clay font-semibold mb-4">
+            A quiet pause
           </p>
-        </div>
 
-        <div className="mt-8">
-          <div className="rounded-card bg-white/[0.06] p-4 mb-3">
-            <p className="eyebrow mb-1.5">Right now, in India</p>
-            <p className="font-serif text-[29.5px] leading-tight">Tele MANAS 14416</p>
-            <p className="text-[11px] text-dim mt-1">Free, 24 hours, available in many languages.</p>
+          <div className="rounded-[28px] border border-clay/25 bg-[#FFF9F2] px-4 py-4 shadow-lift mb-6">
+            <Demy
+              mood="guide"
+              size={68}
+              speech="I’m right here with you. You don’t have to finish anything on this screen."
+            />
           </div>
 
-          <a href="tel:14416" className="block mb-2.5">
-            <button className="pill w-full bg-panel text-fg hover:bg-panel2">Call 14416 now</button>
-          </a>
-          <button type="button" onClick={continueChat} className="pill pill-ghost w-full">
-            I am sure I want to continue
-          </button>
-
-          <p className="text-[11px] text-center text-fg/50 leading-relaxed mt-4">
-            Your chat and progress stay saved. You can pick up the evaluation where you left off.
+          <h1 className="font-serif text-[30px] leading-[1.08] text-fg mb-3">
+            Let’s stop the questions here.
+          </h1>
+          <p className="font-gilroy text-[14px] leading-relaxed text-dim mb-7 max-w-[34ch]">
+            What you shared has been flagged for your clinician. If you want to speak with someone
+            now, Tele MANAS is available free, day or night.
           </p>
+
+          <a
+            href="tel:14416"
+            className="block rounded-[24px] border border-clay/30 bg-panel px-5 py-5 mb-3 shadow-lift hover:border-clay/50 transition-colors"
+          >
+            <p className="font-gilroy text-[10px] uppercase tracking-[0.14em] text-dim mb-2">
+              Right now · India
+            </p>
+            <p className="font-serif text-[28px] leading-none text-fg mb-1.5">Tele MANAS</p>
+            <p className="font-gilroy text-[22px] font-semibold text-clay tabular-nums tracking-wide mb-2">
+              14416
+            </p>
+            <p className="font-gilroy text-[12px] text-dim leading-relaxed">
+              Free · 24 hours · many languages
+            </p>
+            <p className="font-gilroy text-[13px] font-semibold text-clay mt-3">
+              Tap to call →
+            </p>
+          </a>
+        </div>
+
+        <div className="shrink-0 px-5 pb-8 pt-2 border-t border-line/50 bg-[#F3EBE0]/90 backdrop-blur-sm">
+          <a href="tel:14416" className="block mb-3">
+            <button type="button" className="pill pill-lime w-full h-12 shadow-soft">
+              Call 14416
+            </button>
+          </a>
+          <Link
+            href="/patient/home"
+            className="block text-center font-gilroy text-[12px] text-dim hover:text-fg"
+          >
+            Return home
+          </Link>
         </div>
       </div>
     </PatientShell>

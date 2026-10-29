@@ -40,8 +40,15 @@ export default function DemyGuide({ discovery = null, onDismiss }) {
             Demy
           </p>
           <p className="font-serif text-[18px] leading-snug text-fg mb-1.5">{discovery.title}</p>
-          <p className="font-gilroy text-[12.5px] text-dim leading-relaxed mb-4">{discovery.body}</p>
-          <button type="button" className="pill pill-lime w-full h-11 text-[12px]" onClick={close}>
+          <p className="font-gilroy text-[12.5px] text-dim leading-relaxed mb-3">{discovery.body}</p>
+          {discovery.detail ? (
+            <p className="font-gilroy text-[12px] font-semibold text-clay mb-4">{discovery.detail}</p>
+          ) : null}
+          <button
+            type="button"
+            className={`pill pill-lime w-full h-11 text-[12px] ${discovery.detail ? "" : "mt-1"}`}
+            onClick={close}
+          >
             Got it
           </button>
         </div>

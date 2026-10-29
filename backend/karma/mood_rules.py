@@ -1057,30 +1057,141 @@ def _decisions_for_qid(
     return decisions
 
 
+def _answer_was_shown(payload: Any) -> bool:
+    """True when this answer payload reflects a question the patient saw."""
+    if not isinstance(payload, dict):
+        return False
+    if payload.get("safety_interrupt") or str(payload.get("source") or "") in {
+        "safety_interrupt_trigger",
+        "safety_interrupt",
+    }:
+        return True
+    if payload.get("later_safety_interrupt"):
+        return True
+    value = payload.get("value")
+    if value not in (None, "", "unknown"):
+        return True
+    if str(payload.get("raw") or "").strip() or str(payload.get("asked") or "").strip():
+        return True
+    return False
+
+
+def _match_qid_from_assistant_text(text: str, answers: dict[str, Any]) -> str | None:
+    """Best-effort map of an assistant turn back onto a bank question id."""
+    from .mood_mvp_questions import patient_facing_text
+
+    blob = " ".join(str(text or "").strip().lower().split())
+    if not blob:
+        return None
+    # Prefer ids the patient already engaged with, then full bank.
+    candidates: list[str] = []
+    seen: set[str] = set()
+    for qid in list(answers.keys()) + list(MVP_QUESTIONS.keys()):
+        if qid in seen or qid not in MVP_QUESTIONS:
+            continue
+        seen.add(qid)
+        candidates.append(qid)
+
+    best_qid = None
+    best_len = 0
+    for qid in candidates:
+        spec = MVP_QUESTIONS.get(qid)
+        ask = (
+            str((answers.get(qid) or {}).get("asked") or "").strip()
+            if isinstance(answers.get(qid), dict)
+            else ""
+        ) or patient_facing_text(qid) or (spec.text if spec else "")
+        needle = " ".join(ask.lower().split())
+        if len(needle) < 12:
+            continue
+        if needle in blob and len(needle) > best_len:
+            best_qid = qid
+            best_len = len(needle)
+    return best_qid
+
+
+def presentation_question_order(
+    answers: dict[str, Any],
+    *,
+    asked_order: list[str] | None = None,
+    current_qid: str | None = None,
+    turns: list[Any] | None = None,
+) -> list[str]:
+    """
+    Question ids in the exact order they were shown to the patient.
+
+    Never invent future route items the patient has not seen yet.
+    """
+    order: list[str] = []
+    seen: set[str] = set()
+
+    def _add(qid: str | None) -> None:
+        key = (qid or "").strip()
+        if not key or key in seen or key not in MVP_QUESTIONS:
+            return
+        seen.add(key)
+        order.append(key)
+
+    for qid in asked_order or []:
+        _add(qid)
+
+    if not order and turns:
+        for turn in turns:
+            if isinstance(turn, dict):
+                role = turn.get("role")
+                qid = turn.get("qid")
+                text = turn.get("text") or ""
+            else:
+                role = getattr(turn, "role", None)
+                qid = getattr(turn, "qid", None)
+                text = getattr(turn, "text", "") or ""
+            if role != "assistant":
+                continue
+            _add(qid or _match_qid_from_assistant_text(text, answers))
+
+    if not order:
+        # Legacy sessions: answers dict insertion order ≈ ask/store order.
+        for qid, payload in answers.items():
+            if _answer_was_shown(payload):
+                _add(qid)
+
+    _add(current_qid)
+
+    # Keep any engaged answers that were missed by reconstruction, in store order.
+    for qid, payload in answers.items():
+        if _answer_was_shown(payload):
+            _add(qid)
+
+    return order
+
+
 def build_interview_trail(
     answers: dict[str, Any],
     *,
     report: dict[str, Any] | None = None,
     safety_trigger: dict[str, Any] | None = None,
+    asked_order: list[str] | None = None,
+    current_qid: str | None = None,
+    turns: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """
-    Per-question clinician audit trail:
+    Per-question clinician audit trail in patient presentation order:
     question asked → patient reply → stored value → routing/criteria decisions.
 
-    When an AI safety scan fired, ``safety_trigger`` (qid / question / response)
-    is injected as a visible trail card and used to annotate D18 skips.
+    When an AI safety scan fired, ``safety_trigger`` is injected as a trail card
+    immediately after the triggering question — never ahead of earlier items.
     """
-    from .mood_mvp_questions import mvp_required_ids, patient_facing_text
+    from .mood_mvp_questions import patient_facing_text
 
     features = features_from_answers(answers)
     report = report or build_diagnosis_report(answers)
 
-    order = list(mvp_required_ids(answers))
-    seen = set(order)
-    for qid in answers:
-        if qid not in seen and qid in MVP_QUESTIONS:
-            order.append(qid)
-            seen.add(qid)
+    order = presentation_question_order(
+        answers,
+        asked_order=asked_order,
+        current_qid=current_qid,
+        turns=turns,
+    )
 
     trigger = safety_trigger if isinstance(safety_trigger, dict) else {}
     # Recover trigger from D18 payload when session fields were not passed.
@@ -1114,27 +1225,22 @@ def build_interview_trail(
                 or "",
             }
 
-    trail: list[dict[str, Any]] = []
-    n = 0
-
-    def _append(row: dict[str, Any]) -> None:
-        nonlocal n
-        n += 1
-        row["n"] = n
-        trail.append(row)
-
-    # Lead with the interrupt card when present so clinicians see why safety opened.
-    if (trigger.get("qid") or trigger.get("response") or trigger.get("question")) and (
-        d18_payload.get("source") == "safety_interrupt"
-        or d18_payload.get("safety_interrupt")
-        or d18_payload.get("later_safety_interrupt")
-        or trigger.get("later_interrupt")
-        or trigger.get("reason")
-    ):
-        tqid = str(trigger.get("qid") or "")
-        later = bool(
-            trigger.get("later_interrupt") or d18_payload.get("later_safety_interrupt")
+    include_interrupt = bool(
+        (trigger.get("qid") or trigger.get("response") or trigger.get("question"))
+        and (
+            d18_payload.get("source") == "safety_interrupt"
+            or d18_payload.get("safety_interrupt")
+            or d18_payload.get("later_safety_interrupt")
+            or trigger.get("later_interrupt")
+            or trigger.get("reason")
         )
+    )
+    tqid = str(trigger.get("qid") or "") if include_interrupt else ""
+    later = bool(
+        trigger.get("later_interrupt") or d18_payload.get("later_safety_interrupt")
+    )
+    interrupt_row: dict[str, Any] | None = None
+    if include_interrupt:
         d18_prior = str(
             d18_payload.get("value") or trigger.get("d18_prior_value") or ""
         ).strip().upper()
@@ -1156,29 +1262,38 @@ def build_interview_trail(
             or d18_payload.get("safety_interrupt")
         ):
             lead_decisions.append("D18 skipped — already covered by this interrupt")
-        _append(
-            {
-                "question_id": tqid or "SAFETY_SCAN",
-                "block": "safety",
-                "feature": "safety_interrupt_trigger",
-                "feature_label": "Safety scan trigger",
-                "question": (
-                    str(trigger.get("question") or "").strip()
-                    or (patient_facing_text(tqid) if tqid else "Safety scan trigger")
-                )[:400],
-                "patient_said": str(trigger.get("response") or trigger.get("evidence") or "")[
-                    :500
-                ],
-                "evidence": str(trigger.get("evidence") or trigger.get("response") or "")[:400],
-                "stored_value": "SAFETY_INTERRUPT",
-                "pending": False,
-                "decisions": lead_decisions,
-                "tone": "safety",
-                "safety_interrupt": True,
-                "trigger_qid": tqid,
-                "later_interrupt": later,
-            }
-        )
+        interrupt_row = {
+            "question_id": tqid or "SAFETY_SCAN",
+            "block": "safety",
+            "feature": "safety_interrupt_trigger",
+            "feature_label": "Safety scan trigger",
+            "question": (
+                str(trigger.get("question") or "").strip()
+                or (patient_facing_text(tqid) if tqid else "Safety scan trigger")
+            )[:400],
+            "patient_said": str(trigger.get("response") or trigger.get("evidence") or "")[
+                :500
+            ],
+            "evidence": str(trigger.get("evidence") or trigger.get("response") or "")[:400],
+            "stored_value": "SAFETY_INTERRUPT",
+            "pending": False,
+            "decisions": lead_decisions,
+            "tone": "safety",
+            "safety_interrupt": True,
+            "trigger_qid": tqid,
+            "later_interrupt": later,
+        }
+
+    trail: list[dict[str, Any]] = []
+    n = 0
+
+    def _append(row: dict[str, Any]) -> None:
+        nonlocal n
+        n += 1
+        row["n"] = n
+        trail.append(row)
+
+    interrupt_placed = False
 
     for qid in order:
         spec = MVP_QUESTIONS.get(qid)
@@ -1189,9 +1304,6 @@ def build_interview_trail(
         interrupted = bool(payload.get("safety_interrupt")) or str(
             payload.get("source") or ""
         ) == "safety_interrupt_trigger"
-        # Avoid duplicating the trigger card for the same qid.
-        if interrupted and pending and trail and trail[0].get("trigger_qid") == qid:
-            continue
         feature = payload.get("feature") or (spec.feature if spec else "")
         asked = (
             (payload.get("asked") or "").strip()
@@ -1264,6 +1376,27 @@ def build_interview_trail(
                 "trigger_qid": payload.get("trigger_qid") or "",
             }
         )
+
+        # Separate interrupt annotation sits immediately after the on-screen
+        # trigger question. Skip when that question row already carries the
+        # interrupt (pending + safety_interrupt_trigger) to avoid duplicates.
+        if (
+            interrupt_row
+            and not interrupt_placed
+            and tqid
+            and qid == tqid
+            and not (interrupted and pending)
+        ):
+            _append(dict(interrupt_row))
+            interrupt_placed = True
+        elif interrupt_row and not interrupt_placed and tqid and qid == tqid:
+            interrupt_placed = True
+
+    if interrupt_row and not interrupt_placed:
+        # Trigger qid missing from order — keep interrupt in sequence after
+        # whatever the patient had already seen, not at the absolute top.
+        _append(dict(interrupt_row))
+
     return trail
 
 
@@ -1271,6 +1404,9 @@ def build_clinician_cds(
     answers: dict[str, Any],
     *,
     safety_trigger: dict[str, Any] | None = None,
+    asked_order: list[str] | None = None,
+    current_qid: str | None = None,
+    turns: list[Any] | None = None,
 ) -> dict[str, Any]:
     """
     Clinician-facing Mood MVP clinical decision support overview.
@@ -1591,6 +1727,9 @@ def build_clinician_cds(
             answers,
             report=report,
             safety_trigger=safety_trigger or _safety_trigger_view(answers, None),
+            asked_order=asked_order,
+            current_qid=current_qid,
+            turns=turns,
         ),
         "unresolved": unresolved,
         "criteria": report["criteria"],

@@ -671,17 +671,20 @@ MVP_QUESTIONS: dict[str, QuestionSpec] = {
 # ---------------------------------------------------------------------------
 
 
+# Patient-facing module order (see notes._PATIENT_MODULES):
+# 1 start → 2 mood/thoughts → 3 physical → 4 safety (D18+SR) → 5 daily →
+# 6A past (B01 gate) → 6B/7 bipolar detail → 8 health.
 DEPRESSION_ORDER: tuple[str, ...] = (
     "M00",
     "M03",
     "D01",
     "D02",
+    "D14",
+    "D12",
     "D03",
     "D04",
     "D10",
     "D11",
-    "D12",
-    "D14",
     "D16",
     "D17",
     "D18",
@@ -693,18 +696,18 @@ DEPRESSION_ORDER: tuple[str, ...] = (
 
 
 BIPOLAR_ORDER: tuple[str, ...] = (
-    "B02",
     "B03",
     "B04",
     "B05",
+    "B16",
     "B06",
+    "B02",
     "B07",
+    "B12",
     "B08",
     "B09",
     "B11",
-    "B12",
     "B13",
-    "B16",
     "B20",
     "B21",
     "B22",

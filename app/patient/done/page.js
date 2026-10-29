@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import PatientShell from "@/components/PatientShell";
-import { activeSession } from "@/lib/api";
+import DemyCompanion from "@/components/DemyCompanion";
+import { demyDoneSpeech } from "@/lib/demyCompanion";
+import { activeSession, storedUser } from "@/lib/api";
 
 function clock(seconds) {
   const m = Math.floor(seconds / 60);
@@ -13,9 +15,8 @@ function clock(seconds) {
 
 export default function DonePage() {
   const [stats, setStats] = useState({ answers: null, secs: null });
+  const [name, setName] = useState(null);
 
-  // Read from the URL in an effect rather than useSearchParams, so the page
-  // still prerenders without a Suspense boundary.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const answers = Number(params.get("answers"));
@@ -24,20 +25,23 @@ export default function DonePage() {
       answers: Number.isFinite(answers) && answers > 0 ? answers : null,
       secs: Number.isFinite(secs) && secs > 0 ? secs : null,
     });
-    // The intake is handed over; a new call should start a new session.
+    setName(storedUser.get()?.name || null);
     activeSession.clear();
   }, []);
 
   return (
     <PatientShell className="bg-mint">
       <div className="flex-1 flex flex-col justify-between px-5 pt-6 pb-8 bg-mint text-[#0A2019]">
-        <div className="text-center">
-          <p className="font-mono text-[9px] tracking-[0.18em] uppercase text-[#0A2019]/55">
-            Intake complete
-          </p>
-          <h1 className="font-serif text-[37px] leading-[1.05] mt-4">
-            Your clinician has what they need before you meet.
-          </h1>
+        <div>
+          <DemyCompanion speech={demyDoneSpeech(name)} mood="cheer" className="mb-5" />
+          <div className="text-center">
+            <p className="font-mono text-[9px] tracking-[0.18em] uppercase text-[#0A2019]/55">
+              Intake complete
+            </p>
+            <h1 className="font-serif text-[32px] leading-[1.05] mt-3">
+              Your clinician has what they need before you meet.
+            </h1>
+          </div>
         </div>
 
         <div className="grid place-items-center py-4">
@@ -71,13 +75,13 @@ export default function DonePage() {
           </div>
 
           <p className="text-[11px] text-[#0A2019]/60 leading-relaxed mb-4">
-            Karma does not diagnose. Everything you said goes to your clinician as
-            notes for them to review, along with anything it could not resolve.
+            This isn’t a diagnosis — just notes for your clinician, so you don’t walk into the
+            appointment alone.
           </p>
 
           <Link href="/patient/home" className="block">
-            <button className="pill w-full bg-[#0A2019] text-mint hover:bg-[#0d2a22]">
-              Back to home
+            <button type="button" className="pill w-full bg-[#0A2019] text-mint hover:bg-[#0d2a22]">
+              Back home with Demy
             </button>
           </Link>
         </div>

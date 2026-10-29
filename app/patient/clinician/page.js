@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
+import DemyCompanion from "@/components/DemyCompanion";
+import { demyClinicianSpeech } from "@/lib/demyCompanion";
 import { activeSession, assignedClinician, forceNewIntake, patientApi } from "@/lib/api";
 
 export default function ClinicianPickerPage() {
@@ -90,16 +92,16 @@ export default function ClinicianPickerPage() {
       <PatientBar left="Home" leftHref="/patient/home" />
       <div className="flex-1 min-h-0 flex flex-col justify-between px-5 pb-8">
         <div>
-          <h1 className="font-serif text-[37px] leading-[1.05] mt-1">
+          <DemyCompanion
+            speech={demyClinicianSpeech({ startingFresh })}
+            mood="guide"
+            className="mb-5"
+          />
+          <h1 className="font-serif text-[32px] leading-[1.05] mt-1 mb-5">
             Who are you
             <br />
             seeing?
           </h1>
-          <p className="text-[12px] text-dim mt-2 mb-5 leading-relaxed">
-            {startingFresh
-              ? "Pick the clinician for this new session. Your intake is only visible to them."
-              : "Your intake is only visible to this clinician. Search the clinic list and pick your doctor."}
-          </p>
 
           <div ref={boxRef} className="relative">
             <label className="eyebrow mb-2 block" htmlFor="doctor-search">
@@ -165,7 +167,13 @@ export default function ClinicianPickerPage() {
           disabled={!picked || busy}
           className="pill pill-lime w-full mt-8 disabled:opacity-40"
         >
-          {startingFresh ? "Start new session" : "Continue to intake"}
+          {startingFresh
+            ? picked
+              ? `Continue with ${picked.name.split(/\s+/)[0]}`
+              : "Choose a clinician to begin"
+            : picked
+              ? "Continue together"
+              : "Choose a clinician to continue"}
         </button>
       </div>
     </PatientShell>

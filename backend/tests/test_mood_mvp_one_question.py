@@ -265,6 +265,16 @@ class SafetyInterruptTests(unittest.IsolatedAsyncioTestCase):
             ),
             "expected safety interrupt card in structured trail",
         )
+        trail_ids = [r.get("question_id") for r in trail]
+        # Catalog route would put unanswered depression items before SR; presentation
+        # order must keep the interrupt path contiguous after the trigger.
+        if "D02" in trail_ids and "SR02" in trail_ids:
+            self.assertLess(trail_ids.index("D02"), trail_ids.index("SR02"))
+            between = trail_ids[trail_ids.index("D02") + 1 : trail_ids.index("SR02")]
+            self.assertFalse(
+                any(str(q).startswith("D") and q not in {"D02", "D18"} for q in between),
+                f"unexpected unshown depression items before SR ladder: {between}",
+            )
         d18_row = next(r for r in trail if r.get("question_id") == "D18")
         self.assertTrue(
             any("skipped" in str(d).lower() for d in (d18_row.get("decisions") or [])),
@@ -454,8 +464,14 @@ class SafetyInterruptTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(
             any(r.get("stored_value") == "SAFETY_INTERRUPT" for r in trail),
-            "expected leading safety interrupt card",
+            "expected safety interrupt card in presentation order",
         )
+        # Interrupt must appear after earlier patient-facing items, not first.
+        interrupt_idx = next(
+            i for i, r in enumerate(trail) if r.get("stored_value") == "SAFETY_INTERRUPT"
+        )
+        d18_idx = next(i for i, r in enumerate(trail) if r.get("question_id") == "D18")
+        self.assertGreater(interrupt_idx, d18_idx)
 
         cds = build_clinician_cds(
             session.answers,
