@@ -1,17 +1,20 @@
 # Karma AI
 
-Mood pre-consultation for Good Karma Mental Health. A Next.js patient and clinician UI in the repo root, backed by a FastAPI service in `backend/`. The live interview is a text Mood MVP: one approved question at a time, free text normalized into a structured answer, then a rule-based provisional formulation for the clinician. Nothing here diagnoses.
+Mood pre-consultation for Good Karma Mental Health. A Next.js patient and clinician UI in the repo root, backed by a FastAPI service in `backend/`. The live interview is a modular text Mood MVP: Demy (a guide owl) walks one approved question at a time, a chip or free text is normalized into a structured answer, then a rule-based provisional formulation goes to the clinician. Nothing here diagnoses.
+
+The web app is [https://mental-health-ai-henna.vercel.app](https://mental-health-ai-henna.vercel.app). The API image deploys on Railway.
 
 ## Repository
 
 ```
 app/                     Next.js App Router screens
   api/[...path]/         runtime proxy onto the FastAPI service
-  patient/               login, consent, home, clinician pick, chat, safety
+  patient/               login, consent, home, clinician pick, module chat, safety
   doctor/                login, caseload, per-session record
+  evaluation/            B.Tech system brief
   auth/callback/         Supabase OAuth return
-components/              shells, auth panel, clinician record context
-lib/                     API client, Supabase, clinician formatting
+components/              shells, Demy, auth panel, clinician record context
+lib/                     API client, Supabase, clinician formatting, Demy copy
 backend/karma/           FastAPI app, interview, rules, persistence
 backend/schema.sql       profiles, intakes, memory, sign-offs
 backend/tests/           unittest suite
@@ -20,14 +23,14 @@ restore/clinician-full/  previous console (timeline, evidence, scales, ask dock)
 
 ## Patient app
 
-1. `/` — role select.
+1. `/` — role select, plus a link to the evaluation brief.
 2. `/patient/login` — Supabase email or Google when `NEXT_PUBLIC_SUPABASE_*` is set, plus the demo accounts below.
 3. `/patient/consent` — shown once per account, then stored in the browser.
-4. `/patient/home` — open and finished intakes. Discarding an open one is available here.
-5. `/patient/clinician` — pick the clinician for this intake.
-6. `/patient/session` — text chat. Suggested chips and a free-text box, with a coverage bar. When a safety mini-assessment finishes, the app routes to `/patient/safety`.
+4. `/patient/home` — dashboard. Demy, a points ring, and a bento of modules (About you, Mood, Sleep, Thinking, Body & drive, and later Safety, Daily life, High energy, Health check). An in-progress intake shows coverage and can be discarded. The last finished intake shows an expandable summary of what was sent.
+5. `/patient/clinician` — pick the clinician before a new intake, or when an open one has no assignee yet.
+6. `/patient/module` — the interview. One question, tappable answers, and a free-text box. Demy explains when a module finishes or a new block opens. A dashboard link returns home. When a safety mini-assessment finishes, the app routes to `/patient/safety`, then back into the module.
 
-`/patient/language` and `/patient/journal` only redirect. Language is fixed to `en-IN`, and the journal lives on home. `/patient/done` is the completion screen.
+`/patient/session` is the older chat screen. The home dashboard does not link to it. `/patient/language` and `/patient/journal` only redirect. Language is fixed to `en-IN`, and the journal lives on home. `/patient/done` is the completion screen.
 
 ## Clinician console
 
@@ -80,7 +83,7 @@ Frontend, in `.env.local` or the host:
 
 Backend keys are in `backend/.env.example`. Chat uses OpenRouter when `OPENROUTER_API_KEY` is set, otherwise Azure OpenAI. Intakes persist to Postgres when `DATABASE_URL` is set — apply `backend/schema.sql` first. With no database URL they fall back to `backend/data/notes.json`. ElevenLabs and Sarvam settings are in the example env for speech, but the Mood MVP interview does not call them. `/api/session/voice_stream` returns 410.
 
-The API image is the root `Dockerfile`. Railway uses `railway.toml` and health-checks `/api/health`. The Next app is `npm run build` then `npm start`.
+The API image is the root `Dockerfile`. Railway uses `railway.toml` and health-checks `/api/health`. The Next app is `npm run build` then `npm start`, hosted on Vercel from `main`. Pushing `main` is what ships the web app.
 
 ## Routes
 
@@ -89,13 +92,15 @@ The API image is the root `Dockerfile`. Railway uses `railway.toml` and health-c
 | `/` | Role select |
 | `/patient/login` | Patient sign in |
 | `/patient/consent` | How this works |
-| `/patient/home` | Intakes |
+| `/patient/home` | Modular dashboard with Demy |
 | `/patient/clinician` | Choose a clinician |
-| `/patient/session` | Text interview |
+| `/patient/module` | Current text interview |
+| `/patient/session` | Older chat screen, not linked from home |
 | `/patient/safety` | Safety interrupt |
 | `/patient/done` | Session complete |
 | `/patient/language` | Redirects onward |
 | `/patient/journal` | Redirects home |
+| `/evaluation` | System brief |
 | `/auth/callback` | Supabase return |
 | `/doctor/login` | Clinician sign in |
 | `/doctor/caseload` | Caseload |
@@ -138,4 +143,4 @@ Staff: `dr.mehta`/`mehta` · `dr.khan`/`khan` · `nurse.ria`/`ria` · `admin`/`a
 
 ## Design tokens
 
-Defined in `tailwind.config.js`. Lime is the single primary action per screen, purple is depressive data, green is verified, amber means work remains, and red is reserved for safety.
+Defined in `tailwind.config.js` and `app/globals.css`. The canvas is warm cream (`ink`), cards are `panel`, and clay is the single primary action (`pill-lime` is clay). Green marks a finished module or a sent summary, amber means work remains, and red is reserved for safety. Headings use Tobias (Cormorant Garamond is the fallback). Body text uses Gilroy, with Poppins loaded until licensed Gilroy files are dropped in `public/fonts/Gilroy/`.
