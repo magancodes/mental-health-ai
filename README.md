@@ -9,11 +9,11 @@ The web app is [https://mental-health-ai-henna.vercel.app](https://mental-health
 ```
 app/                     Next.js App Router screens
   api/[...path]/         runtime proxy onto the FastAPI service
-  patient/               login, consent, home, clinician pick, module chat, safety
+  patient/               login, consent, home, clinician pick, module chat, intake overview, safety
   doctor/                login, caseload, per-session record
   evaluation/            B.Tech system brief
   auth/callback/         Supabase OAuth return
-components/              shells, Demy, auth panel, clinician record context
+components/              shells, Demy, intake overview, auth panel, clinician record
 lib/                     API client, Supabase, clinician formatting, Demy copy
 backend/karma/           FastAPI app, interview, rules, persistence
 backend/schema.sql       profiles, intakes, memory, sign-offs
@@ -26,9 +26,12 @@ restore/clinician-full/  previous console (timeline, evidence, scales, ask dock)
 1. `/` — role select, plus a link to the evaluation brief.
 2. `/patient/login` — Supabase email or Google when `NEXT_PUBLIC_SUPABASE_*` is set, plus the demo accounts below.
 3. `/patient/consent` — shown once per account, then stored in the browser.
-4. `/patient/home` — dashboard. Demy, a points ring, and a bento of modules (About you, Mood, Sleep, Thinking, Body & drive, and later Safety, Daily life, High energy, Health check). An in-progress intake shows coverage and can be discarded. The last finished intake shows an expandable summary of what was sent.
+4. `/patient/home` — dashboard. An open intake shows coverage, the current module, and Continue. Discard sits beside that card. Finished intakes live under History; each one expands its summary and can open the overview. With nothing open, the only action is starting a new intake with Demy.
 5. `/patient/clinician` — pick the clinician before a new intake, or when an open one has no assignee yet.
-6. `/patient/module` — the interview. One question, tappable answers, and a free-text box. Demy explains when a module finishes or a new block opens. A dashboard link returns home. When a safety mini-assessment finishes, the app routes to `/patient/safety`, then back into the module.
+6. `/patient/module` — the interview. One question, tappable answers, and a free-text box. Demy introduces a module only when it actually starts, not when you resume. A dashboard link returns home. An answers drawer shows what was already said. When a safety mini-assessment finishes, the app routes to `/patient/safety`, then back into the module.
+7. `/patient/intake/[id]` — overview of that intake: module path, why a module opened, and the answers saved so far. An open intake can continue from here. `/patient/intake/[id]/module/[moduleId]` redirects to this page.
+
+Modules, in interview order: Getting started, Mood and thoughts, Physical wellbeing. Safety and support, Daily life, Past changes, Mood and energy, Behaviour and experiences, and Health background appear once the route reaches them.
 
 `/patient/session` is the older chat screen. The home dashboard does not link to it. `/patient/language` and `/patient/journal` only redirect. Language is fixed to `en-IN`, and the journal lives on home. `/patient/done` is the completion screen.
 
@@ -92,9 +95,11 @@ The API image is the root `Dockerfile`. Railway uses `railway.toml` and health-c
 | `/` | Role select |
 | `/patient/login` | Patient sign in |
 | `/patient/consent` | How this works |
-| `/patient/home` | Modular dashboard with Demy |
+| `/patient/home` | Open intake and previous intakes |
 | `/patient/clinician` | Choose a clinician |
 | `/patient/module` | Current text interview |
+| `/patient/intake/[id]` | Intake overview and saved answers |
+| `/patient/intake/[id]/module/[moduleId]` | Redirects to the intake overview |
 | `/patient/session` | Older chat screen, not linked from home |
 | `/patient/safety` | Safety interrupt |
 | `/patient/done` | Session complete |
