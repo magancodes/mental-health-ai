@@ -105,6 +105,7 @@ def _mdd_session_answers() -> dict:
             "feature": "depressive_episode_two_weeks",
             "evidence": "more than two weeks",
         },
+        "D21": {"value": "CURRENT", "feature": "depressive_period_timing", "evidence": "still happening"},
         "F07": {
             "value": "CLEAR_BUT_MANAGEABLE",
             "feature": "functional_impairment",
@@ -115,6 +116,7 @@ def _mdd_session_answers() -> dict:
             "feature": "lifetime_activation_history",
             "evidence": "never had a high-energy spell",
         },
+        "P01": {"value": "ABSENT", "feature": "lifetime_psychotic_experiences", "evidence": "never"},
         "SUB01": {
             "value": "NO",
             "feature": "possible_substance_contribution",
@@ -149,9 +151,12 @@ class MoodMvpRoutingTests(unittest.TestCase):
         answers["D18"] = {"value": "ABSENT", "feature": "death_or_self_harm_thoughts"}
         answers["D19"] = {"value": "YES", "feature": "depressive_symptoms_same_period"}
         answers["D20"] = {"value": "YES", "feature": "depressive_episode_two_weeks"}
+        answers["D21"] = {"value": "CURRENT", "feature": "depressive_period_timing"}
         answers["F07"] = {"value": "CLEAR_BUT_MANAGEABLE", "feature": "functional_impairment"}
         answers["B01"] = {"value": "NO", "feature": "lifetime_activation_history"}
         self.assertFalse(opens_bipolar_block("NO"))
+        self.assertEqual(next_mvp_question(answers), "P01")
+        answers["P01"] = {"value": "ABSENT", "feature": "lifetime_psychotic_experiences"}
         self.assertEqual(next_mvp_question(answers), "SUB01")
 
     def test_b01_yes_opens_bipolar(self):

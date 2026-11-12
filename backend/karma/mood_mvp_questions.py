@@ -19,6 +19,7 @@ class QuestionBlock(str, Enum):
     BIPOLAR_GATE = "bipolar_gate"
     BIPOLAR = "bipolar"
     RULE_OUT = "rule_out"
+    PSYCHOSIS = "psychosis"
     SAFETY = "safety"
 
 
@@ -37,6 +38,10 @@ class AnswerKind(str, Enum):
 
     # YES / NO / UNSURE
     TRI_STATE = "tri_state"
+
+    EPISODE_TIMING = "episode_timing"
+    CAUSAL_SEQUENCE = "causal_sequence"
+    EXPOSURE_RESPONSE = "exposure_response"
 
     # Integer number of days where possible
     DURATION_DAYS = "duration_days"
@@ -61,6 +66,8 @@ TRI_STATE_VALUES = (
     "NO",
     "UNSURE",
 )
+
+EPISODE_TIMING_VALUES = ("CURRENT", "PAST", "UNSURE")
 
 FUNCTION_VALUES = (
     "NONE_OR_MINIMAL",
@@ -200,6 +207,11 @@ ENTRY_QUESTIONS: dict[str, QuestionSpec] = {
 
 
 DEPRESSION_QUESTIONS: dict[str, QuestionSpec] = {
+    "D21": _make_spec(
+        "D21", block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.EPISODE_TIMING,
+        allowed_values=EPISODE_TIMING_VALUES, feature="depressive_period_timing",
+    ),
     "D01": _make_spec(
         "D01",
         block=QuestionBlock.DEPRESSION,
@@ -287,7 +299,7 @@ DEPRESSION_QUESTIONS: dict[str, QuestionSpec] = {
         block=QuestionBlock.DEPRESSION,
         answer_kind=AnswerKind.SYMPTOM,
         allowed_values=SYMPTOM_VALUES,
-        feature="psychomotor_agitation",
+        feature="psychomotor_retardation",
         metadata={
             # D16 + D17 contribute to ONE MDE domain.
             "mde_domain": "psychomotor",
@@ -298,7 +310,7 @@ DEPRESSION_QUESTIONS: dict[str, QuestionSpec] = {
         block=QuestionBlock.DEPRESSION,
         answer_kind=AnswerKind.SYMPTOM,
         allowed_values=SYMPTOM_VALUES,
-        feature="psychomotor_retardation",
+        feature="psychomotor_agitation",
         metadata={
             # D16 + D17 contribute to ONE MDE domain.
             "mde_domain": "psychomotor",
@@ -485,6 +497,14 @@ BIPOLAR_GATE_QUESTIONS: dict[str, QuestionSpec] = {
 
 
 BIPOLAR_QUESTIONS: dict[str, QuestionSpec] = {
+    "B23": _make_spec(
+        "B23", block=QuestionBlock.BIPOLAR, answer_kind=AnswerKind.EPISODE_TIMING,
+        allowed_values=EPISODE_TIMING_VALUES, feature="activation_period_timing",
+    ),
+    "B25": _make_spec(
+        "B25", block=QuestionBlock.BIPOLAR, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="other_activation_periods",
+    ),
     "B02": _make_spec(
         "B02",
         block=QuestionBlock.BIPOLAR,
@@ -650,11 +670,54 @@ RULE_OUT_QUESTIONS: dict[str, QuestionSpec] = {
     ),
 }
 
+# Follow-ups describe association and independence, never a patient-assigned cause.
+for _qid, _feature, _kind, _values in (
+    ("SUB05", "substance_exposure_details", AnswerKind.FREE_TEXT, ()),
+    ("SUB02", "substance_onset_sequence", AnswerKind.CAUSAL_SEQUENCE, ("BEFORE", "AFTER", "UNSURE")),
+    ("SUB03", "substance_independent_episodes", AnswerKind.TRI_STATE, TRI_STATE_VALUES),
+    ("SUB04", "substance_cessation_response", AnswerKind.EXPOSURE_RESPONSE,
+     ("RESOLVED", "IMPROVED", "UNCHANGED", "WORSE", "NOT_STOPPED", "UNSURE")),
+    ("MED05", "medication_exposure_details", AnswerKind.FREE_TEXT, ()),
+    ("MED02", "medication_onset_after_change", AnswerKind.TRI_STATE, TRI_STATE_VALUES),
+    ("MED03", "medication_cessation_response", AnswerKind.EXPOSURE_RESPONSE,
+     ("RESOLVED", "IMPROVED", "UNCHANGED", "WORSE", "NOT_STOPPED", "UNSURE")),
+    ("MED04", "medication_independent_episodes", AnswerKind.TRI_STATE, TRI_STATE_VALUES),
+    ("MEDC06", "medical_condition_details", AnswerKind.FREE_TEXT, ()),
+    ("MEDC02", "medical_condition_history", AnswerKind.TRI_STATE, TRI_STATE_VALUES),
+    ("MEDC03", "neurological_symptoms", AnswerKind.TRI_STATE, TRI_STATE_VALUES),
+    ("MEDC04", "medical_treatment_changed_mood", AnswerKind.TRI_STATE, TRI_STATE_VALUES),
+    ("MEDC05", "first_mood_episode", AnswerKind.TRI_STATE, TRI_STATE_VALUES),
+):
+    RULE_OUT_QUESTIONS[_qid] = _make_spec(
+        _qid, block=QuestionBlock.RULE_OUT, answer_kind=_kind,
+        allowed_values=_values, feature=_feature,
+    )
+
 
 # ---------------------------------------------------------------------------
 # Complete question registry
 # ---------------------------------------------------------------------------
 
+
+PSYCHOSIS_QUESTIONS: dict[str, QuestionSpec] = {
+    "P01": _make_spec(
+        "P01", block=QuestionBlock.PSYCHOSIS, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="lifetime_psychotic_experiences", gate=True,
+    ),
+    "P02": _make_spec(
+        "P02", block=QuestionBlock.PSYCHOSIS, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="psychosis_during_mood_changes",
+    ),
+    "P03": _make_spec(
+        "P03", block=QuestionBlock.PSYCHOSIS, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="psychosis_outside_mood_episodes", gate=True,
+    ),
+    "P05": _make_spec(
+        "P05", block=QuestionBlock.PSYCHOSIS, answer_kind=AnswerKind.DURATION_DAYS,
+        feature="psychosis_outside_mood_duration_days",
+        metadata={"value_type": "integer_days", "minimum": 0},
+    ),
+}
 
 MVP_QUESTIONS: dict[str, QuestionSpec] = {
     **ENTRY_QUESTIONS,
@@ -663,7 +726,26 @@ MVP_QUESTIONS: dict[str, QuestionSpec] = {
     **BIPOLAR_GATE_QUESTIONS,
     **BIPOLAR_QUESTIONS,
     **RULE_OUT_QUESTIONS,
+    **PSYCHOSIS_QUESTIONS,
 }
+
+# Historical evidence stays readable, but retired questions cannot be routed or
+# stored as new live answers. No replacement clustering question is introduced.
+RETIRED_QUESTIONS: dict[str, QuestionSpec] = {
+    "B24": _make_spec(
+        "B24", block=QuestionBlock.BIPOLAR, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="activation_symptoms_same_period",
+        metadata={"retired": True},
+    ),
+}
+KNOWN_QUESTIONS = {**MVP_QUESTIONS, **RETIRED_QUESTIONS}
+
+# Each of these questions binds exactly one finding to the period selected at
+# B03. B01 is lifetime screening; B23 is timing; B25 explicitly asks other history.
+ACTIVATION_PERIOD_QUESTION_IDS = (
+    "B03", "B04", "B05", "B16", "B06", "B02", "B07", "B12", "B08",
+    "B09", "B11", "B13", "B20", "B21", "B22",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -690,6 +772,7 @@ DEPRESSION_ORDER: tuple[str, ...] = (
     "D18",
     "D19",
     "D20",
+    "D21",
     "F07",
     "B01",
 )
@@ -697,6 +780,7 @@ DEPRESSION_ORDER: tuple[str, ...] = (
 
 BIPOLAR_ORDER: tuple[str, ...] = (
     "B03",
+    "B23",
     "B04",
     "B05",
     "B16",
@@ -711,6 +795,7 @@ BIPOLAR_ORDER: tuple[str, ...] = (
     "B20",
     "B21",
     "B22",
+    "B25",
 )
 
 
@@ -754,13 +839,11 @@ RULE_OUT_ORDER: tuple[str, ...] = (
 )
 
 
-# These are kept separate because their exact structured normalization
-# contracts should be defined from the approved inventory wording before
-# they are added to MVP_QUESTIONS.
+# Positive or uncertain exposure screens open their association follow-ups.
 RULE_OUT_FOLLOWUPS: dict[str, tuple[str, ...]] = {
-    "SUB01": ("SUB02", "SUB03", "SUB04"),
-    "MED01": ("MED02", "MED03", "MED04"),
-    "MEDC01": ("MEDC02", "MEDC03", "MEDC04", "MEDC05"),
+    "SUB01": ("SUB05", "SUB02", "SUB03", "SUB04"),
+    "MED01": ("MED05", "MED02", "MED03", "MED04"),
+    "MEDC01": ("MEDC06", "MEDC02", "MEDC03", "MEDC04", "MEDC05"),
 }
 
 
@@ -810,7 +893,7 @@ def get_question_spec(qid: str) -> QuestionSpec:
     """
 
     try:
-        return MVP_QUESTIONS[qid]
+        return KNOWN_QUESTIONS[qid]
     except KeyError as exc:
         raise KeyError(f"Unknown Mood MVP question: {qid}") from exc
 
@@ -819,20 +902,15 @@ def get_question_text(qid: str) -> str:
     return get_question_spec(qid).text
 
 
-# Softer patient-facing wording for safety items (same QuestionSpec otherwise).
+# Patient wording overrides. Safety items retain the explicit inventory wording
+# so an answer actually addresses the clinical field being normalized.
 SOFT_PATIENT_ASK: dict[str, str] = {
-    "D18": "When it gets really heavy, do you feel unsafe with yourself?",
-    "SR02": "Have those heavy thoughts been more than a passing feeling?",
-    "SR03": "Have you thought through how you would act on that?",
-    "SR04": "Do you feel pulled to act on it, or is it more a thought?",
-    "SR05": "Would you have a way to hurt yourself if it got that bad?",
-    "SR06": "Have you taken any steps toward it?",
-    "SR07": "Has anything like this happened recently?",
-    "SR08": "Has anything like this happened before in your life?",
-    "SR10": "Have you been hearing things telling you to harm yourself?",
-    "SR11": "Does drinking or using make this worse?",
-    "SR12": "Is there someone looking out for you on the bad days?",
-    "SR13": "Can you keep yourself safe until you see your clinician?",
+    "B03": (
+        "For the next questions, think about one particular high-energy or unusually "
+        "irritable period—the one that caused the biggest change or most serious problems. "
+        "Keep that one period in mind for the following questions, even if it has ended. "
+        "How long did that particular period last, or how long has it lasted so far?"
+    ),
 }
 
 
@@ -857,6 +935,14 @@ def _chip_key(label: str) -> str:
 
 # Defaults by answer_kind (used when a question has no custom wording).
 _KIND_DEFAULT_CHIPS: dict[AnswerKind, tuple[ChipOption, ...]] = {
+    AnswerKind.CAUSAL_SEQUENCE: (("Before using it", "BEFORE"), ("After using it", "AFTER"), ("Not sure", "UNSURE")),
+    AnswerKind.EXPOSURE_RESPONSE: (
+        ("Went away", "RESOLVED"), ("Improved", "IMPROVED"), ("Stayed the same", "UNCHANGED"),
+        ("Got worse", "WORSE"), ("It was not reduced or stopped", "NOT_STOPPED"), ("Not sure", "UNSURE"),
+    ),
+    AnswerKind.EPISODE_TIMING: (
+        ("Happening now", "CURRENT"), ("It has ended", "PAST"), ("Not sure", "UNSURE"),
+    ),
     AnswerKind.SYMPTOM: (
         ("Yes", "PRESENT"),
         ("No", "ABSENT"),
@@ -889,6 +975,8 @@ _KIND_DEFAULT_CHIPS: dict[AnswerKind, tuple[ChipOption, ...]] = {
 
 # Question-specific chips (clinical wording). Values match answer_kind allowed set.
 _QUESTION_CHIPS: dict[str, tuple[ChipOption, ...]] = {
+    **{qid: (("Not sure", "Not sure"), ("Discuss with my clinician", "Discuss with my clinician"))
+       for qid in ("SUB05", "MED05", "MEDC06")},
     # --- SYMPTOM: depression ---
     "D01": (
         ("Yes, I've been low", "PRESENT"),
@@ -951,7 +1039,7 @@ _QUESTION_CHIPS: dict[str, tuple[ChipOption, ...]] = {
     ),
     "D18": (
         ("Yes, sometimes", "PRESENT"),
-        ("No, I feel safe", "ABSENT"),
+        ("No, none of those thoughts", "ABSENT"),
         ("Not sure", "UNCERTAIN"),
     ),
     # --- SYMPTOM: bipolar / activation ---
@@ -1022,8 +1110,8 @@ _QUESTION_CHIPS: dict[str, tuple[ChipOption, ...]] = {
     ),
     # --- SYMPTOM: safety ---
     "SR02": (
-        ("Yes, more than fleeting", "PRESENT"),
-        ("No, just passing", "ABSENT"),
+        ("Yes", "PRESENT"),
+        ("No", "ABSENT"),
         ("Not sure", "UNCERTAIN"),
     ),
     "SR03": (("Yes", "PRESENT"), ("No", "ABSENT"), ("Not sure", "UNCERTAIN")),
@@ -1046,7 +1134,7 @@ _QUESTION_CHIPS: dict[str, tuple[ChipOption, ...]] = {
     ),
     "SR10": (("Yes", "PRESENT"), ("No", "ABSENT"), ("Not sure", "UNCERTAIN")),
     "SR11": (
-        ("Yes, it makes it worse", "PRESENT"),
+        ("Yes, today", "PRESENT"),
         ("No", "ABSENT"),
         ("Not sure", "UNCERTAIN"),
     ),
@@ -1261,6 +1349,11 @@ def mvp_route(
 
     route: list[str] = []
     for qid in DEPRESSION_ORDER:
+        if qid == "D21" and not any(
+            _answer_value(answers, item) == "PRESENT"
+            for qids in MDE_DOMAINS.values() for item in qids if item != "D18"
+        ):
+            continue
         route.append(qid)
         if qid == "D18":
             route.extend(mvp_safety_route(answers))
@@ -1269,7 +1362,43 @@ def mvp_route(
     b01_value = str(b01).strip().upper() if b01 is not None else None
     if opens_bipolar_block(b01_value):
         route.extend(BIPOLAR_ORDER)
-    route.extend(RULE_OUT_ORDER)
+    route.extend(psychosis_route(answers))
+    route.extend(rule_out_route(answers))
+    return tuple(route)
+
+
+def rule_out_route(answers: dict[str, Any]) -> tuple[str, ...]:
+    route: list[str] = []
+    for qid in RULE_OUT_ORDER:
+        route.append(qid)
+        if str(_answer_value(answers, qid) or "").upper() in {"YES", "UNSURE"}:
+            route.extend(RULE_OUT_FOLLOWUPS[qid])
+    return tuple(route)
+
+
+def psychosis_route(answers: dict[str, Any]) -> tuple[str, ...]:
+    """A lifetime screen can detect experiences outside activation as well.
+
+    Preserve follow-ups when stored positive evidence conflicts with a later
+    negative screen; do not silently discard that evidence.
+    """
+    activation_confirmed = _answer_value(answers, "B22") == "PRESENT"
+    # A positive activation-period answer already establishes lifetime presence
+    # and mood overlap. Keep older answered items in the trail/coverage, without
+    # asking them again or fabricating answers for a newly shortened interview.
+    route = ["P01"] if not activation_confirmed or is_answered(answers, "P01") else []
+    if (
+        _answer_value(answers, "P01") in {"PRESENT", "UNCERTAIN"}
+        or _answer_value(answers, "B22") in {"PRESENT", "UNCERTAIN"}
+        or _answer_value(answers, "SR10") == "PRESENT"
+        or _answer_value(answers, "P02") == "YES"
+        or _answer_value(answers, "P03") in {"YES", "UNSURE"}
+    ):
+        if not activation_confirmed or is_answered(answers, "P02"):
+            route.append("P02")
+        route.append("P03")
+    if _answer_value(answers, "P03") == "YES":
+        route.append("P05")
     return tuple(route)
 
 
@@ -1312,6 +1441,8 @@ def _validate_registry() -> None:
         *BIPOLAR_ORDER,
         *SAFETY_ALL_IDS,
         *RULE_OUT_ORDER,
+        *PSYCHOSIS_QUESTIONS,
+        *(qid for ids in RULE_OUT_FOLLOWUPS.values() for qid in ids),
     )
 
     duplicates = {
@@ -1362,6 +1493,9 @@ def _validate_registry() -> None:
                 AnswerKind.SYMPTOM,
                 AnswerKind.TRI_STATE,
                 AnswerKind.FUNCTION,
+                AnswerKind.EPISODE_TIMING,
+                AnswerKind.CAUSAL_SEQUENCE,
+                AnswerKind.EXPOSURE_RESPONSE,
             }
             and not spec.allowed_values
         ):

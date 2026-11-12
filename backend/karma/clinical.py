@@ -52,6 +52,7 @@ def cds_from_session(
     """Build CDS with trail ordered as questions were shown to the patient."""
     return build_clinician_cds(
         session.answers,
+        causality_reviews=session.causality_reviews,
         safety_trigger=safety_trigger
         if safety_trigger is not None
         else _session_safety_trigger(session),
@@ -98,7 +99,7 @@ def simple_impression(session: Session) -> tuple[str, str]:
             or len(session.answers) >= 6
         )
         if enough and session.answers:
-            report = session.diagnosis_report or build_diagnosis_report(session.answers)
+            report = session.diagnosis_report or build_diagnosis_report(session.answers, session.causality_reviews)
             primary = (report or {}).get("primary") or (report or {}).get("engine_key")
             if primary and primary not in {"None", "", None}:
                 engine_key = (report or {}).get("engine_key") or primary
@@ -184,7 +185,8 @@ def _transcript_lines(session: Session) -> str:
     return "\n".join(f"{t.role}: {t.text}" for t in session.turns) or "(empty)"
 
 
-RECORD_SCHEMA_PROMPT = """You are Karma's clinical reasoning engine for a mood pre-consultation.
+# Legacy formulation prompt; the live record below is built deterministically.
+RECORD_SCHEMA_PROMPT = """You explain a deterministic mood screening assessment to a clinician.
 
 You are given a screening interview: the free conversation transcript plus the
 structured answers extracted from it. Produce a clinician-facing provisional
@@ -201,6 +203,11 @@ Hard rules:
 - Depression cannot be finalised as unipolar unless lifetime activation was
   screened. If it was not screened, the bipolar pathway stays open.
 - Prefer fewer, well-supported differentials over a long speculative list.
+- Preserve the supplied engine criteria, counts, assessment status and gaps.
+  Unknown is not absent. B22 is selected-period psychosis; lifetime experiences
+  do not establish current psychosis. Outside-mood experiences raise a
+  consideration, not a spectrum diagnosis. Exposure is not causation, and
+  contributors are scoped to the assessed period. D18 denial does not prove safety.
 
 Return JSON only, exactly this shape:
 {
@@ -214,7 +221,7 @@ Return JSON only, exactly this shape:
   "differential": [
     {
       "rank": 1,
-      "name": "full diagnostic name with current episode specifier",
+      "name": "engine-supported provisional name; no unassessed episode specifier",
       "note": "why this ranks here and what would move it",
       "anchors": 0-5,
       "for":     {"text": "...", "refs": ["D01"]},
@@ -253,7 +260,8 @@ Notes on the fields:
   if no activation was reported at all.
 - timeline.episodes: reconstruct from what they said about duration and past
   periods. "age" is their age at that episode. Use months for depressive stretches
-  and days for activation. Mark the present episode current true, label "now".
+  and days for activation. Mark current true only when explicit timing supports it;
+  missing timing is uncertain. M03 cannot date a different assessed period.
   If only the current episode is known, return just that one.
 - timeline.onsetOrder: the order symptoms appeared within the current episode, pct
   is position along the episode 0-100. Empty list if they gave no sequence.
@@ -492,48 +500,28 @@ def build_chat_log(session: Session) -> list[dict[str, Any]]:
 
 
 def backfill_answer_evidence_from_transcript(session: Session) -> int:
-    """
-    Older saves stripped evidence/raw. Recover quotes from the chat transcript
-    by pairing route answers (in order) with patient turns (in order).
+    """Recover only explicitly linked quotes, before any clinician review.
+
+    Truncated/legacy transcripts cannot safely be zipped to unanswered quotes.
+    Once reviewed, the structured evidence must remain unchanged on reads.
     """
     from karma.mood_mvp_questions import MVP_QUESTIONS, patient_facing_text
-    from karma.mood_rules import presentation_question_order
 
-    user_texts = [
-        (t.text or "").strip()
-        for t in session.turns
-        if t.role == "user" and (t.text or "").strip()
-    ]
-    if not user_texts:
-        return 0
-
-    order = presentation_question_order(
-        session.answers,
-        asked_order=list(getattr(session, "asked_order", None) or []),
-        current_qid=session.current_qid,
-        turns=session.turns,
-    )
-    for qid in session.answers:
-        if qid not in order and qid in MVP_QUESTIONS:
-            order.append(qid)
-
-    need = [
-        qid
-        for qid in order
-        if isinstance(session.answers.get(qid), dict)
-        and session.answers[qid].get("value") not in (None, "", "unknown")
-        and not (session.answers[qid].get("evidence") or session.answers[qid].get("raw"))
-    ]
-    if not need:
+    if session.causality_reviews:
         return 0
 
     filled = 0
-    # Prefer 1:1 zip when counts match; otherwise walk users and assign sequentially.
-    pairs = min(len(need), len(user_texts))
-    for i in range(pairs):
-        qid = need[i]
-        raw = user_texts[i][:400]
-        payload = session.answers[qid]
+    # Duplicate question IDs may represent clarifications or corrected replies;
+    # only an unambiguous single linked turn is recoverable automatically.
+    linked = {}
+    for turn in session.turns:
+        if turn.role == "user" and turn.qid in MVP_QUESTIONS and (turn.text or "").strip():
+            linked.setdefault(turn.qid, []).append(turn.text.strip())
+    for qid, texts in linked.items():
+        payload = session.answers.get(qid)
+        if len(texts) != 1 or not isinstance(payload, dict) or payload.get("value") in (None, "", "unknown") or payload.get("evidence") or payload.get("raw"):
+            continue
+        raw = texts[0][:400]
         payload["raw"] = raw
         # Short replies are themselves the evidence; longer ones keep a short span.
         payload["evidence"] = raw if len(raw) <= 160 else raw[:160].rstrip() + "…"
@@ -589,12 +577,10 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
     if disposition == "urgent_stop" or session.diagnosis == "Safety urgent":
         dx = "Safety urgent"
         findings = (
-            "Patient cannot confirm they can keep themselves safe until clinician "
-            "review (SR13=no)."
+            "Patient cannot confirm they can keep themselves safe right now (SR13=no)."
             if sr13_detail == "no"
             else (
-                "Patient was unsure they can keep themselves safe until clinician "
-                "review (SR13=uncertain)."
+                "Patient was unsure they can keep themselves safe right now (SR13=uncertain)."
                 if sr13_detail == "uncertain"
                 else "Keep-safe not confirmed after suicide-risk ladder (SR13) — urgent follow-up."
             )
@@ -752,6 +738,13 @@ def patient_header(session: Session, record: dict[str, Any] | None = None) -> di
 
 async def build_clinical_record(client: AzureClient, session: Session) -> dict[str, Any]:
     """The full provisional formulation for one session."""
+    # Establish a single evidence snapshot before calculating diagnosis, hashes
+    # and all the derived clinician views. Never enrich reviewed evidence here.
+    backfill_answer_evidence_from_transcript(session)
+    # The deterministic result must reflect current evidence and clinician
+    # causality review, rather than a persisted pre-exclusion-policy label.
+    if session.answers:
+        session.finalize_diagnosis()
     user_turns = sum(1 for t in session.turns if t.role == "user")
     if user_turns == 0:
         rec = _fallback_record(session, "no patient turns yet")
@@ -761,6 +754,7 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
         try:
             cds = cds_from_session(session)
             rec["mvp_cds"] = cds
+            rec["differential"] = [{"rank": item["priority"], "name": item["diagnosis"], "note": item["reason"], "status": item["status"]} for item in cds.get("differential") or []]
             rec["interview_trail"] = cds.get("interview_trail") or []
         except Exception:
             rec["mvp_cds"] = None
@@ -803,33 +797,13 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
             engine_key, _DIRECTION_LABELS.get(session.diagnosis, session.diagnosis)
         )
 
-    # Recover quotes stripped by older compact saves (evidence/raw missing).
-    try:
-        if backfill_answer_evidence_from_transcript(session):
-            cds = cds_from_session(session, safety_trigger=safety_trigger)
-            if session.diagnosis and session.diagnosis != "None":
-                from karma.mood_rules import _DIRECTION_LABELS, _ENGINE_RESULTS
-
-                cds["primary"] = session.diagnosis
-                engine_key = (session.diagnosis_report or {}).get("engine_key") or session.diagnosis
-                cds["engine_key"] = engine_key
-                cds["engine_result"] = (session.diagnosis_report or {}).get(
-                    "engine_result"
-                ) or _ENGINE_RESULTS.get(engine_key, cds.get("engine_result"))
-                cds["direction"] = _DIRECTION_LABELS.get(
-                    engine_key,
-                    _DIRECTION_LABELS.get(session.diagnosis, session.diagnosis),
-                )
-    except Exception:
-        pass
-
     # AI rationale only after every Mood MVP route item is answered.
     route_done = bool(session.mvp_complete()) and float(cds.get("completeness_pct") or 0) >= 100.0
     if route_done:
         try:
             from karma.notes import _rationale_needs_refresh, write_cds_ai_rationale
 
-            if _rationale_needs_refresh(session.cds_ai_rationale):
+            if _rationale_needs_refresh(session.cds_ai_rationale, session):
                 await write_cds_ai_rationale(client, session)
                 try:
                     from karma.notes import refresh_and_save
@@ -866,7 +840,7 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
         "level": cds["safety"]["level"],
         "headline": cds["safety"]["headline"],
         "body": (
-            f"Current suicidal ideation: {cds['safety']['ideation']}. "
+            f"Death/self-harm thoughts (D18): {cds['safety']['ideation']}. "
             f"Acute safety escalation: {cds['safety']['escalation']}."
             + ((" " + " · ".join(trigger_bits)) if trigger_bits else "")
         ),
@@ -884,8 +858,10 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
             s, sl = "green", "Present"
         elif status == "absent":
             s, sl = "grey", "Absent"
+        elif status == "uncertain":
+            s, sl = "amber", "Uncertain"
         else:
-            s, sl = "amber", "Not asked"
+            s, sl = "amber", "Not assessed"
         evidence_rows.append(
             {
                 "c": d.get("label") or d.get("id"),
@@ -902,5 +878,6 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
             continue
     rec["evidence"] = evidence_rows
     rec["mvp_cds"] = cds
+    rec["differential"] = [{"rank": item["priority"], "name": item["diagnosis"], "note": item["reason"], "status": item["status"]} for item in cds.get("differential") or []]
     rec["diagnosis"] = session.diagnosis or cds.get("primary")
     return rec

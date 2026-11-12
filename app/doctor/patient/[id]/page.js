@@ -5,19 +5,23 @@ import { useEffect, useState } from "react";
 import { DegradedNotice, EmptyNote } from "@/components/DoctorStates";
 import { useRecord } from "@/components/RecordContext";
 import { doctorApi } from "@/lib/api";
+import { evidencePresentation } from "@/lib/clinicalEvidence.mjs";
 
 function StatusList({ items }) {
   if (!items?.length) return null;
   return (
     <ul className="flex flex-col gap-1.5">
-      {items.map((item, i) => (
-        <li key={`${item.text}-${i}`} className="flex gap-2 text-[13px] leading-snug">
-          <span className={item.ok ? "text-green shrink-0" : "text-faint shrink-0"} aria-hidden>
-            {item.ok ? "✓" : "✗"}
-          </span>
-          <span className={item.ok ? "text-fg" : "text-dim"}>{item.text}</span>
-        </li>
-      ))}
+      {items.map((item, i) => {
+        const presentation = evidencePresentation(item.state, item.ok);
+        return (
+          <li key={`${item.text}-${i}`} className="flex gap-2 text-[13px] leading-snug">
+            <span className={`${presentation.tone} shrink-0`} aria-hidden>
+              {presentation.symbol}
+            </span>
+            <span className={item.ok ? "text-fg" : "text-dim"}>{item.text}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -43,14 +47,8 @@ function SnapCell({ label, value }) {
   );
 }
 
-function domainTone(status) {
-  if (status === "present") return "border-green/40 bg-green/10 text-green";
-  if (status === "absent") return "border-line text-dim";
-  return "border-line text-faint";
-}
-
 export default function Summary() {
-  const { record, patient, sessionId, reload } = useRecord();
+  const { record, patient, sessionId, reload, viewRole } = useRecord();
   const cds = record.mvp_cds;
   const safety = record.safety;
 
@@ -63,6 +61,29 @@ export default function Summary() {
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [verifyDx, setVerifyDx] = useState("");
   const [verifyReason, setVerifyReason] = useState("");
+  const [causeDraft, setCauseDraft] = useState({});
+  const [causeBusy, setCauseBusy] = useState("");
+  const [causeError, setCauseError] = useState("");
+
+  async function saveCausality(source) {
+    const draft = causeDraft[source] || {};
+    if (!draft.decision || !draft.rationale?.trim()) {
+      setCauseError("Choose a causation finding and add your clinical rationale.");
+      return;
+    }
+    setCauseBusy(source);
+    setCauseError("");
+    try {
+      await doctorApi.reviewCausality(sessionId, {
+        source, decision: draft.decision, rationale: draft.rationale.trim(),
+        evidence_hash: cds.causality_evidence_hash,
+      });
+      setCauseDraft({});
+      await reload();
+    } catch (error) {
+      setCauseError(error.message || "Could not save causality review");
+    } finally { setCauseBusy(""); }
+  }
 
   useEffect(() => {
     if (patient?.sign_off) setSaved(patient.sign_off);
@@ -168,6 +189,9 @@ export default function Summary() {
             Karma suspected this diagnosis from the intake. Was the prediction right?
           </p>
           <p className="font-serif text-[26px] leading-tight">{cds.direction}</p>
+          <p className="text-[13px] text-dim mt-2">
+            {cds.assessment_status_label || cds.assessment_status?.replaceAll("_", " ")}
+          </p>
           <p className="text-[12px] text-faint mt-1 mb-4">
             Predicted result
             {cds.confidence ? ` · ${cds.confidence}` : ""}
@@ -267,6 +291,7 @@ export default function Summary() {
 
       <Section eyebrow="Provisional clinical direction">
         <h2 className="font-serif text-[28px] leading-[1.1] mb-2">{cds.direction}</h2>
+        <p className="text-[13px] text-dim mb-2">{cds.assessment_status_label || cds.assessment_status?.replaceAll("_", " ")}</p>
         <p className="text-[12px] text-dim">
           Confidence: {cds.confidence}
           {cds.completeness_pct != null ? ` · ${cds.completeness_pct}% route covered` : ""}
@@ -277,7 +302,7 @@ export default function Summary() {
       </Section>
 
       {cds.ai_rationale && Number(cds.completeness_pct) >= 100 ? (
-        <Section eyebrow="AI clinical rationale">
+        <Section eyebrow={cds.ai_rationale.source === "fallback" ? "Clinical reasoning" : "AI-assisted clinical rationale"}>
           <p className="font-serif text-[18px] leading-snug mb-3">
             {cds.ai_rationale.headline || "Why this provisional result"}
           </p>
@@ -355,20 +380,22 @@ export default function Summary() {
             </div>
           ) : null}
           <p className="text-[11px] text-faint mt-5">
-            Stored once after the interview completes. AI paraphrase of the Mood MVP
-            rule-engine result — not a clinical diagnosis.
             {cds.ai_rationale.source === "fallback"
-              ? " · Template rationale (model unavailable)."
-              : ""}
+              ? "Deterministic rule-engine explanation."
+              : "AI paraphrase checked against structured rule-engine findings."}
+            {" "}Provisional screening result; clinician verification required.
           </p>
         </Section>
       ) : null}
 
       <Section eyebrow="Depressive symptom domains">
+        <p className="text-[12px] text-dim mb-2">
+          Assessed period: {(cds.episode_context?.depression_timing || "not assessed").replaceAll("_", " ")}
+        </p>
         <p className="text-[12px] text-dim mb-3">
           Result:{" "}
           <span className={cds.mde?.met ? "text-green" : "text-dim"}>
-            {cds.mde?.met ? "MDE MET" : "MDE NOT MET"}
+            {cds.mde?.result_label || (cds.mde?.met ? "MDE screen criteria met" : "MDE not established")}
           </span>
           {cds.mde?.domain_count != null ? ` · ${cds.mde.domain_count} / 9 domains` : ""}
         </p>
@@ -376,12 +403,12 @@ export default function Summary() {
           {domains.map((d) => (
             <div
               key={d.id}
-              className={`rounded-md border px-3 py-2.5 ${domainTone(d.status)}`}
+              className={`rounded-md border px-3 py-2.5 ${evidencePresentation(d.status).domainTone}`}
             >
               <div className="flex items-center justify-between gap-2 mb-1">
                 <p className="text-[12px] leading-snug text-fg">{d.label}</p>
                 <span className="font-mono text-[9px] uppercase tracking-wider shrink-0">
-                  {d.status === "present" ? "yes" : d.status === "absent" ? "no" : "—"}
+                  {evidencePresentation(d.status).label}
                 </span>
               </div>
               {d.quotes?.[0] ? (
@@ -400,10 +427,47 @@ export default function Summary() {
       </Section>
 
       {cds.activation?.shown ? (
-        <Section eyebrow="Historical activation">
+        <Section eyebrow="Assessed activation period">
+          <p className="text-[12px] text-dim mb-3">Associated activation symptoms confirmed: {cds.activation.associated_count ?? "not assessed"} / 7.</p>
           <StatusList items={cds.activation?.items} />
+          <p className="text-[12px] text-dim mt-3">
+            Psychosis during assessed activation: {cds.episode_context?.activation_psychosis || "not assessed"}.
+            {" "}Current activation psychosis: {(cds.episode_context?.current_activation_psychosis || "not assessed").replaceAll("_", " ")}.
+            {" "}This does not assess psychosis during a different depressive period.
+          </p>
+          <p className="text-[12px] text-dim mt-2">
+            Other activation periods: {cds.episode_context?.other_activation_periods || "not assessed"}.
+            {cds.episode_context?.history_review_required ? " Further lifetime history required." : ""}
+          </p>
         </Section>
       ) : null}
+
+      <Section eyebrow="Psychosis timing review">
+        <p className="text-[12px] text-dim mb-2">
+          Reported lifetime experiences: {(cds.psychosis_timing?.presence || "not_assessed").replaceAll("_", " ")}.
+          {" "}Mood overlap: {cds.psychosis_timing?.during_mood_changes || "not assessed"}.
+          {cds.psychosis_timing?.during_mood_evidence_question_ids?.length
+            ? ` Source: ${cds.psychosis_timing.during_mood_evidence_question_ids.join(", ")}.` : ""}
+        </p>
+        <p className="text-[13px] text-dim">
+          Outside mood changes: {(cds.psychosis_timing?.outside_mood_state || "not_assessed").replaceAll("_", " ")}.
+          {cds.psychosis_timing?.outside_duration_days != null
+            ? ` Reported duration: ${cds.psychosis_timing.outside_duration_days} days.` : ""}
+        </p>
+        <p className="text-[12px] text-dim mt-2">These lifetime answers do not establish current psychosis.</p>
+        {(cds.differential || []).map((item) => (
+          <div key={item.diagnosis} className="mt-3 pt-3 border-t border-line">
+            <p className="text-[13px] text-fg">Consideration for clinician review: {item.diagnosis}</p>
+            <p className="text-[12px] text-dim mt-1">{item.reason}. Diagnostic criteria have not been established.</p>
+            <ul className="text-[12px] text-dim mt-2 list-disc pl-4">
+              {(item.next_discriminators || []).map((text) => <li key={text}>{text}</li>)}
+            </ul>
+          </div>
+        ))}
+        {(cds.contradictory_evidence || []).map((text) => (
+          <p key={text} className="text-[12px] text-clay mt-2">Clarify: {text}</p>
+        ))}
+      </Section>
 
       <Section eyebrow="Rule result">
         <ul className="text-[13px] leading-relaxed text-dim flex flex-col gap-1">
@@ -426,7 +490,7 @@ export default function Summary() {
         ) : null}
         <ul className="text-[13px] leading-relaxed text-dim flex flex-col gap-1">
           <li>
-            Current suicidal ideation:{" "}
+            Death/self-harm thoughts (D18):{" "}
             <span className="text-fg">{cds.safety?.ideation || "not established"}</span>
           </li>
           <li>
@@ -479,6 +543,10 @@ export default function Summary() {
       </Section>
 
       <Section eyebrow="Rule-out review">
+        <p className="text-[12px] text-dim mb-3">
+          Scope: {cds.exclusions?.scope?.replaceAll("_", " ") || "not assessed"}.
+          Exposure and timing associations do not establish likely causation.
+        </p>
         <ul className="text-[13px] leading-relaxed text-dim flex flex-col gap-1">
           <li>
             Substance contributor:{" "}
@@ -493,6 +561,50 @@ export default function Summary() {
             <span className="text-fg">{cds.rule_outs?.medical || "—"}</span>
           </li>
         </ul>
+        {Object.entries(cds.exclusions?.details || {}).map(([source, detail]) => (
+          <div key={source} className="mt-4 pt-3 border-t border-line">
+            <p className="text-[13px] text-fg capitalize">{source}: exposure/condition {{ YES: "reported", NO: "denied", UNSURE: "uncertain" }[detail.exposure] || "not assessed"}</p>
+            {[...(detail.temporal_association_evidence || []), ...(detail.independence_evidence || [])].map((text, index) => (
+              <p key={index} className="text-[12px] text-dim mt-1">{text}</p>
+            ))}
+            {detail.review ? (
+              <p className="text-[12px] text-dim mt-2">
+                Review: {detail.review.decision} · {detail.review.clinician_name || detail.review.clinician_id}
+                {detail.review.stale ? " · Evidence changed; re-review required" : ""}.
+                {" "}{detail.review.rationale}
+              </p>
+            ) : null}
+            {viewRole === "clinician" ? (
+              <div className="mt-2 flex flex-col gap-2">
+                <label className="text-[12px] text-dim">
+                  Causation finding for {source}
+                  <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
+                    value={causeDraft[source]?.decision || ""}
+                    onChange={(event) => setCauseDraft((prev) => ({ ...prev, [source]: { ...prev[source], decision: event.target.value } }))}>
+                    <option value="">Select finding</option>
+                    <option value="LIKELY">Likely causal — hold primary mood diagnosis</option>
+                    <option value="UNLIKELY">Primary causal attribution unlikely</option>
+                    <option value="UNRESOLVED">Causation remains unresolved</option>
+                  </select>
+                </label>
+                <label className="text-[12px] text-dim">
+                  Clinical rationale for {source}
+                  <textarea className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" maxLength={2000}
+                    value={causeDraft[source]?.rationale || ""}
+                    onChange={(event) => setCauseDraft((prev) => ({ ...prev, [source]: { ...prev[source], rationale: event.target.value } }))} />
+                </label>
+                <button type="button" className="pill pill-ghost pill-sm self-start" disabled={!!causeBusy}
+                  onClick={() => saveCausality(source)}>{causeBusy === source ? "Saving…" : "Save causality review"}</button>
+              </div>
+            ) : null}
+          </div>
+        ))}
+        {causeError ? <p role="alert" className="text-[12px] text-clay mt-3">{causeError}</p> : null}
+        {!!cds.missing_information?.length ? (
+          <ul className="mt-3 text-[12px] text-dim list-disc pl-4">
+            {cds.missing_information.map((text, index) => <li key={index}>{text}</li>)}
+          </ul>
+        ) : null}
       </Section>
 
       <Section

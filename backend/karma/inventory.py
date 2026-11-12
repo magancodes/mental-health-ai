@@ -6,8 +6,9 @@ Extracted from:
 Clinical owner: Dr. Ranjan Ghosh.
 
 MVP PRINCIPLE (from the source docs): patient-facing language stays natural and
-simple; clinical precision lives in the backend rule engine. Item IDs below are
-the exact IDs used in the source PDFs. `text` is the spoken, warm rewrite of the
+simple; clinical precision lives in the backend rule engine. Original item IDs
+come from the source PDFs; D21, B23-B25 and P05 extend timing/history collection.
+`text` is the spoken, warm rewrite of the
 PDF question; `criterion` carries the PDF's stated clinical purpose.
 
 IMPORTANT: this is the full question BANK, not a questionnaire every patient
@@ -361,6 +362,13 @@ INVENTORY: list[Item] = [
         ),
         options=("clearly two weeks or more", "shorter than two weeks", "not sure"),
     ),
+    Item(
+        id="D21",
+        text="Is the low-mood period we discussed still happening now, has it ended, or are you unsure?",
+        section="depression",
+        criterion="Timing of the assessed depressive period; do not infer current depression",
+        options=("happening now", "ended", "unsure"),
+    ),
     # -- SECTION I - Lifetime Bipolar Gate ------------------------------
     Item(
         id="B01",
@@ -380,7 +388,7 @@ INVENTORY: list[Item] = [
     Item(
         id="B02",
         text=(
-            "During a period like that, did you sleep much less than usual but still "
+            "During that same period, did you sleep much less than usual but still "
             "feel energetic the next day?"
         ),
         section="bipolar",
@@ -393,7 +401,7 @@ INVENTORY: list[Item] = [
     ),
     Item(
         id="B03",
-        text="How long did that change last, at its longest?",
+        text="How long did that particular period last, or how long has it lasted so far?",
         section="bipolar",
         criterion=(
             "Maps duration to hypomania (4+ days) and mania (1+ week) thresholds; "
@@ -404,7 +412,7 @@ INVENTORY: list[Item] = [
     Item(
         id="B04",
         text=(
-            "Would people who know you well have noticed that you were clearly "
+            "During that same period, would people who know you well have noticed that you were clearly "
             "different from your normal self?"
         ),
         section="bipolar",
@@ -417,7 +425,7 @@ INVENTORY: list[Item] = [
     Item(
         id="B05",
         text=(
-            "During those periods, did you feel unusually good, excited, or on top of "
+            "During that same period, did you feel unusually good, excited, or on top of "
             "the world compared with normal?"
         ),
         section="bipolar",
@@ -428,7 +436,7 @@ INVENTORY: list[Item] = [
     Item(
         id="B06",
         text=(
-            "Did you feel much more confident or powerful than usual - like you could do "
+            "During that same period, did you feel much more confident or powerful than usual - like you could do "
             "things other people couldn't, or that the normal limits didn't really apply "
             "to you?"
         ),
@@ -443,7 +451,7 @@ INVENTORY: list[Item] = [
     Item(
         id="B07",
         text=(
-            "Were you much more active than usual - constantly doing things, starting "
+            "During that same period, were you much more active than usual - constantly doing things, starting "
             "projects, going out, working, keeping yourself busy?"
         ),
         section="bipolar",
@@ -453,7 +461,7 @@ INVENTORY: list[Item] = [
     ),
     Item(
         id="B08",
-        text="Were you talking much more, or much faster, than usual?",
+        text="During that same period, were you talking much more, or much faster, than usual?",
         section="bipolar",
         criterion=(
             "Pressured speech (manic criterion B3). If yes, ask whether people found it "
@@ -465,7 +473,7 @@ INVENTORY: list[Item] = [
     Item(
         id="B09",
         text=(
-            "Did your mind feel much faster than usual, with thoughts coming one after "
+            "During that same period, did your mind feel much faster than usual, with thoughts coming one after "
             "another very quickly?"
         ),
         section="bipolar",
@@ -489,14 +497,14 @@ INVENTORY: list[Item] = [
     ),
     Item(
         id="B11",
-        text="Were you much more easily distracted by things happening around you?",
+        text="During that same period, were you much more easily distracted by things happening around you?",
         section="bipolar",
         criterion="Distractibility (manic criterion B5)",
     ),
     Item(
         id="B12",
         text=(
-            "Did you suddenly take on many more plans, projects, work or activities than "
+            "During that same period, did you suddenly take on many more plans, projects, work or activities than "
             "you normally would?"
         ),
         section="bipolar",
@@ -507,7 +515,7 @@ INVENTORY: list[Item] = [
     Item(
         id="B13",
         text=(
-            "Did you spend more money than usual, make unusually risky decisions, "
+            "During that same period, did you spend more money than usual, make unusually risky decisions, "
             "gamble, drive dangerously, invest impulsively, or do things you later felt "
             "were out of character?"
         ),
@@ -545,7 +553,7 @@ INVENTORY: list[Item] = [
     Item(
         id="B16",
         text=(
-            "During that period, were you much more irritable or short-tempered than "
+            "During that same period, were you much more irritable or short-tempered than "
             "usual?"
         ),
         section="bipolar",
@@ -599,7 +607,7 @@ INVENTORY: list[Item] = [
     Item(
         id="B20",
         text=(
-            "Did that period cause serious problems with work, relationships, money, "
+            "Did that same period cause serious problems with work, relationships, money, "
             "safety or judgment?"
         ),
         section="bipolar",
@@ -610,7 +618,7 @@ INVENTORY: list[Item] = [
     Item(
         id="B21",
         text=(
-            "Were you ever admitted to hospital because of that high-energy, irritable "
+            "During that same period, were you admitted to hospital because of that high-energy, irritable "
             "or unusual state?"
         ),
         section="bipolar",
@@ -623,7 +631,7 @@ INVENTORY: list[Item] = [
     Item(
         id="B22",
         text=(
-            "During that period, did you experience things that seemed completely real "
+            "During that same period, did you experience things that seemed completely real "
             "to you but other people said weren't happening - like hearing or seeing "
             "things, feeling watched, or holding beliefs other people found very "
             "unusual?"
@@ -636,6 +644,27 @@ INVENTORY: list[Item] = [
         gate=True,
         scale="YMRS",
         scale_domain="Thought content",
+    ),
+    Item(
+        id="B23",
+        text="Is that particular high-energy or irritable period happening now, has it ended, or are you unsure?",
+        section="bipolar",
+        criterion="Timing of the one assessed activation period",
+        options=("happening now", "ended", "unsure"),
+    ),
+    Item(
+        id="B24",
+        text="Were the changes we discussed happening together during that same period?",
+        section="bipolar",
+        criterion="Retired clustering question; retained only for historical evidence review",
+        options=("yes", "no", "unsure"),
+    ),
+    Item(
+        id="B25",
+        text="Have there been other separate high-energy or unusually irritable periods besides the one we discussed?",
+        section="bipolar",
+        criterion="Other unassessed activation periods prevent an unsupported lifetime-negative conclusion",
+        options=("yes", "no", "unsure"),
     ),
     # -- SECTION M - Mixed Presentation ---------------------------------
     Item(
@@ -792,7 +821,7 @@ INVENTORY: list[Item] = [
     Item(
         id="P01",
         text=(
-            "During these mood changes, have you heard, seen, felt or strongly believed "
+            "At any time, including when your mood and energy were usual, have you heard, seen, felt or strongly believed "
             "things that other people around you said weren't real, or were very "
             "unlikely?"
         ),
@@ -813,8 +842,8 @@ INVENTORY: list[Item] = [
     Item(
         id="P03",
         text=(
-            "Were there ever times when those unusual experiences carried on even after "
-            "the mood, sleep, energy and behaviour changes had settled?"
+            "Have those unusual experiences ever happened while your mood and energy "
+            "were back to your usual self, or continued after the mood changes settled?"
         ),
         section="psychosis",
         criterion=(
@@ -835,6 +864,12 @@ INVENTORY: list[Item] = [
             "these technical terms."
         ),
         options=("mood-congruent", "mood-incongruent", "unclear"),
+    ),
+    Item(
+        id="P05",
+        text="Roughly how many days did those experiences last while your mood and energy were back to usual? If you cannot estimate, please say so.",
+        section="psychosis",
+        criterion="Reported duration of psychotic experiences outside mood changes; does not independently establish a spectrum diagnosis",
     ),
     # -- SECTION R - Anxious Distress -----------------------------------
     Item(
@@ -1272,7 +1307,7 @@ INVENTORY: list[Item] = [
     Item(
         id="SUB01",
         text=(
-            "Have you recently been using alcohol, cannabis, stimulants, cocaine, "
+            "During the particular mood or energy period we discussed, were you using alcohol, cannabis, stimulants, cocaine, "
             "amphetamines, sedatives, opioids, party drugs, or anything else that "
             "changes your mood, sleep or energy?"
         ),
@@ -1305,8 +1340,8 @@ INVENTORY: list[Item] = [
     Item(
         id="SUB04",
         text=(
-            "When you stop using it and enough time passes, do the mood symptoms go "
-            "away, improve, stay the same, or get worse?"
+            "If you stopped using it in the past and enough time passed, did the mood symptoms go "
+            "away, improve, stay the same, or get worse? If you have not stopped, please say so."
         ),
         section="substance",
         criterion=(
@@ -1315,11 +1350,26 @@ INVENTORY: list[Item] = [
         ),
         options=("disappear", "improve", "stay the same", "get worse"),
     ),
+    Item(
+        id="SUB05", section="substance",
+        text="Which substance or substances were you using during that particular period, and roughly how often and how much?",
+        criterion="Identify the exposure being assessed; preserve separate or unclear timelines for clinician review",
+    ),
+    Item(
+        id="MED05", section="medication",
+        text="Which medicine or medicines changed around that particular period, and what was started, stopped, increased or reduced?",
+        criterion="Identify the medication exposure without treating exposure as causation",
+    ),
+    Item(
+        id="MEDC06", section="medical",
+        text="Which medical or neurological problem was present during that particular period?",
+        criterion="Identify the condition for clinician causality review",
+    ),
     # -- SECTION AB - Medications ---------------------------------------
     Item(
         id="MED01",
         text=(
-            "Have you started, stopped, increased or reduced any medicine around the "
+            "Had you started, stopped, increased or reduced any medicine around the "
             "time these symptoms began?"
         ),
         section="medication",
@@ -1340,7 +1390,7 @@ INVENTORY: list[Item] = [
     ),
     Item(
         id="MED03",
-        text="Did anything improve when the medicine was reduced or stopped?",
+        text="If that medicine was reduced or stopped in the past, what happened to the mood or energy changes? If it was not reduced or stopped, please say so.",
         section="medication",
         criterion="Dechallenge evidence for causality",
     ),
@@ -1377,7 +1427,7 @@ INVENTORY: list[Item] = [
     Item(
         id="MEDC01",
         text=(
-            "Did any new medical or neurological problem begin around the same time as "
+            "Did any medical or neurological problem occur around the same time as "
             "this mood change?"
         ),
         section="medical",

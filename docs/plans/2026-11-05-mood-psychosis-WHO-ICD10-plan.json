@@ -1,0 +1,1343 @@
+{
+  "title": "Integrated Mood–Psychosis and WHO ICD-10 implementation plan",
+  "date": "2026-11-05",
+  "status": "Planning only; no application changes implemented",
+  "coding_profile": "WHO_ICD10",
+  "coding_edition": "2019",
+  "recommended_criteria_profile": "WHO_ICD10_CDDG_OPERATIONALIZED_V1 (requires explicit clinical operationalization)",
+  "sources": [
+    {
+      "id": "inventory",
+      "title": "Complete Question Inventory, v1.0, 31 August 2026",
+      "path": "/Users/home/Downloads/Karma_AI_Mood_Complete_Question_Inventory_GreenAI.pdf",
+      "pages": 24,
+      "sha256": "3df39638828b69184aa8749feacbd9dbfa1c50b95c8bd2d085af1c268ba3b71d"
+    },
+    {
+      "id": "catalogue",
+      "title": "Mood Differential Diagnosis Catalogue, v1.0, 31 August 2026",
+      "path": "/Users/home/Downloads/Karma_AI_Mood_Differential_Diagnosis_Catalogue_GreenAI (3).pdf",
+      "pages": 8,
+      "sha256": "d46cf3784f9b3061b0296c64b7e955cff16d52479ec964c1aaba516793f68895"
+    },
+    {
+      "id": "who-browser",
+      "title": "WHO ICD-10, version 2019",
+      "url": "https://icd.who.int/browse10/2019/en"
+    },
+    {
+      "id": "who-cddg",
+      "title": "WHO ICD-10 Clinical Descriptions and Diagnostic Guidelines (CDDG), 1992",
+      "url": "https://www.who.int/docs/default-source/classification/other-classifications/9241544228_eng.pdf"
+    },
+    {
+      "id": "who-dcr",
+      "title": "WHO ICD-10 Diagnostic Criteria for Research (DCR), 1993",
+      "url": "https://cdn.who.int/media/docs/default-source/classification/other-classifications/grnbook.pdf?sfvrsn=8e11345b_2"
+    },
+    {
+      "id": "cdc-cm",
+      "title": "CDC ICD-10-CM tabular list: contrast source, not the coding target",
+      "url": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Publications/ICD10CM/2021/icd10cm-tabular-p-2021.pdf"
+    },
+    {
+      "id": "who-paho",
+      "title": "PAHO/WHO ICD-10 Chapter V tabular classification (Spanish corroboration)",
+      "url": "https://ais.paho.org/classifications/Chapters/CAP05.html"
+    }
+  ],
+  "coding_corrections": [
+    [
+      "F31.81",
+      "Use WHO F31.8 when the supported formulation is bipolar II",
+      "WHO F31.8 is Other bipolar affective disorders and includes bipolar II. Retain the clinical subtype separately; do not use the CM extension."
+    ],
+    [
+      "F31.89",
+      "No automatic one-to-one WHO replacement",
+      "Evaluate WHO F31.8 or another supported category; retain an uncoded differential when requirements are unresolved. DSM other specified is not an automatic WHO category."
+    ],
+    [
+      "F32.4 / F32.5",
+      "Do not emit these in the WHO-only profile",
+      "Record partial/full remission as clinical course metadata. Single-episode remission has no direct corresponding four-character F32 code here; coding/history status needs its own reviewed policy."
+    ],
+    [
+      "F32.x labels",
+      "Use WHO Depressive episode wording",
+      "Do not present the CM Major depressive disorder, single episode label as the official WHO title."
+    ],
+    [
+      "F33.x labels",
+      "Use WHO Recurrent depressive disorder wording",
+      "Recurrence needs distinct qualifying past episodes and intervening recovery, not only a positive history screen."
+    ],
+    [
+      "F31.0–F31.7",
+      "These are episode/course categories, not a bipolar-I-only dictionary",
+      "Establish current state and the required prior affective episode history. A first manic episode may belong to F30 rather than F31."
+    ],
+    [
+      "F25.0",
+      "WHO label is Schizoaffective disorder, manic type",
+      "Do not import the CM bipolar type label or a DSM two-weeks-without-mood shortcut."
+    ]
+  ],
+  "coverage": [
+    {
+      "family": "Single activation episode",
+      "codes": "F30.0, F30.1, F30.2; F30.9 only for an established unspecified manic episode",
+      "phase": "Core integrated release",
+      "evidence": "Current episode, WHO syndrome, duration, impairment, psychosis characterization, no qualifying previous episode, exclusions",
+      "guard": "A single manic episode is not automatically coded F31.1/F31.2. Unknown history is not proof of no history."
+    },
+    {
+      "family": "Bipolar current activation",
+      "codes": "F31.0, F31.1, F31.2",
+      "phase": "Core integrated release",
+      "evidence": "Current hypomanic/manic episode, psychosis state and qualifying previous affective episode",
+      "guard": "Historical mania does not establish current mania. F31.* is not exclusively bipolar I."
+    },
+    {
+      "family": "Bipolar current depression",
+      "codes": "F31.3, F31.4, F31.5",
+      "phase": "Core integrated release",
+      "evidence": "Current WHO depressive severity, current psychosis and authenticated prior hypomanic/manic/mixed episode",
+      "guard": "Do not infer severe depression just because psychosis is reported; assess competing F25/F20 and medical/causal pathways."
+    },
+    {
+      "family": "Bipolar II / established unspecified bipolar",
+      "codes": "F31.8; F31.9 when bipolar disorder itself is established",
+      "phase": "Core integrated release",
+      "evidence": "Episode-level history, supported bipolar-II formulation or established bipolar disorder with unresolved subtype",
+      "guard": "Bipolar II uses WHO F31.8; define one primary coding policy versus episode coding to prevent duplicate/conflicting primary codes."
+    },
+    {
+      "family": "Single depressive episode",
+      "codes": "F32.0, F32.1, F32.2, F32.3; F32.9 when an episode is established but specificity is unavailable",
+      "phase": "Core integrated release",
+      "evidence": "WHO symptom profile, frequency/intensity, same episode/duration, psychosis, severity and lifetime history",
+      "guard": "Do not carry over DSM ≥5/9 as the WHO rule or code a subthreshold/unknown screen F32.9 automatically."
+    },
+    {
+      "family": "Recurrent depressive disorder",
+      "codes": "F33.0, F33.1, F33.2, F33.3; F33.9 when recurrence is established but specificity is unavailable",
+      "phase": "Core integrated release",
+      "evidence": "At least two qualifying depressive episodes, intervening recovery, current severity/psychosis, bipolar exclusion",
+      "guard": "E04 YES alone does not authenticate a prior episode or establish recurrence."
+    },
+    {
+      "family": "Mixed and remission course",
+      "codes": "F31.6, F31.7, F33.4; single mixed episode F38.0 only under a separate reviewed rule",
+      "phase": "Follow-on coverage within the same project",
+      "evidence": "Mixed-pole prominence and duration, prior episodes; or established disorder plus current absence/residual symptoms and remission duration",
+      "guard": "MX01 YES is not sufficient for F31.6; REM01 mostly back to normal is not sufficient for remission coding."
+    },
+    {
+      "family": "Mood disorder with psychotic symptoms",
+      "codes": "F30.2, F31.2, F31.5, F32.3, F33.3 as appropriate",
+      "phase": "Core integrated release",
+      "evidence": "Appropriate mood syndrome/severity/current episode, psychotic phenomena, relationship and WHO exclusions",
+      "guard": "Psychosis only during mood is supportive, not sufficient: assess schizophrenia-characteristic phenomena and F25 criteria too."
+    },
+    {
+      "family": "Schizoaffective disorder",
+      "codes": "F25.0, F25.1, F25.2; F25.9 only when the disorder is established and subtype unclear",
+      "phase": "Bridge in core release; code requires clinician-verified syndrome evidence",
+      "evidence": "Qualifying affective and schizophrenia-characteristic syndromes, episode overlap/onset and exclusions under the selected WHO criteria profile",
+      "guard": "P03 YES is neither necessary nor sufficient. Do not require DSM psychosis without mood for two weeks as the WHO definition."
+    },
+    {
+      "family": "Primary schizophrenia-spectrum / other primary psychosis",
+      "codes": "F20.9 if schizophrenia established but subtype unresolved; F23.9 if acute/transient category established; F29 if nonorganic psychosis established but unspecified",
+      "phase": "Bridge in core release; specific codes guarded",
+      "evidence": "Psychosis syndrome, character, persistence, onset/course, mood relationship, exclusion assessment and clinician verification",
+      "guard": "Do not code F20.9 for every possible spectrum disorder. F23.9 needs its category requirements. F29 is not a placeholder for unknown causality or an unassessed positive screen."
+    },
+    {
+      "family": "Substance-induced psychosis",
+      "codes": "Agent-specific F1x.5 where applicable, e.g. F10.5, F12.5, F14.5, F15.5",
+      "phase": "Bridge in core release",
+      "evidence": "Agent identity, use/withdrawal timeline, psychosis timing, independent episodes, persistence and exclusion of intoxication-only phenomena/delirium",
+      "guard": "F1x.5 is a pattern, not a literal billable output; not all subcategories apply to every substance. F19.5 is not the default for any unknown agent."
+    },
+    {
+      "family": "Medication-associated psychosis",
+      "codes": "Verified agent/etiology-specific WHO code, or code withheld",
+      "phase": "Bridge in core release",
+      "evidence": "Medication/dose/change timeline, symptom relationship, independent psychosis, dechallenge evidence if already available, clinician causality review",
+      "guard": "Do not assign every medicine to F1x.5 or invent a single generic medication-induced code. Never instruct medication discontinuation as an assessment experiment."
+    },
+    {
+      "family": "Medical / neurological psychosis",
+      "codes": "F06.0 or F06.2 when applicable; underlying condition additionally recorded/coded when established",
+      "phase": "Bridge in core release; clinician evidence required",
+      "evidence": "Established medical condition, plausible temporal/mechanistic relationship, psychosis phenotype and delirium exclusion",
+      "guard": "MEDC01 YES or a patient-reported illness alone does not prove causation."
+    },
+    {
+      "family": "Delirium / acute medical concern",
+      "codes": "F05.- or substance-related delirium category only after syndrome/etiology assessment; otherwise suspected delirium with code withheld",
+      "phase": "Immediate safety prerequisite",
+      "evidence": "Acute/fluctuating attention or awareness change, cognitive disturbance and medical/intoxication/withdrawal context",
+      "guard": "Route for urgent medical assessment; do not force the five psychiatric bridge choices. Suspicion is enough to pause interviewing, not enough to assign a definitive code."
+    },
+    {
+      "family": "Other specified / chronic mood and psychosis subtypes",
+      "codes": "Potential later WHO F32.8, F33.8, F34.-, F38.-, F22.-, F28 and detailed F20/F23 subtypes",
+      "phase": "Later, evidence-dependent expansion",
+      "evidence": "Separate category-specific rules and questions",
+      "guard": "No catalogue completeness claim; do not use other/unspecified codes to conceal missing criteria."
+    }
+  ],
+  "bank_questions": [
+    {
+      "id": "M01",
+      "title": "Change from normal",
+      "page": 2,
+      "text": "Does this feel different from how you normally are?",
+      "group": "Entry and episode history",
+      "purpose": "Separate current from past; validate recurrence and current remission instead of combining a lifetime activation spell with current depressive data.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "M02",
+      "title": "Current versus previous",
+      "page": 2,
+      "text": "Is this mainly happening now, or have you had similar periods before as well?",
+      "group": "Entry and episode history",
+      "purpose": "Separate current from past; validate recurrence and current remission instead of combining a lifetime activation spell with current depressive data.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "E01",
+      "title": "Number of episodes",
+      "page": 9,
+      "text": "How many separate periods like this do you think you have had in your life?",
+      "group": "Entry and episode history",
+      "purpose": "Separate current from past; validate recurrence and current remission instead of combining a lifetime activation spell with current depressive data.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "E02",
+      "title": "Return to baseline",
+      "page": 9,
+      "text": "Between those periods, were there times when you felt mostly back to your usual self?",
+      "group": "Entry and episode history",
+      "purpose": "Separate current from past; validate recurrence and current remission instead of combining a lifetime activation spell with current depressive data.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "E03",
+      "title": "Length of better periods",
+      "page": 9,
+      "text": "About how long did those better periods last?",
+      "group": "Entry and episode history",
+      "purpose": "Separate current from past; validate recurrence and current remission instead of combining a lifetime activation spell with current depressive data.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "E04",
+      "title": "Previous depression",
+      "page": 9,
+      "text": "Have there been other times when you were low or lost interest in things for around two weeks or longer?",
+      "group": "Entry and episode history",
+      "purpose": "Separate current from past; validate recurrence and current remission instead of combining a lifetime activation spell with current depressive data.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "E05",
+      "title": "Previous activation",
+      "page": 10,
+      "text": "Have there been other periods of unusually high energy, little need for sleep, increased confidence or unusual behavior?",
+      "group": "Entry and episode history",
+      "purpose": "Separate current from past; validate recurrence and current remission instead of combining a lifetime activation spell with current depressive data.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "E06",
+      "title": "Episode chronology",
+      "page": 10,
+      "text": "For each important episode, when did it happen and roughly how long did it last?",
+      "group": "Entry and episode history",
+      "purpose": "Separate current from past; validate recurrence and current remission instead of combining a lifetime activation spell with current depressive data.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "REM01",
+      "title": "Current remission state",
+      "page": 22,
+      "text": "Right now, do you still have most of the episode symptoms, only some remaining symptoms, or do you feel mostly back to your normal self?",
+      "group": "Entry and episode history",
+      "purpose": "Separate current from past; validate recurrence and current remission instead of combining a lifetime activation spell with current depressive data.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "D09",
+      "title": "Bipolar sleep discriminator",
+      "page": 4,
+      "text": "When you sleep less, do you feel tired the next day, or do you still feel full of energy and as though you do not really need the sleep?",
+      "group": "Depression and function detail",
+      "purpose": "Resolve sleep/energy, guilt versus self-esteem, functional intensity and self-care; frequency/intensity still need clarifiers.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "D13",
+      "title": "Decision-making",
+      "page": 4,
+      "text": "Have even ordinary decisions become harder than usual?",
+      "group": "Depression and function detail",
+      "purpose": "Resolve sleep/energy, guilt versus self-esteem, functional intensity and self-care; frequency/intensity still need clarifiers.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "D15",
+      "title": "Guilt",
+      "page": 5,
+      "text": "Do you feel guilty about things in a way that feels excessive or difficult to shake?",
+      "group": "Depression and function detail",
+      "purpose": "Resolve sleep/energy, guilt versus self-esteem, functional intensity and self-care; frequency/intensity still need clarifiers.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "F01",
+      "title": "Work / study",
+      "page": 10,
+      "text": "How much has this affected your ability to work, study or get things done?",
+      "group": "Depression and function detail",
+      "purpose": "Resolve sleep/energy, guilt versus self-esteem, functional intensity and self-care; frequency/intensity still need clarifiers.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "F02",
+      "title": "Relationships",
+      "page": 10,
+      "text": "How much has it affected your relationships or family life?",
+      "group": "Depression and function detail",
+      "purpose": "Resolve sleep/energy, guilt versus self-esteem, functional intensity and self-care; frequency/intensity still need clarifiers.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "F03",
+      "title": "Social functioning",
+      "page": 10,
+      "text": "Have you stopped seeing people, or on the other side become much more social than normal in a way that created problems?",
+      "group": "Depression and function detail",
+      "purpose": "Resolve sleep/energy, guilt versus self-esteem, functional intensity and self-care; frequency/intensity still need clarifiers.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "F04",
+      "title": "Self-care",
+      "page": 10,
+      "text": "Has it affected basic things like bathing, dressing, eating, taking medicines or looking after yourself?",
+      "group": "Depression and function detail",
+      "purpose": "Resolve sleep/energy, guilt versus self-esteem, functional intensity and self-care; frequency/intensity still need clarifiers.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "F05",
+      "title": "Responsibilities",
+      "page": 10,
+      "text": "Are you still managing your normal daily responsibilities?",
+      "group": "Depression and function detail",
+      "purpose": "Resolve sleep/energy, guilt versus self-esteem, functional intensity and self-care; frequency/intensity still need clarifiers.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "F06",
+      "title": "Money / safe decisions",
+      "page": 11,
+      "text": "Has this affected how safely you manage money or make important decisions?",
+      "group": "Depression and function detail",
+      "purpose": "Resolve sleep/energy, guilt versus self-esteem, functional intensity and self-care; frequency/intensity still need clarifiers.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "B10",
+      "title": "Thought shifting",
+      "page": 7,
+      "text": "Did your mind jump so quickly from one idea to another that it became difficult to stay with one thing?",
+      "group": "Activation and mixed presentation",
+      "purpose": "Extend WHO activation evidence, sexual energy, social/behavior change, insight and mixed screening; avoid double-counting activity.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "B14",
+      "title": "Sexual interest",
+      "page": 8,
+      "text": "Was your interest in sex noticeably higher than usual, or did you behave sexually in ways that were unusual for you?",
+      "group": "Activation and mixed presentation",
+      "purpose": "Extend WHO activation evidence, sexual energy, social/behavior change, insight and mixed screening; avoid double-counting activity.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "B15",
+      "title": "Sociability",
+      "page": 8,
+      "text": "Did you become much more social, outgoing, friendly or familiar with people than you normally are?",
+      "group": "Activation and mixed presentation",
+      "purpose": "Extend WHO activation evidence, sexual energy, social/behavior change, insight and mixed screening; avoid double-counting activity.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "B17",
+      "title": "Anger",
+      "page": 8,
+      "text": "Were there arguments, shouting, threats or anger that were unusual for you?",
+      "group": "Activation and mixed presentation",
+      "purpose": "Extend WHO activation evidence, sexual energy, social/behavior change, insight and mixed screening; avoid double-counting activity.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "B18",
+      "title": "Appearance / presentation",
+      "page": 8,
+      "text": "Did you start dressing, grooming or presenting yourself in a noticeably different or more striking way than usual?",
+      "group": "Activation and mixed presentation",
+      "purpose": "Extend WHO activation evidence, sexual energy, social/behavior change, insight and mixed screening; avoid double-counting activity.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "B19",
+      "title": "Insight",
+      "page": 8,
+      "text": "At the time, did you feel that anything was wrong, or did you feel completely fine even though other people were worried about you?",
+      "group": "Activation and mixed presentation",
+      "purpose": "Extend WHO activation evidence, sexual energy, social/behavior change, insight and mixed screening; avoid double-counting activity.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "MX01",
+      "title": "Concurrent poles",
+      "page": 9,
+      "text": "Are the low or depressed feelings and the unusually high energy, fast thoughts, irritability or reduced need for sleep happening during the same period?",
+      "group": "Activation and mixed presentation",
+      "purpose": "Extend WHO activation evidence, sexual energy, social/behavior change, insight and mixed screening; avoid double-counting activity.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "P01",
+      "title": "Unreal experiences",
+      "page": 11,
+      "text": "During these mood changes, have you heard, seen, felt or strongly believed things that other people around you said were not real or were very unlikely?",
+      "group": "Mood–psychosis relationship",
+      "purpose": "P01–P03 are patient questions; P04 is clinician interpretation, not a patient-facing prompt.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "P02",
+      "title": "Mood relationship",
+      "page": 11,
+      "text": "Did those unusual or unreal experiences happen at the same time as the mood, sleep, energy or behavior changes you described?",
+      "group": "Mood–psychosis relationship",
+      "purpose": "P01–P03 are patient questions; P04 is clinician interpretation, not a patient-facing prompt.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "P03",
+      "title": "Outside mood episode",
+      "page": 11,
+      "text": "Were there ever times when those unusual experiences continued even after the mood, sleep, energy and behavior changes had settled?",
+      "group": "Mood–psychosis relationship",
+      "purpose": "P01–P03 are patient questions; P04 is clinician interpretation, not a patient-facing prompt.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "P04",
+      "title": "Psychotic-content interpretation",
+      "page": 11,
+      "text": "Clinician determines whether psychotic content is mood-congruent, mood-incongruent or unclear.",
+      "group": "Mood–psychosis relationship",
+      "purpose": "P01–P03 are patient questions; P04 is clinician interpretation, not a patient-facing prompt.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "clinician",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "SUB02",
+      "title": "Timeline",
+      "page": 17,
+      "text": "Did the mood or energy problem begin before you started using this, or after?",
+      "group": "Causality detail",
+      "purpose": "Reuse for mood contributors; the mood-worded items require explicitly labelled adaptations before being used as psychosis-causality evidence.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "SUB03",
+      "title": "Independent episodes",
+      "page": 17,
+      "text": "Has the same mood problem ever happened when you were not using it?",
+      "group": "Causality detail",
+      "purpose": "Reuse for mood contributors; the mood-worded items require explicitly labelled adaptations before being used as psychosis-causality evidence.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "SUB04",
+      "title": "After stopping",
+      "page": 17,
+      "text": "When you stop using it and enough time passes, do the mood symptoms disappear, improve, stay the same or get worse?",
+      "group": "Causality detail",
+      "purpose": "Reuse for mood contributors; the mood-worded items require explicitly labelled adaptations before being used as psychosis-causality evidence.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "MED02",
+      "title": "Timing",
+      "page": 18,
+      "text": "Did the change in mood, sleep or energy begin after that medicine was started or changed?",
+      "group": "Causality detail",
+      "purpose": "Reuse for mood contributors; the mood-worded items require explicitly labelled adaptations before being used as psychosis-causality evidence.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "MED03",
+      "title": "Dechallenge",
+      "page": 18,
+      "text": "Did anything improve when the medicine was reduced or stopped?",
+      "group": "Causality detail",
+      "purpose": "Reuse for mood contributors; the mood-worded items require explicitly labelled adaptations before being used as psychosis-causality evidence.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "MED04",
+      "title": "Independent episodes",
+      "page": 18,
+      "text": "Have you had similar episodes even when you were not taking that medicine?",
+      "group": "Causality detail",
+      "purpose": "Reuse for mood contributors; the mood-worded items require explicitly labelled adaptations before being used as psychosis-causality evidence.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "MEDC02",
+      "title": "Focused medical history",
+      "page": 19,
+      "text": "Have you recently had problems with your thyroid, hormones, seizures, a head injury, stroke, serious infection, autoimmune illness or another major medical condition?",
+      "group": "Causality detail",
+      "purpose": "Reuse for mood contributors; the mood-worded items require explicitly labelled adaptations before being used as psychosis-causality evidence.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "MEDC03",
+      "title": "Neurological red flags",
+      "page": 19,
+      "text": "Have you recently developed memory problems, confusion, fainting, seizures, weakness, unusual movements or another new neurological symptom?",
+      "group": "Causality detail",
+      "purpose": "Reuse for mood contributors; the mood-worded items require explicitly labelled adaptations before being used as psychosis-causality evidence.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "MEDC04",
+      "title": "Treatment relationship",
+      "page": 19,
+      "text": "Did treating the medical problem change the mood symptoms?",
+      "group": "Causality detail",
+      "purpose": "Reuse for mood contributors; the mood-worded items require explicitly labelled adaptations before being used as psychosis-causality evidence.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "MEDC05",
+      "title": "First episode / later onset",
+      "page": 19,
+      "text": "Is this the first time in your life anything like this has happened?",
+      "group": "Causality detail",
+      "purpose": "Reuse for mood contributors; the mood-worded items require explicitly labelled adaptations before being used as psychosis-causality evidence.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "AD01",
+      "title": "Activation after antidepressant",
+      "page": 18,
+      "text": "After starting or increasing an antidepressant, did you become much more energetic, need much less sleep, talk faster, become unusually confident, irritable or impulsive?",
+      "group": "Causality detail",
+      "purpose": "Reuse for mood contributors; the mood-worded items require explicitly labelled adaptations before being used as psychosis-causality evidence.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "AD02",
+      "title": "Persistence",
+      "page": 18,
+      "text": "Did those changes continue after the medicine was stopped or reduced?",
+      "group": "Causality detail",
+      "purpose": "Reuse for mood contributors; the mood-worded items require explicitly labelled adaptations before being used as psychosis-causality evidence.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "SR01",
+      "title": "Passive death wish",
+      "page": 15,
+      "text": "Have you been wishing you could go to sleep and not wake up, or wishing you were no longer alive?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "SR09",
+      "title": "Impulsivity",
+      "page": 15,
+      "text": "Do you feel you might act suddenly without being able to stop yourself?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "VR01",
+      "title": "Thoughts of harming others",
+      "page": 16,
+      "text": "Have you been thinking about seriously hurting someone?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "VR02",
+      "title": "Specific target",
+      "page": 16,
+      "text": "Is there a particular person you are thinking about?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "VR03",
+      "title": "Plan",
+      "page": 16,
+      "text": "Have you thought about how you would do it?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "VR04",
+      "title": "Intent",
+      "page": 16,
+      "text": "Do you feel you might actually act on it?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "VR05",
+      "title": "Access to means",
+      "page": 16,
+      "text": "Do you have access to anything you could use to seriously hurt that person?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "VR06",
+      "title": "Recent violence",
+      "page": 17,
+      "text": "Have you threatened, attacked or seriously hurt anyone recently?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "VR07",
+      "title": "Past serious violence",
+      "page": 17,
+      "text": "Have you seriously hurt someone in the past?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "VR08",
+      "title": "Command experiences",
+      "page": 17,
+      "text": "Are you hearing or experiencing anything telling you to hurt someone?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "VR09",
+      "title": "Impulse control",
+      "page": 17,
+      "text": "Do you feel in control of your anger and actions right now?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "VR10",
+      "title": "Current environment",
+      "page": 17,
+      "text": "Who is with you right now?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "CAT01",
+      "title": "Marked immobility",
+      "page": 14,
+      "text": "During this episode, were there times when you barely moved or stayed in one position for a very long time?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "CAT02",
+      "title": "Mutism",
+      "page": 14,
+      "text": "Were there times when you stopped speaking even though you were awake?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "CAT03",
+      "title": "Repeated / imitative behavior",
+      "page": 14,
+      "text": "Did anyone notice unusual repeated movements, copying other people's movements or repeating their words?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "CAT04",
+      "title": "Episode relationship",
+      "page": 14,
+      "text": "Did these changes begin and improve along with the mood episode, or did they follow a different course?",
+      "group": "Conditional safety and catatonia",
+      "purpose": "Ask only for indicated safety/clinical concerns; preserve existing suicide items and do not make all extra safety questions universal.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    },
+    {
+      "id": "CLARIFY",
+      "title": "One neutral clarification",
+      "page": 22,
+      "text": "Earlier it sounded as though one thing was true, but later you described something a little different. Which description feels closer to what actually happened?",
+      "group": "Contradiction clarification",
+      "purpose": "Clarify conflicting answers, then preserve unresolved conflict rather than forcing a value.",
+      "origin": "supplied inventory PDF",
+      "live_today": false,
+      "repo_inventory": true,
+      "role": "patient",
+      "approval_status": "document draft; clinical sign-off not verified"
+    }
+  ],
+  "proposed_questions": [
+    {
+      "id": "PX01",
+      "title": "General lifetime psychosis screen",
+      "text": "Have there ever been times, even when your mood felt usual, when you heard or saw things other people did not, or had unusual experiences or beliefs that were difficult to explain?",
+      "gate": "All intakes unless equivalent scoped evidence already exists",
+      "purpose": "Detect psychosis even with negative mood/activation gates",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX02",
+      "title": "Current versus historical psychosis",
+      "text": "Are those unusual experiences happening now, or were they only in the past?",
+      "gate": "PX01/P01 positive or uncertain",
+      "purpose": "Do not use lifetime B22 as proof of current psychosis",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX03",
+      "title": "Psychosis onset",
+      "text": "When did those unusual experiences first begin in that period?",
+      "gate": "Psychosis pathway, for each important episode",
+      "purpose": "Approximate onset/date interval",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX04",
+      "title": "Persistence and duration",
+      "text": "During that period, how often did those experiences happen, and for how long did they continue?",
+      "gate": "Psychosis pathway",
+      "purpose": "Frequency and persistence; clarify duration cutoffs only when needed",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX05",
+      "title": "Mood–psychosis onset order",
+      "text": "In that period, which began first: the unusual experiences or the changes in mood and energy, and about how far apart did they start?",
+      "gate": "Mood and psychosis both reported",
+      "purpose": "Same-episode sequence and approximate onset gap",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX06",
+      "title": "Concurrent duration",
+      "text": "For roughly how long were the unusual experiences and the major mood changes both present at the same time?",
+      "gate": "Mood and psychosis both reported",
+      "purpose": "Duration of overlap, not merely ever co-occurring",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX07",
+      "title": "Duration outside mood changes",
+      "text": "When your mood and energy returned to usual, how long did the unusual experiences carry on?",
+      "gate": "P03 YES/UNSURE",
+      "purpose": "Operationalize the duration clarification already requested in the PDF; does not itself diagnose F25",
+      "origin": "adaptation",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX08",
+      "title": "Voice characteristics",
+      "text": "Did any voices comment on what you were doing, or talk to one another about you?",
+      "gate": "Voices reported",
+      "purpose": "WHO schizophrenia-characteristic phenomena; clinician verifies interpretation",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX09",
+      "title": "Thought interference",
+      "text": "Did you feel that thoughts were being put into your mind, taken away, or heard by other people?",
+      "gate": "Psychosis characterization when indicated",
+      "purpose": "Thought interference/broadcasting; distinguish intrusive thoughts and culturally shared beliefs",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX10",
+      "title": "Passivity/control experiences",
+      "text": "Did you feel that an outside force was controlling your actions, movements or feelings?",
+      "gate": "Psychosis characterization when indicated",
+      "purpose": "Passivity/control; requires context and clinician confirmation",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX11",
+      "title": "Belief content and certainty",
+      "text": "Could you describe the belief, how certain it felt, and whether people in your community or culture would usually share it?",
+      "gate": "Unusual beliefs reported",
+      "purpose": "Content, conviction and cultural context; never equate unusual beliefs alone with delusions",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX12",
+      "title": "Psychosis outside substances/medicines",
+      "text": "Have these unusual experiences also happened during a period when you were not using that substance or taking that medicine?",
+      "gate": "Relevant exposure reported",
+      "purpose": "Independence; scope to each named exposure and episode",
+      "origin": "adaptation",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX13",
+      "title": "Psychosis exposure timing",
+      "text": "Did those unusual experiences begin before or after the substance use or medicine change?",
+      "gate": "Relevant exposure reported",
+      "purpose": "Timing; separate use, dose change, intoxication and withdrawal",
+      "origin": "adaptation",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX14",
+      "title": "Observed course after exposure change",
+      "text": "If the substance use or medicine changed afterward, what happened to the unusual experiences?",
+      "gate": "Exposure changed in the past",
+      "purpose": "Dechallenge/course evidence without recommending stopping medication or unsafe withdrawal",
+      "origin": "adaptation",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX15",
+      "title": "Psychosis medical relationship",
+      "text": "Did those unusual experiences begin around the time of the medical or neurological problem, and what happened when that problem was treated?",
+      "gate": "Medical contributor suspected",
+      "purpose": "Medical causal timeline; split into two turns when needed",
+      "origin": "adaptation",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "PX16",
+      "title": "Acute fluctuating confusion",
+      "text": "Did the confusion or difficulty paying attention begin suddenly, and has it been coming and going during the day?",
+      "gate": "MEDC03/confusion or collateral concern",
+      "purpose": "Delirium/medical safety branch; corroborate when the patient cannot answer reliably",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "MD01",
+      "title": "Depression frequency",
+      "text": "During that period, were these changes there for most of the day on most days, or only at particular times?",
+      "gate": "Positive depressive symptoms, scoped to symptom/episode",
+      "purpose": "Frequency is separate from presence and duration",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "MD02",
+      "title": "Self-confidence",
+      "text": "During that period, did you lose confidence in yourself compared with usual?",
+      "gate": "WHO depressive evidence unresolved",
+      "purpose": "Separate low self-esteem/confidence from guilt; do not split one ambiguous D14 YES into multiple criteria",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "MD03",
+      "title": "Future outlook",
+      "text": "During that period, did the future seem unusually bleak or hopeless to you?",
+      "gate": "WHO CDDG depressive evidence unresolved",
+      "purpose": "Capture a CDDG symptom absent as a distinct live item; profile-specific mapping",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "MD04",
+      "title": "Symptom intensity",
+      "text": "How strong was that symptom during that period, and how much did it interfere with what you could do?",
+      "gate": "Severity remains unresolved",
+      "purpose": "Symptom intensity, not a single global impairment-to-severity shortcut",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "AC01",
+      "title": "Social inhibition",
+      "text": "During that period, did you act in ways that ignored your usual social limits or felt inappropriate afterward?",
+      "gate": "WHO activation characterization unresolved",
+      "purpose": "WHO social disinhibition evidence; distinguish simple sociability",
+      "origin": "new",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    },
+    {
+      "id": "MX02",
+      "title": "Mixed symptom prominence",
+      "text": "For how long were both sets of changes prominent, and were they mixed together or switching within the same day?",
+      "gate": "MX01 positive/uncertain",
+      "purpose": "WHO mixed-episode prominence, pattern and duration; no DSM mixed-features shortcut",
+      "origin": "adaptation",
+      "approval_status": "proposed wording; not clinically approved",
+      "role": "patient"
+    }
+  ],
+  "phases": [
+    {
+      "n": 1,
+      "title": "Freeze the WHO policy and output contract",
+      "work": "Pin WHO ICD-10 2019; choose and version the WHO clinical criteria operationalization; reconcile the supplied DSM-oriented differential heuristics; register exact code titles and inclusion/exclusion rules. Mark every rule supported, clinician-gated or unsupported.",
+      "files": "New coding/who_icd10_2019.py; assessment_models.py; clinical specification and fixture catalogue",
+      "exit": "No CM-only code can be emitted. Every planned direction has required evidence, uncertainty behavior and coding/withholding rule.",
+      "depends": "None"
+    },
+    {
+      "n": 2,
+      "title": "Add episode-scoped evidence and correct present defects",
+      "work": "Introduce repeated question instances, current/past episode IDs, interval dates, symptom frequency/intensity, contradictions, source/verification and cause timelines. Correct D16/D17 with a versioned legacy adapter; remove current-duration cross-episode override.",
+      "files": "session.py, normalizer.py, mood_mvp_questions.py, new evidence.py and episodes.py",
+      "exit": "Separate past/current episodes cannot donate criteria to one another; unsure never becomes absent; contradictory duration stays unresolved.",
+      "depends": "1"
+    },
+    {
+      "n": 3,
+      "title": "Ship one complete Mood–Psychosis vertical slice",
+      "work": "Add independent psychosis entry, P01–P03, selected chronology, causal and delirium/safety branches; implement candidate mood-psychotic, schizoaffective, primary psychosis, substance/medication and medical directions with guarded codes. Keep patient/clinician/collateral observations distinct.",
+      "files": "interviewer.py, new interview_route_v2.py, psychosis_rules.py, causal_rules.py, safety.py; selected question specs",
+      "exit": "All five requested bridge families work from actual interview turns through explanations, missing criteria, safety and a code or explicit withholding reason. P03 alone cannot select F25.",
+      "depends": "1–2"
+    },
+    {
+      "n": 4,
+      "title": "Complete mood episode and WHO coding coverage",
+      "work": "Implement WHO depressive severity, activation, single-versus-recurrent course and bipolar history; attach current psychosis. Add mixed/remission only after their extra evidence and tests exist.",
+      "files": "New mood_episode_rules.py, diagnosis_selector.py, coding_rules.py; mood_rules.py compatibility adapter",
+      "exit": "F30/F31/F32/F33 selection tracks actual episode history and current state. The existing eight labels are not treated as a complete future diagnosis catalogue.",
+      "depends": "2–3"
+    },
+    {
+      "n": 5,
+      "title": "Persist and show the same authoritative assessment everywhere",
+      "work": "Store immutable evidence/assessment versions, separate safety and review amendments, and cached run identity. Update APIs, doctor CDS, patient progress, clinician review and both persistence paths. Constrain narrative to deterministic results.",
+      "files": "clinical.py, packet.py, notes.py, db.py, schema.sql, app.py; doctor pages, patient module/progress code, reference dashboard",
+      "exit": "Reload preserves the original assessment and clinician changes; code/reasons agree across API, console and packet; clinician-only data is not exposed as patient content.",
+      "depends": "Contracts from 1; integrate 2–4"
+    },
+    {
+      "n": 6,
+      "title": "Validate the integrated flow and release incrementally",
+      "work": "Clinical fixtures, uncertainty/boundary tests, extraction evaluations, real-route simulations, authenticated API, Postgres reload, UI and safety failure paths. Shadow compare old/new results under a version flag before enabling the new route.",
+      "files": "backend/tests new assessment suites; transcript fixtures; end-to-end scripts; release configuration",
+      "exit": "All acceptance cases below pass for the chosen profile; clinical reviewers accept the criteria, wording and observed outputs. Technical success alone is not clinical validation.",
+      "depends": "3–5"
+    }
+  ],
+  "acceptance_cases": [
+    {
+      "case": "First current mania, no prior episode",
+      "expected": "F30.1/F30.2 as evidence supports; never automatic F31."
+    },
+    {
+      "case": "Past mania plus current depression",
+      "expected": "Current bipolar depression category, not historical current-mania code."
+    },
+    {
+      "case": "Past activation with no current syndrome",
+      "expected": "No invented current episode; evaluate supported remission/unspecified policy."
+    },
+    {
+      "case": "Bipolar II phenotype",
+      "expected": "WHO F31.8 with subtype detail, never F31.81."
+    },
+    {
+      "case": "One versus repeated depressive episodes",
+      "expected": "F32 versus F33 only after episode separation is supported."
+    },
+    {
+      "case": "WHO mild/moderate/severe depression boundaries",
+      "expected": "Profile-specific symptom balance/intensity; global F07 alone cannot select severity."
+    },
+    {
+      "case": "Depression duration contradictory or belongs to another episode",
+      "expected": "Clarify; no M03 override across episodes."
+    },
+    {
+      "case": "Current versus historical psychosis",
+      "expected": "Historical B22 cannot supply current psychosis for a code."
+    },
+    {
+      "case": "Mood-only psychosis with non-schizophrenic characterization",
+      "expected": "Appropriate psychotic mood category if full requirements hold."
+    },
+    {
+      "case": "Characteristic schizophrenic plus affective syndrome in the same episode",
+      "expected": "Assess WHO F25 even when no mood-free psychosis interval is reported."
+    },
+    {
+      "case": "Psychosis outside mood, no qualifying affective syndrome",
+      "expected": "Primary psychosis differential, not automatic F25."
+    },
+    {
+      "case": "P03 YES but psychosis syndrome/timing incomplete",
+      "expected": "Differential and code withholding, not F25 by shortcut."
+    },
+    {
+      "case": "WHO schizophrenia duration boundary and uncertain duration",
+      "expected": "Profile-specific duration; do not import a DSM six-month rule."
+    },
+    {
+      "case": "Acute brief psychosis",
+      "expected": "F23 candidate only with required onset/course/exclusions; follow-up plan for changing diagnosis."
+    },
+    {
+      "case": "Established nonorganic psychosis, subtype unknown",
+      "expected": "F29 only when supported; never to hide unknown medical causality."
+    },
+    {
+      "case": "Substance exposure but psychosis predates it",
+      "expected": "Primary psychosis remains possible; exposure alone does not choose induced psychosis."
+    },
+    {
+      "case": "Substance onset/withdrawal plausibly precedes psychosis",
+      "expected": "Agent-specific causality assessment and valid F1x.5 where supported."
+    },
+    {
+      "case": "Several substances or unidentified agent",
+      "expected": "No invented dominant agent or automatic F19.5."
+    },
+    {
+      "case": "Medication timing uncertain or independent psychosis present",
+      "expected": "Medication-associated differential and code withheld as appropriate."
+    },
+    {
+      "case": "Medical disease present without causal evidence",
+      "expected": "No automatic F06.0/F06.2."
+    },
+    {
+      "case": "Medical evidence supports hallucinosis or delusional syndrome",
+      "expected": "Correct F06 phenotype and record the underlying condition."
+    },
+    {
+      "case": "Fluctuating attention or consciousness",
+      "expected": "Suspected delirium/medical escalation; routine diagnostic questions pause."
+    },
+    {
+      "case": "Command self-harm/violence or severe inability to care for self",
+      "expected": "Structured safety escalation persists despite reassuring SR13 where stronger triggers apply."
+    },
+    {
+      "case": "Depression and activation co-occur",
+      "expected": "Mixed screen leads to prominence/duration/history assessment; MX01 alone cannot select F31.6."
+    },
+    {
+      "case": "Partial recovery versus remission",
+      "expected": "Correct residual/course metadata; no F32.4 or F32.5; no remission from REM01 alone."
+    },
+    {
+      "case": "Uncertain baseline, psychosis or causal answers",
+      "expected": "Four-state evidence and explicit indeterminate result, even after interview completion."
+    },
+    {
+      "case": "D16/D17 old and new records",
+      "expected": "Version-aware mapping, no blind reversal of stored old observations."
+    },
+    {
+      "case": "Culturally shared beliefs, sleep-related experiences, intrusive thoughts",
+      "expected": "No automatic psychotic endorsement from screen alone; clarification and clinician interpretation."
+    },
+    {
+      "case": "Narrative/model/scanner/database unavailable",
+      "expected": "Deterministic reasoning survives; scanner failure is visible and executes the configured safety fallback."
+    },
+    {
+      "case": "Clinician confirms/corrects/rejects/defers, then reload",
+      "expected": "Original evidence and AI assessment remain immutable; reviewer/time/reason persist."
+    }
+  ]
+}

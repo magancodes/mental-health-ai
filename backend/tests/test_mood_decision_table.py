@@ -4,6 +4,14 @@ from __future__ import annotations
 
 import unittest
 
+from karma.causality import evidence_hash, effective_reviews
+
+
+def _causal_review(answers, source):
+    return {source: {"decision": "LIKELY", "source": "clinician", "clinician_id": "test-clinician",
+                     "rationale": "Synthetic clinician-adjudicated cause", "evidence_hash": evidence_hash(answers)}}
+
+
 from karma.mood_rules import (
     build_clinician_cds,
     build_diagnosis_report,
@@ -25,6 +33,7 @@ def _mde_symptom_features(**overrides) -> dict:
         "appetite_change": "PRESENT",
         "concentration_or_indecision": "PRESENT",
         "depressive_symptoms_same_period": "YES",
+        "depressive_period_timing": "CURRENT",
         "depressive_episode_two_weeks": "YES",
         "functional_impairment": "CLEAR_BUT_MANAGEABLE",
     }
@@ -55,6 +64,8 @@ def _activation_core_features(**overrides) -> dict:
         "increased_goal_directed_activity": "ABSENT",
         "risky_or_high_consequence_activity": "ABSENT",
         "activation_baseline_change": "YES",
+        "activation_period_timing": "PAST",
+        "other_activation_periods": "NO",
         "activation_marked_impairment": "ABSENT",
         "activation_hospitalization": "ABSENT",
         "activation_psychosis": "ABSENT",
@@ -64,6 +75,63 @@ def _activation_core_features(**overrides) -> dict:
 
 
 class DecisionTableTests(unittest.TestCase):
+    def test_mania_requires_explicit_baseline_change(self):
+        for baseline, expected_status in (
+            ("YES", "met"),
+            ("NO", "not_met"),
+            ("UNSURE", "unknown_incomplete"),
+            (None, "unknown_incomplete"),
+        ):
+            with self.subTest(baseline=baseline):
+                features = {
+                    **_activation_core_features(
+                        activation_duration_days=10,
+                        activation_marked_impairment="PRESENT",
+                    ),
+                    **_cleared_exclusions(),
+                }
+                if baseline is None:
+                    features.pop("activation_baseline_change")
+                else:
+                    features["activation_baseline_change"] = baseline
+
+                mania = manic_gate_criteria(features)
+                self.assertEqual(mania["met"], baseline == "YES")
+                self.assertEqual(mania["status"], expected_status)
+                self.assertEqual(mania["observable_change"], baseline == "YES")
+                self.assertEqual(mania["baseline_change"], baseline)
+                self.assertEqual(
+                    "Bipolar I" in determine_diagnosis(features), baseline == "YES"
+                )
+
+    def test_mania_severity_does_not_bypass_baseline_change(self):
+        for severity in (
+            {"activation_duration_days": 2, "activation_hospitalization": "PRESENT"},
+            {"activation_duration_days": 2, "activation_psychosis": "PRESENT"},
+        ):
+            for baseline in ("YES", "NO", "UNSURE", None):
+                with self.subTest(severity=severity, baseline=baseline):
+                    features = {
+                        **_activation_core_features(**severity),
+                        **_cleared_exclusions(),
+                    }
+                    if baseline is None:
+                        features.pop("activation_baseline_change")
+                    else:
+                        features["activation_baseline_change"] = baseline
+                    self.assertEqual(manic_gate_criteria(features)["met"], baseline == "YES")
+                    self.assertEqual(
+                        "Bipolar I" in determine_diagnosis(features), baseline == "YES"
+                    )
+
+    def test_denied_baseline_change_does_not_become_mania_candidate(self):
+        features = _activation_core_features(
+            activation_duration_days=5,
+            activation_marked_impairment="PRESENT",
+            activation_baseline_change="NO",
+        )
+        self.assertEqual(manic_gate_criteria(features)["status"], "not_met")
+
     def test_row1_mdd_direction(self):
         features = {
             **_mde_symptom_features(),
@@ -158,10 +226,10 @@ class DecisionTableTests(unittest.TestCase):
             "possible_medical_condition_contribution": "NO",
         }
         self.assertEqual(
-            exclusion_gate_criteria(features)["status"],
-            "possible_causal",
+            exclusion_gate_criteria(features, effective_reviews(features, _causal_review(features, "substance")))["status"],
+            "likely_causal",
         )
-        self.assertEqual(determine_diagnosis(features), ["Causality hold"])
+        self.assertEqual(determine_diagnosis(features, _causal_review(features, "substance")), ["Causality hold"])
         # Causality also holds when mania would otherwise fire.
         mania_features = {
             **_activation_core_features(
@@ -173,7 +241,7 @@ class DecisionTableTests(unittest.TestCase):
             "possible_medical_condition_contribution": "NO",
         }
         self.assertTrue(manic_gate_criteria(mania_features)["met"])
-        self.assertEqual(determine_diagnosis(mania_features), ["Causality hold"])
+        self.assertEqual(determine_diagnosis(mania_features, _causal_review(mania_features, "substance")), ["Causality hold"])
 
     def test_row7_subthreshold_criteria_not_established(self):
         features = {
@@ -199,7 +267,84 @@ class DecisionTableTests(unittest.TestCase):
             ["Criteria not established"],
         )
 
-    def test_row8_psychosis_rejects_hypomania_evaluate_mania(self):
+    def test_short_psychotic_activation_meets_reference_mania_duration_gate(self):
+        for duration in (1, 3, 5, 6, "UNSURE", None):
+            with self.subTest(duration=duration):
+                features = {
+                    **_activation_core_features(
+                        activation_duration_days=duration,
+                        activation_psychosis="PRESENT",
+                    ),
+                    **_cleared_exclusions(),
+                }
+                if duration is None:
+                    features.pop("activation_duration_days")
+                mania = manic_gate_criteria(features)
+                self.assertTrue(mania["met"])
+                self.assertTrue(mania["duration_gate"])
+                self.assertEqual(mania["duration_exceptions"], ["psychosis"])
+                self.assertEqual(determine_diagnosis(features), ["Bipolar I"])
+                self.assertFalse(hypomanic_gate_criteria(features)["met"])
+
+    def test_mania_duration_boundary_and_hospitalization_exception(self):
+        for duration, hospitalization, psychosis, expected, exceptions in (
+            (6, "ABSENT", "ABSENT", False, []),
+            (7, "ABSENT", "ABSENT", True, []),
+            (3, "PRESENT", "ABSENT", True, ["hospitalization"]),
+            (3, "PRESENT", "PRESENT", True, ["hospitalization", "psychosis"]),
+            (7, "ABSENT", "PRESENT", True, []),
+            (5, "ABSENT", "UNCERTAIN", False, []),
+            (5, "ABSENT", None, False, []),
+        ):
+            with self.subTest(duration=duration, hospital=hospitalization, psychosis=psychosis):
+                features = _activation_core_features(
+                    activation_duration_days=duration,
+                    activation_hospitalization=hospitalization,
+                    activation_psychosis=psychosis,
+                    activation_marked_impairment="PRESENT",
+                )
+                mania = manic_gate_criteria(features)
+                self.assertEqual(mania["duration_gate"], expected)
+                self.assertEqual(mania["met"], expected)
+                self.assertEqual(mania["duration_exceptions"], exceptions)
+
+    def test_psychosis_exception_does_not_replace_other_mania_gates(self):
+        for missing_gate in (
+            {"increased_energy_or_activity": "ABSENT"},
+            {"elevated_or_expansive_mood": "ABSENT"},
+            {"grandiosity": "ABSENT", "pressured_or_increased_speech": "ABSENT"},
+            {"elevated_or_expansive_mood": "ABSENT", "irritable_mood": "PRESENT",
+             "racing_thoughts_or_flight_of_ideas": "ABSENT"},
+        ):
+            with self.subTest(missing_gate=missing_gate):
+                features = {
+                    **_activation_core_features(
+                        activation_duration_days=3,
+                        activation_psychosis="PRESENT",
+                        **missing_gate,
+                    ),
+                    **_cleared_exclusions(),
+                }
+                mania = manic_gate_criteria(features)
+                self.assertTrue(mania["duration_gate"])
+                self.assertFalse(mania["met"])
+                self.assertNotIn("Bipolar I", determine_diagnosis(features))
+
+    def test_short_psychotic_activation_still_respects_causality_hold(self):
+        for exclusion in _cleared_exclusions():
+            with self.subTest(exclusion=exclusion):
+                features = {
+                    **_activation_core_features(
+                        activation_duration_days=3,
+                        activation_psychosis="PRESENT",
+                    ),
+                    **_cleared_exclusions(),
+                    exclusion: "YES",
+                }
+                self.assertTrue(manic_gate_criteria(features)["met"])
+                self.assertEqual(determine_diagnosis(features, _causal_review(features, {"possible_substance_contribution": "substance", "possible_medication_contribution": "medication", "possible_medical_condition_contribution": "medical"}[exclusion])), ["Causality hold"])
+
+    def test_row8_psychosis_rejects_hypomania_and_establishes_mania(self):
         features = {
             **_activation_core_features(
                 activation_duration_days=5,
@@ -210,13 +355,15 @@ class DecisionTableTests(unittest.TestCase):
         hypo = hypomanic_gate_criteria(features)
         mania = manic_gate_criteria(features)
         self.assertFalse(hypo["met"])
-        self.assertTrue(hypo["candidate"] or hypo["status"] == "candidate")
-        self.assertFalse(mania["met"])
-        self.assertEqual(determine_diagnosis(features), ["Evaluate mania"])
+        self.assertFalse(hypo["candidate"])
+        self.assertEqual(hypo["status"], "not_met")
+        self.assertTrue(hypo["excluded_by_mania_severity"])
+        self.assertTrue(mania["met"])
+        self.assertEqual(determine_diagnosis(features), ["Bipolar I"])
         report = build_diagnosis_report(features)
         self.assertEqual(
             report["engine_result"],
-            "Hypomania rejected; evaluate mania",
+            "Bipolar I direction",
         )
 
     def test_row9_bipolar_i_longitudinal_precedence(self):
@@ -265,6 +412,10 @@ class DecisionTableTests(unittest.TestCase):
                 "associated_ok": True,
                 "associated_count": 4,
                 "severity": True,
+                "severity_state": "present",
+                "severity_findings": {"B20": "present", "B21": "absent", "B22": "absent"},
+                "period_scope_resolved": True,
+                "evidence_scope": "selected_activation_period",
                 "psychosis": False,
             },
         ), patch(
@@ -279,6 +430,8 @@ class DecisionTableTests(unittest.TestCase):
                 "associated_ok": True,
                 "associated_count": 4,
                 "mania_severity_present": False,
+                "severity_state": "absent",
+                "severity_findings": {"B20": "absent", "B21": "absent", "B22": "absent"},
                 "candidate": False,
                 "psychosis": False,
             },
@@ -372,6 +525,77 @@ class DecisionTableTests(unittest.TestCase):
 
 
 class CdsWiringTests(unittest.TestCase):
+    def test_session_and_cds_explain_short_psychotic_mania_duration_exception(self):
+        from karma.mood_mvp_questions import MVP_QUESTIONS
+        from karma.session import Session
+        from tests.test_mood_mvp_one_question import _mdd_session_answers
+
+        session = Session(answers=_mdd_session_answers())
+        feature_qids = {spec.feature: qid for qid, spec in MVP_QUESTIONS.items()}
+        for feature, value in _activation_core_features(
+            activation_duration_days=3,
+            activation_psychosis="PRESENT",
+        ).items():
+            session.store_normalized_answer(feature_qids[feature], normalized=value)
+        for qid, value in (("P01", "PRESENT"), ("P02", "YES"), ("P03", "NO")):
+            session.store_normalized_answer(qid, normalized=value)
+        self.assertTrue(session.mvp_complete())
+        report = session.finalize_diagnosis()
+        self.assertEqual(report["primary"], "Bipolar I")
+        self.assertTrue(report["provisional"])
+        self.assertEqual(report["criteria"]["manic_episode"]["duration_days"], 3)
+        cds = build_clinician_cds(session.answers)
+        self.assertEqual(cds["primary"], report["primary"])
+        gate_row = next(
+            item for item in cds["activation"]["items"]
+            if item["text"].startswith("Mania duration gate:")
+        )
+        self.assertTrue(gate_row["ok"])
+        self.assertIn("psychosis exception", gate_row["text"])
+
+    def test_session_and_cds_preserve_baseline_change_result(self):
+        from karma.mood_mvp_questions import MVP_QUESTIONS
+        from karma.session import Session
+        from tests.test_mood_mvp_one_question import _mdd_session_answers
+
+        feature_qids = {spec.feature: qid for qid, spec in MVP_QUESTIONS.items()}
+        for baseline, expected_status in (
+            ("YES", "met"),
+            ("NO", "not_met"),
+            ("UNSURE", "unknown_incomplete"),
+            (None, "unknown_incomplete"),
+        ):
+            with self.subTest(baseline=baseline):
+                session = Session(answers=_mdd_session_answers())
+                activation = _activation_core_features(
+                    activation_duration_days=10,
+                    activation_marked_impairment="PRESENT",
+                )
+                for feature, value in activation.items():
+                    session.store_normalized_answer(feature_qids[feature], normalized=value)
+                if baseline is None:
+                    session.answers.pop("B04")
+                else:
+                    session.store_normalized_answer("B04", normalized=baseline)
+
+                self.assertEqual(session.mvp_complete(), baseline is not None)
+                report = session.finalize_diagnosis()
+                self.assertEqual(report["statuses"]["mania"], expected_status)
+                self.assertEqual(report["primary"] == "Bipolar I", baseline == "YES")
+                cds = build_clinician_cds(session.answers)
+                self.assertEqual(cds["statuses"]["mania"], expected_status)
+                self.assertEqual(cds["primary"], report["primary"])
+                baseline_row = next(
+                    item for item in cds["activation"]["items"] if "B04" in item["text"]
+                )
+                self.assertEqual(baseline_row["ok"], baseline == "YES")
+                expected_word = {
+                    "YES": "confirmed", "NO": "denied", "UNSURE": "uncertain", None: "not asked"
+                }[baseline]
+                self.assertIn(expected_word, baseline_row["text"])
+                if baseline != "YES":
+                    self.assertTrue(any("B04" in item for item in cds["unresolved"]))
+
     def test_cds_exposes_statuses_and_engine_result(self):
         features = {
             **_mde_symptom_features(),

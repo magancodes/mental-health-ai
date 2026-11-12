@@ -19,43 +19,39 @@
   font-display: swap;
 }
 
-/* Optional licensed Gilroy override */
+/* Use installed Gilroy if available; otherwise use the bundled Poppins.
+   Add URL sources here only after adding licensed font files to public/fonts. */
 @font-face {
   font-family: "Gilroy";
-  src: local("Gilroy Light"),
-       url("/fonts/Gilroy/Gilroy-Light.woff2") format("woff2");
+  src: local("Gilroy Light");
   font-weight: 300;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Gilroy";
-  src: local("Gilroy"),
-       url("/fonts/Gilroy/Gilroy-Regular.woff2") format("woff2");
+  src: local("Gilroy"), local("Gilroy Regular");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Gilroy";
-  src: local("Gilroy Medium"),
-       url("/fonts/Gilroy/Gilroy-Medium.woff2") format("woff2");
+  src: local("Gilroy Medium");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Gilroy";
-  src: local("Gilroy SemiBold"),
-       url("/fonts/Gilroy/Gilroy-SemiBold.woff2") format("woff2");
+  src: local("Gilroy SemiBold");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Gilroy";
-  src: local("Gilroy Bold"),
-       url("/fonts/Gilroy/Gilroy-Bold.woff2") format("woff2");
+  src: local("Gilroy Bold");
   font-weight: 700;
   font-style: normal;
   font-display: swap;

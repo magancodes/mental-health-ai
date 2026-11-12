@@ -1,0 +1,163 @@
+[
+  {
+    "gate": "M00",
+    "opens_question_ids": "M01; M02; M03; D01; D02; D03; B01",
+    "count": 7,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "D01",
+    "opens_question_ids": "D02; D03; D04; D10; D11; D12; D13; D14; D15; D16; D17; D18; D19; D20",
+    "count": 14,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "D02",
+    "opens_question_ids": "MEL01; MEL02; AT01; D19; D20",
+    "count": 5,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "D03",
+    "opens_question_ids": "B01; B02; B05; B07; B12; MX01",
+    "count": 6,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "D04",
+    "opens_question_ids": "D05; D06; D07; D08; D09; SL01",
+    "count": 6,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "D09",
+    "opens_question_ids": "B01; B02; ANX02; SL01",
+    "count": 4,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "D18",
+    "opens_question_ids": "SR01; SR02; SR03; SR04; SR05; SR06; SR07; SR08; SR09; SR10; SR11; SR12; SR13",
+    "count": 13,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "SR10",
+    "opens_question_ids": "P01; P02; P03",
+    "count": 3,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "B01",
+    "opens_question_ids": "B02; B03; B04; B05; B06; B07; B08; B09; B10; B11; B12; B13; B14; B15; B16; B17; B18; B19; B20; B21; B22",
+    "count": 21,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "B17",
+    "opens_question_ids": "VR01; VR02; VR03; VR04; VR05; VR06; VR07; VR08; VR09; VR10",
+    "count": 10,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "VR01",
+    "opens_question_ids": "VR02; VR03; VR04; VR05; VR06; VR07; VR08; VR09; VR10",
+    "count": 9,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "B22",
+    "opens_question_ids": "P01; P02; P03; P04",
+    "count": 4,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "P01",
+    "opens_question_ids": "P02; P03; P04",
+    "count": 3,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "MX01",
+    "opens_question_ids": "B01; B02; B07; B09; B16; D17; A03",
+    "count": 7,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "SEA01",
+    "opens_question_ids": "SEA02; SEA03",
+    "count": 2,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "PM01",
+    "opens_question_ids": "PM02; PM03; PM04",
+    "count": 3,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "CAT01",
+    "opens_question_ids": "CAT02; CAT03; CAT04",
+    "count": 3,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "SUB01",
+    "opens_question_ids": "SUB02; SUB03; SUB04",
+    "count": 3,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "MED01",
+    "opens_question_ids": "MED02; MED03; MED04; AD01",
+    "count": 4,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "AD01",
+    "opens_question_ids": "AD02; B01; B03; B04; B20",
+    "count": 5,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "MEDC01",
+    "opens_question_ids": "MEDC02; MEDC03; MEDC04; MEDC05",
+    "count": 4,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "TR01",
+    "opens_question_ids": "D04; B16; B17; A01",
+    "count": 4,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  },
+  {
+    "gate": "FH01",
+    "opens_question_ids": "FH02; FH03; FH04; FH05; FH06; FH07; FH08; FH09",
+    "count": 8,
+    "used_by_live_mvp_interviewer": false,
+    "note": "Legacy questions.PATHWAYS / routing.choose_next_question \u2014 not the Mood MVP turn path"
+  }
+]

@@ -115,7 +115,7 @@ class RoutingRulesTests(unittest.TestCase):
         session = Session()
         session.turns.append(Turn(role="user", text="That is everything"))
         session.answers = {
-            qid: answer("ABSENT") for qid in (*DEPRESSION_ORDER, *RULE_OUT_ORDER)
+            qid: answer("ABSENT") for qid in (*DEPRESSION_ORDER, "P01", *RULE_OUT_ORDER)
         }
 
         self.assertIsNone(session.next_question_id())

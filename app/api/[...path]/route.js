@@ -64,8 +64,13 @@ async function proxy(req, context) {
     const buf = Buffer.from(await res.arrayBuffer());
     return new Response(buf, { status: res.status, statusText: res.statusText, headers: out });
   } catch (err) {
+    const detail = err?.message === "fetch failed"
+      ? "Could not reach the Karma API. " + (process.env.VERCEL
+        ? "Check KARMA_BACKEND_URL and that the backend is running."
+        : "Start the backend with: cd backend && .venv/bin/python karma_main.py (default port 8790), or check KARMA_BACKEND_URL.")
+      : err?.message || "Could not reach the Karma API";
     return Response.json(
-      { detail: err?.message || "Could not reach the Karma API" },
+      { detail },
       { status: 502 }
     );
   }

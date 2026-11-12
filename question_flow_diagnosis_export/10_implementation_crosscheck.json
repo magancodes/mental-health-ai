@@ -1,0 +1,603 @@
+{
+  "sources_checked": [
+    "backend/karma/mood_mvp_questions.py",
+    "backend/karma/mood_rules.py",
+    "backend/karma/session.py",
+    "backend/karma/interviewer.py",
+    "backend/karma/clinical.py",
+    "backend/karma/notes.py",
+    "backend/karma/inventory.py",
+    "backend/tests/test_mood_decision_table.py",
+    "backend/tests/test_mood_mvp_one_question.py",
+    "backend/tests/test_adaptive_routing.py",
+    "backend/tests/test_open_gates_progress.py"
+  ],
+  "md_files_not_used_as_source_of_truth": [
+    "MOOD_MVP_FLOW_GRAPHS.md",
+    "MOOD_MVP_FEATURES.md",
+    "README.md"
+  ],
+  "pytest": {
+    "ok": true,
+    "summary": "51 passed in 0.09s",
+    "returncode": 0
+  },
+  "registry": {
+    "mvp_question_count": 46,
+    "ids": [
+      "B01",
+      "B02",
+      "B03",
+      "B04",
+      "B05",
+      "B06",
+      "B07",
+      "B08",
+      "B09",
+      "B11",
+      "B12",
+      "B13",
+      "B16",
+      "B20",
+      "B21",
+      "B22",
+      "D01",
+      "D02",
+      "D03",
+      "D04",
+      "D10",
+      "D11",
+      "D12",
+      "D14",
+      "D16",
+      "D17",
+      "D18",
+      "D19",
+      "D20",
+      "F07",
+      "M00",
+      "M03",
+      "MED01",
+      "MEDC01",
+      "SR02",
+      "SR03",
+      "SR04",
+      "SR05",
+      "SR06",
+      "SR07",
+      "SR08",
+      "SR10",
+      "SR11",
+      "SR12",
+      "SR13",
+      "SUB01"
+    ],
+    "all_routed_ids_in_registry": true,
+    "duplicate_features": {}
+  },
+  "live_call_path": {
+    "start": "interviewer.start_session \u2192 current_qid=M00",
+    "each_turn": "normalize current_qid only \u2192 Session.store_normalized_answer \u2192 update_clinical_state \u2192 Session.next_question_id \u2192 next_mvp_question \u2192 fixed bank ask",
+    "complete": "interviewer._maybe_complete \u2192 Session.finalize_diagnosis \u2192 doctor packet",
+    "not_used_for_mvp_turns": [
+      "routing.choose_next_question",
+      "questions.GATES / PATHWAY_IMPORTANT as live ask selector",
+      "questions.next_question"
+    ]
+  },
+  "gate_predicates_verified": {
+    "opens_safety_block": {
+      "PRESENT": true,
+      "ABSENT": false,
+      "UNCERTAIN": true,
+      "None": false
+    },
+    "opens_bipolar_block": {
+      "YES": true,
+      "NO": false,
+      "UNSURE": true,
+      "None": false
+    }
+  },
+  "example_routes_executed": {
+    "baseline_no_gates": {
+      "n": 20,
+      "ids": [
+        "M00",
+        "M03",
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D10",
+        "D11",
+        "D12",
+        "D14",
+        "D16",
+        "D17",
+        "D18",
+        "D19",
+        "D20",
+        "F07",
+        "B01",
+        "SUB01",
+        "MED01",
+        "MEDC01"
+      ]
+    },
+    "after_D18_PRESENT": {
+      "n": 29,
+      "ids": [
+        "M00",
+        "M03",
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D10",
+        "D11",
+        "D12",
+        "D14",
+        "D16",
+        "D17",
+        "D18",
+        "SR02",
+        "SR03",
+        "SR04",
+        "SR07",
+        "SR08",
+        "SR10",
+        "SR11",
+        "SR12",
+        "SR13",
+        "D19",
+        "D20",
+        "F07",
+        "B01",
+        "SUB01",
+        "MED01",
+        "MEDC01"
+      ]
+    },
+    "after_D18_ABSENT": {
+      "n": 20,
+      "ids": [
+        "M00",
+        "M03",
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D10",
+        "D11",
+        "D12",
+        "D14",
+        "D16",
+        "D17",
+        "D18",
+        "D19",
+        "D20",
+        "F07",
+        "B01",
+        "SUB01",
+        "MED01",
+        "MEDC01"
+      ]
+    },
+    "after_D18_UNCERTAIN": {
+      "n": 29,
+      "ids": [
+        "M00",
+        "M03",
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D10",
+        "D11",
+        "D12",
+        "D14",
+        "D16",
+        "D17",
+        "D18",
+        "SR02",
+        "SR03",
+        "SR04",
+        "SR07",
+        "SR08",
+        "SR10",
+        "SR11",
+        "SR12",
+        "SR13",
+        "D19",
+        "D20",
+        "F07",
+        "B01",
+        "SUB01",
+        "MED01",
+        "MEDC01"
+      ]
+    },
+    "after_B01_YES": {
+      "n": 35,
+      "ids": [
+        "M00",
+        "M03",
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D10",
+        "D11",
+        "D12",
+        "D14",
+        "D16",
+        "D17",
+        "D18",
+        "D19",
+        "D20",
+        "F07",
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07",
+        "B08",
+        "B09",
+        "B11",
+        "B12",
+        "B13",
+        "B16",
+        "B20",
+        "B21",
+        "B22",
+        "SUB01",
+        "MED01",
+        "MEDC01"
+      ]
+    },
+    "after_B01_NO": {
+      "n": 20,
+      "ids": [
+        "M00",
+        "M03",
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D10",
+        "D11",
+        "D12",
+        "D14",
+        "D16",
+        "D17",
+        "D18",
+        "D19",
+        "D20",
+        "F07",
+        "B01",
+        "SUB01",
+        "MED01",
+        "MEDC01"
+      ]
+    },
+    "after_B01_UNSURE": {
+      "n": 35,
+      "ids": [
+        "M00",
+        "M03",
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D10",
+        "D11",
+        "D12",
+        "D14",
+        "D16",
+        "D17",
+        "D18",
+        "D19",
+        "D20",
+        "F07",
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07",
+        "B08",
+        "B09",
+        "B11",
+        "B12",
+        "B13",
+        "B16",
+        "B20",
+        "B21",
+        "B22",
+        "SUB01",
+        "MED01",
+        "MEDC01"
+      ]
+    },
+    "safety_only_interrupt": {
+      "n": 9,
+      "ids": [
+        "SR02",
+        "SR03",
+        "SR04",
+        "SR07",
+        "SR08",
+        "SR10",
+        "SR11",
+        "SR12",
+        "SR13"
+      ]
+    },
+    "safety_with_plan_SR03_PRESENT": {
+      "n": 11,
+      "ids": [
+        "SR02",
+        "SR03",
+        "SR04",
+        "SR05",
+        "SR06",
+        "SR07",
+        "SR08",
+        "SR10",
+        "SR11",
+        "SR12",
+        "SR13"
+      ]
+    },
+    "safety_with_intent_only": {
+      "n": 10,
+      "ids": [
+        "SR02",
+        "SR03",
+        "SR04",
+        "SR06",
+        "SR07",
+        "SR08",
+        "SR10",
+        "SR11",
+        "SR12",
+        "SR13"
+      ]
+    },
+    "full_gates_D18_PRESENT_SR03_PRESENT_B01_YES": {
+      "n": 46,
+      "ids": [
+        "M00",
+        "M03",
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D10",
+        "D11",
+        "D12",
+        "D14",
+        "D16",
+        "D17",
+        "D18",
+        "SR02",
+        "SR03",
+        "SR04",
+        "SR05",
+        "SR06",
+        "SR07",
+        "SR08",
+        "SR10",
+        "SR11",
+        "SR12",
+        "SR13",
+        "D19",
+        "D20",
+        "F07",
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07",
+        "B08",
+        "B09",
+        "B11",
+        "B12",
+        "B13",
+        "B16",
+        "B20",
+        "B21",
+        "B22",
+        "SUB01",
+        "MED01",
+        "MEDC01"
+      ]
+    }
+  },
+  "diagnosis_fixtures_executed": [
+    {
+      "name": "empty",
+      "expected_primary": "Incomplete assessment",
+      "got_labels": [
+        "Incomplete assessment"
+      ],
+      "got_primary": "Incomplete assessment",
+      "engine_result": "Incomplete assessment; show criteria met/missing",
+      "statuses": {
+        "mde": "unknown_incomplete",
+        "mania": "unknown_incomplete",
+        "hypomania": "unknown_incomplete",
+        "exclusions": "unknown"
+      },
+      "match": true
+    },
+    {
+      "name": "MDD",
+      "expected_primary": "MDD",
+      "got_labels": [
+        "MDD"
+      ],
+      "got_primary": "MDD",
+      "engine_result": "MDD direction",
+      "statuses": {
+        "mde": "met",
+        "mania": "not_met",
+        "hypomania": "not_met",
+        "exclusions": "cleared"
+      },
+      "match": true
+    },
+    {
+      "name": "Causality_hold_YES",
+      "expected_primary": "Causality hold",
+      "got_labels": [
+        "Causality hold"
+      ],
+      "got_primary": "Causality hold",
+      "engine_result": "Primary mood diagnosis held for clinician causality review",
+      "statuses": {
+        "mde": "met",
+        "mania": "not_met",
+        "hypomania": "not_met",
+        "exclusions": "possible_causal"
+      },
+      "match": true
+    },
+    {
+      "name": "Causality_hold_UNSURE",
+      "expected_primary": "Causality hold",
+      "got_labels": [
+        "Causality hold"
+      ],
+      "got_primary": "Causality hold",
+      "engine_result": "Primary mood diagnosis held for clinician causality review",
+      "statuses": {
+        "mde": "met",
+        "mania": "not_met",
+        "hypomania": "not_met",
+        "exclusions": "unsure"
+      },
+      "match": true
+    },
+    {
+      "name": "Incomplete_missing_exclusion",
+      "expected_primary": "Incomplete assessment",
+      "got_labels": [
+        "Incomplete assessment"
+      ],
+      "got_primary": "Incomplete assessment",
+      "engine_result": "Incomplete assessment; show criteria met/missing",
+      "statuses": {
+        "mde": "met",
+        "mania": "not_met",
+        "hypomania": "not_met",
+        "exclusions": "unknown"
+      },
+      "match": true
+    },
+    {
+      "name": "Bipolar_I",
+      "expected_primary": "Bipolar I",
+      "got_labels": [
+        "Bipolar I"
+      ],
+      "got_primary": "Bipolar I",
+      "engine_result": "Bipolar I direction",
+      "statuses": {
+        "mde": "unknown_incomplete",
+        "mania": "met",
+        "hypomania": "candidate",
+        "exclusions": "cleared"
+      },
+      "match": true
+    },
+    {
+      "name": "Bipolar_II",
+      "expected_primary": "Bipolar II",
+      "got_labels": [
+        "Bipolar II"
+      ],
+      "got_primary": "Bipolar II",
+      "engine_result": "Bipolar II direction",
+      "statuses": {
+        "mde": "met",
+        "mania": "not_met",
+        "hypomania": "met",
+        "exclusions": "cleared"
+      },
+      "match": true
+    },
+    {
+      "name": "Longitudinal_review",
+      "expected_primary": "Longitudinal review",
+      "got_labels": [
+        "Longitudinal review"
+      ],
+      "got_primary": "Longitudinal review",
+      "engine_result": "Bipolar II not established; needs further longitudinal review",
+      "statuses": {
+        "mde": "unknown_incomplete",
+        "mania": "not_met",
+        "hypomania": "met",
+        "exclusions": "cleared"
+      },
+      "match": true
+    },
+    {
+      "name": "Evaluate_mania",
+      "expected_primary": "Evaluate mania",
+      "got_labels": [
+        "Evaluate mania"
+      ],
+      "got_primary": "Evaluate mania",
+      "engine_result": "Hypomania rejected; evaluate mania",
+      "statuses": {
+        "mde": "unknown_incomplete",
+        "mania": "candidate",
+        "hypomania": "candidate",
+        "exclusions": "cleared"
+      },
+      "match": true
+    }
+  ],
+  "session_finalize_overlays_executed": [
+    {
+      "case": "SR13_ABSENT_after_interrupt",
+      "primary": "Safety urgent",
+      "safety_disposition": "urgent_stop",
+      "engine_result": "Safety urgent \u2014 interview stopped; clinician follow-up required"
+    },
+    {
+      "case": "safety_only_without_SR13_disposition",
+      "primary": "Safety triggered",
+      "safety_disposition": null,
+      "engine_result": "Safety triggered"
+    }
+  ],
+  "catalog_vs_code": {
+    "export_ids_match_mvp_questions": true,
+    "feature_mismatches": [],
+    "text_mismatches": []
+  },
+  "corrections_vs_prior_export_assumptions": [
+    "Safety urgent / Safety triggered are Session.finalize_diagnosis overlays, not determine_diagnosis outputs.",
+    "exclusion UNSURE is status 'unsure' (not 'unknown'); unanswered is 'unknown'.",
+    "inventory PATHWAYS / adaptive choose_next_question are NOT the live Mood MVP ask path.",
+    "RULE_OUT_FOLLOWUPS exist in mood_mvp_questions notes but are not asked on mvp_route.",
+    "MOOD_MVP_*.md files were not used as source; they are included only as optional copies."
+  ],
+  "mde_shared_domain_count_check": {
+    "present_features": 8,
+    "count_mde_domains": 6,
+    "expected": 6,
+    "ok": true
+  },
+  "all_diagnosis_fixtures_passed": true,
+  "fixture_failures": []
+}

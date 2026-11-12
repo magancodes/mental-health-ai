@@ -1,0 +1,146 @@
+[
+  {
+    "name": "empty",
+    "expected_primary": "Incomplete assessment",
+    "got_labels": [
+      "Incomplete assessment"
+    ],
+    "got_primary": "Incomplete assessment",
+    "engine_result": "Incomplete assessment; show criteria met/missing",
+    "statuses": {
+      "mde": "unknown_incomplete",
+      "mania": "unknown_incomplete",
+      "hypomania": "unknown_incomplete",
+      "exclusions": "unknown"
+    },
+    "match": true
+  },
+  {
+    "name": "MDD",
+    "expected_primary": "MDD",
+    "got_labels": [
+      "MDD"
+    ],
+    "got_primary": "MDD",
+    "engine_result": "MDD direction",
+    "statuses": {
+      "mde": "met",
+      "mania": "not_met",
+      "hypomania": "not_met",
+      "exclusions": "cleared"
+    },
+    "match": true
+  },
+  {
+    "name": "Causality_hold_YES",
+    "expected_primary": "Causality hold",
+    "got_labels": [
+      "Causality hold"
+    ],
+    "got_primary": "Causality hold",
+    "engine_result": "Primary mood diagnosis held for clinician causality review",
+    "statuses": {
+      "mde": "met",
+      "mania": "not_met",
+      "hypomania": "not_met",
+      "exclusions": "possible_causal"
+    },
+    "match": true
+  },
+  {
+    "name": "Causality_hold_UNSURE",
+    "expected_primary": "Causality hold",
+    "got_labels": [
+      "Causality hold"
+    ],
+    "got_primary": "Causality hold",
+    "engine_result": "Primary mood diagnosis held for clinician causality review",
+    "statuses": {
+      "mde": "met",
+      "mania": "not_met",
+      "hypomania": "not_met",
+      "exclusions": "unsure"
+    },
+    "match": true
+  },
+  {
+    "name": "Incomplete_missing_exclusion",
+    "expected_primary": "Incomplete assessment",
+    "got_labels": [
+      "Incomplete assessment"
+    ],
+    "got_primary": "Incomplete assessment",
+    "engine_result": "Incomplete assessment; show criteria met/missing",
+    "statuses": {
+      "mde": "met",
+      "mania": "not_met",
+      "hypomania": "not_met",
+      "exclusions": "unknown"
+    },
+    "match": true
+  },
+  {
+    "name": "Bipolar_I",
+    "expected_primary": "Bipolar I",
+    "got_labels": [
+      "Bipolar I"
+    ],
+    "got_primary": "Bipolar I",
+    "engine_result": "Bipolar I direction",
+    "statuses": {
+      "mde": "unknown_incomplete",
+      "mania": "met",
+      "hypomania": "candidate",
+      "exclusions": "cleared"
+    },
+    "match": true
+  },
+  {
+    "name": "Bipolar_II",
+    "expected_primary": "Bipolar II",
+    "got_labels": [
+      "Bipolar II"
+    ],
+    "got_primary": "Bipolar II",
+    "engine_result": "Bipolar II direction",
+    "statuses": {
+      "mde": "met",
+      "mania": "not_met",
+      "hypomania": "met",
+      "exclusions": "cleared"
+    },
+    "match": true
+  },
+  {
+    "name": "Longitudinal_review",
+    "expected_primary": "Longitudinal review",
+    "got_labels": [
+      "Longitudinal review"
+    ],
+    "got_primary": "Longitudinal review",
+    "engine_result": "Bipolar II not established; needs further longitudinal review",
+    "statuses": {
+      "mde": "unknown_incomplete",
+      "mania": "not_met",
+      "hypomania": "met",
+      "exclusions": "cleared"
+    },
+    "match": true
+  },
+  {
+    "name": "Evaluate_mania",
+    "expected_primary": "Evaluate mania",
+    "got_labels": [
+      "Evaluate mania"
+    ],
+    "got_primary": "Evaluate mania",
+    "engine_result": "Hypomania rejected; evaluate mania",
+    "statuses": {
+      "mde": "unknown_incomplete",
+      "mania": "candidate",
+      "hypomania": "candidate",
+      "exclusions": "cleared"
+    },
+    "match": true
+  }
+]

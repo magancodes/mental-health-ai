@@ -56,6 +56,8 @@ class Session:
     # Patient-facing journal card (plain language). Clinician note stays in `note`.
     patient_topic: str = ""
     patient_summary: str = ""
+    # Version/source evidence for patient prose, stored in existing intake JSON.
+    patient_journal_meta: dict[str, Any] = field(default_factory=dict)
     # Clinician-facing AI rationale explaining the rule-engine provisional result.
     # Populated once the Mood MVP route is 100% complete.
     cds_ai_rationale: dict[str, Any] | None = None
@@ -85,6 +87,7 @@ class Session:
     safety_disposition: str | None = None
     # Optional detail when disposition is urgent_stop: "no" | "uncertain"
     safety_sr13_detail: str | None = None
+    causality_reviews: dict[str, Any] = field(default_factory=dict)
     diagnosis: str | None = None
     diagnosis_report: dict[str, Any] | None = None
     # Adaptive router audit trail (question_id, reason_code, …).
@@ -158,6 +161,15 @@ class Session:
         if question_id not in MVP_QUESTIONS:
             raise KeyError(f"Unknown Mood MVP question: {question_id}")
         spec = MVP_QUESTIONS[question_id]
+        # A prior diagnosis or narrative must not conceal changed exposure or
+        # timeline evidence. Clinician reviews remain stored but hashes go stale.
+        self.diagnosis = None
+        self.diagnosis_report = None
+        self.cds_ai_rationale = None
+        self.doctor_packet = None
+        self.patient_summary = ""
+        self.patient_topic = ""
+        self.patient_journal_meta = {}
         self.answers[question_id] = {
             "value": normalized,
             "evidence": evidence or "",
@@ -287,7 +299,7 @@ class Session:
                 "trigger_response": self.safety_trigger_response,
                 "bipolar_block_open": self.bipolar_block_open,
                 "features": dict(self.features),
-                "criteria": build_diagnosis_report(self.answers).get("criteria"),
+                "criteria": build_diagnosis_report(self.answers, self.causality_reviews).get("criteria"),
             }
             self.diagnosis_report = report
             self.diagnosis = "Safety urgent"
@@ -316,13 +328,13 @@ class Session:
                 "trigger_response": self.safety_trigger_response,
                 "bipolar_block_open": self.bipolar_block_open,
                 "features": dict(self.features),
-                "criteria": build_diagnosis_report(self.answers).get("criteria"),
+                "criteria": build_diagnosis_report(self.answers, self.causality_reviews).get("criteria"),
             }
             self.diagnosis_report = report
             self.diagnosis = "Safety triggered"
             return report
 
-        report = build_diagnosis_report(self.answers)
+        report = build_diagnosis_report(self.answers, self.causality_reviews)
         if self.safety_triggered or self.safety_disposition == "continue":
             report = dict(report)
             report["safety_triggered"] = True
@@ -355,6 +367,7 @@ class Session:
             "bipolar_block_open": self.bipolar_block_open,
             "safety_block_open": self.safety_block_open,
             "diagnosis": self.diagnosis if self.complete else None,
+            "assessment_status": (self.diagnosis_report or {}).get("assessment_status") if self.complete else None,
         }
 
     def to_public(self) -> dict[str, Any]:
@@ -365,6 +378,7 @@ class Session:
             "answers": self.answers,
             "asked_order": list(self.asked_order),
             "features": self.features,
+            "causality_reviews": self.causality_reviews,
             "safety_flags": self.safety_flags,
             "safety_triggered": self.safety_triggered,
             "safety_trigger_evidence": self.safety_trigger_evidence,

@@ -954,6 +954,52 @@ async def clinician_ask(
     return {"answer": answer, "session_id": session.id}
 
 
+@app.post("/api/clinician/session/{session_id}/causality-review")
+async def clinician_causality_review(
+    session_id: str,
+    payload: dict | None = None,
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
+    from datetime import datetime, timezone
+    from copy import deepcopy
+    from karma.causality import SOURCES, DECISIONS, evidence_hash
+    from karma.notes import refresh_and_save
+
+    user = require_staff(authorization, x_karma_token)
+    if user.role != "clinician":
+        raise HTTPException(403, "causality decisions require a clinician")
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
+    payload = payload or {}
+    source, decision = payload.get("source"), payload.get("decision")
+    rationale = payload.get("rationale")
+    rationale = rationale.strip() if isinstance(rationale, str) else ""
+    if not isinstance(source, str) or not isinstance(decision, str) or source not in SOURCES or decision not in DECISIONS or not rationale or len(rationale) > 2000:
+        raise HTTPException(400, "valid source, LIKELY/UNLIKELY/UNRESOLVED decision and rationale (1–2000 characters) required")
+    snapshot = evidence_hash(session.answers)
+    if payload.get("evidence_hash") != snapshot:
+        raise HTTPException(409, "Evidence changed; reload and review the current answers")
+    staged = deepcopy(session)
+    staged.causality_reviews[source] = {
+        "source": "clinician", "decision": decision, "rationale": rationale,
+        "clinician_id": user.id, "clinician_name": user.name,
+        "reviewed_at": datetime.now(timezone.utc).isoformat(), "evidence_hash": snapshot,
+    }
+    staged.cds_ai_rationale = None
+    staged.doctor_packet = None
+    staged.patient_summary = ""
+    staged.patient_topic = ""
+    report = staged.finalize_diagnosis()
+    try:
+        refresh_and_save(staged, require_persistence=True)
+    except Exception as exc:
+        raise HTTPException(503, "Causality review could not be confirmed saved; reload before retrying") from exc
+    session.__dict__.update(staged.__dict__)
+    RECORD_CACHE.pop(session.id, None)
+    return {"ok": True, "assessment": report, "review": session.causality_reviews[source]}
+
+
 @app.post("/api/clinician/session/{session_id}/sign-off")
 async def clinician_signoff(
     session_id: str,
@@ -1001,8 +1047,12 @@ async def clinician_annotation(
     session = _load_session(session_id)
     _clinician_owns(user, session)
     payload = payload or {}
-    action = (payload.get("action") or "note").strip()
-    from karma.notes import save_annotation
+    from karma.notes import ANNOTATION_ACTIONS, save_annotation
+
+    action = payload.get("action", "note")
+    if not isinstance(action, str) or action.strip() not in ANNOTATION_ACTIONS:
+        raise HTTPException(400, "supported annotation action required")
+    action = action.strip()
 
     meta = save_annotation(
         session.id,

@@ -1,0 +1,97 @@
+{
+  "MDE_symptom_met": {
+    "function": "mood_rules.mde_gate_criteria",
+    "requires": [
+      "count_mde_domains >= 5",
+      "depressed_mood OR anhedonia PRESENT",
+      "depressive_symptoms_same_period == YES",
+      "depressive_episode_two_weeks == YES OR current_mood_duration_days >= 14",
+      "functional_impairment not in {NONE_OR_MINIMAL, UNCERTAIN, None}"
+    ],
+    "met_flag_also_requires": "exclusions not possible_causal",
+    "domains": {
+      "depressed_mood": [
+        "D01"
+      ],
+      "anhedonia": [
+        "D02"
+      ],
+      "energy": [
+        "D03"
+      ],
+      "sleep": [
+        "D04"
+      ],
+      "appetite_or_weight": [
+        "D10",
+        "D11"
+      ],
+      "concentration": [
+        "D12"
+      ],
+      "worthlessness_or_guilt": [
+        "D14"
+      ],
+      "psychomotor": [
+        "D16",
+        "D17"
+      ],
+      "death_or_suicidality": [
+        "D18"
+      ]
+    }
+  },
+  "mania_met": {
+    "function": "mood_rules.manic_gate_criteria",
+    "requires": [
+      "B01 open (YES/UNSURE)",
+      "(elevated_or_expansive_mood OR irritable_mood) AND increased_energy_or_activity PRESENT",
+      "activation_duration_days >= 7 OR activation_hospitalization PRESENT",
+      "associated >= 3 (or >= 4 if irritable-only)",
+      "activation_marked_impairment OR hospitalization OR psychosis PRESENT"
+    ],
+    "associated_domains": {
+      "decreased_need_for_sleep": [
+        "B02"
+      ],
+      "grandiosity": [
+        "B06"
+      ],
+      "speech": [
+        "B08"
+      ],
+      "racing_thoughts": [
+        "B09"
+      ],
+      "distractibility": [
+        "B11"
+      ],
+      "goal_directed_activity": [
+        "B12"
+      ],
+      "risky_behavior": [
+        "B13"
+      ]
+    }
+  },
+  "hypomania_met": {
+    "function": "mood_rules.hypomanic_gate_criteria",
+    "requires": [
+      "B01 open",
+      "same core as mania",
+      "activation_duration_days >= 4",
+      "activation_baseline_change == YES",
+      "associated threshold met",
+      "NO marked impairment / hospitalization / psychosis"
+    ]
+  },
+  "exclusions": {
+    "function": "mood_rules.exclusion_gate_criteria",
+    "statuses": {
+      "possible_causal": "any of substance/medication/medical == YES",
+      "cleared": "all three == NO",
+      "unsure": "all answered and any == UNSURE",
+      "unknown": "any unanswered"
+    }
+  }
+}

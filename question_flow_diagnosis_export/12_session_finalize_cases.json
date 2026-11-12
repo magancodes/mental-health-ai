@@ -1,0 +1,14 @@
+[
+  {
+    "case": "SR13_ABSENT_after_interrupt",
+    "primary": "Safety urgent",
+    "safety_disposition": "urgent_stop",
+    "engine_result": "Safety urgent \u2014 interview stopped; clinician follow-up required"
+  },
+  {
+    "case": "safety_only_without_SR13_disposition",
+    "primary": "Safety triggered",
+    "safety_disposition": null,
+    "engine_result": "Safety triggered"
+  }
+]

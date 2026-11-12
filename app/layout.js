@@ -9,8 +9,8 @@ const cormorant = Cormorant_Garamond({
   display: "swap",
 });
 
-/* Gilroy is commercial; Poppins is the closest free geometric match.
-   Drop licensed Gilroy files in /public/fonts/Gilroy/ to override. */
+/* Use Poppins as the bundled fallback for locally installed Gilroy.
+   Licensed webfonts can be added with URL sources in globals.css. */
 const gilroy = Poppins({
   subsets: ["latin"],
   weight: ["300", "400", "500", "600", "700"],

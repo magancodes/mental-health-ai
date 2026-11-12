@@ -116,6 +116,9 @@ def _intake_row(row: dict[str, Any]) -> dict[str, Any]:
         "note": row.get("note") or "",
         "patient_topic": journal.get("topic") or row.get("patient_topic") or "",
         "patient_summary": journal.get("summary") or row.get("patient_summary") or "",
+        "patient_journal_meta": row.get("patient_journal_meta") or {
+            key: journal[key] for key in ("schema_version", "fingerprint", "source") if key in journal
+        },
         "cds_ai_rationale": rationale,
         "impression": meta.get("impression") or row.get("impression") or "",
         "diagnosis": meta.get("diagnosis") or row.get("diagnosis"),
@@ -268,6 +271,7 @@ def upsert_intake(rec: dict[str, Any]) -> None:
         meta["patient_journal"] = {
             "topic": rec.get("patient_topic") or "",
             "summary": rec.get("patient_summary") or "",
+            **(rec.get("patient_journal_meta") or {}),
         }
     if rec.get("cds_ai_rationale"):
         meta["cds_ai_rationale"] = rec.get("cds_ai_rationale")

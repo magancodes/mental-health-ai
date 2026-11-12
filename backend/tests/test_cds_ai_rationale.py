@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 from karma.notes import (
     _dedupe_still_missing,
     _merge_still_missing,
+    _still_missing_items,
     _strip_still_missing_sections,
     build_cds_ai_rationale_fallback,
     write_cds_ai_rationale,
@@ -18,6 +19,23 @@ from tests.test_mood_mvp_one_question import _mdd_session_answers
 
 
 class CdsAiRationaleTests(unittest.IsolatedAsyncioTestCase):
+    def test_duration_gap_uses_complete_gate_and_supports_legacy_reports(self):
+        for duration_fields, expects_gap in (
+            ({"duration_gate": True, "duration_or_hospitalization": False}, False),
+            ({"duration_gate": False, "duration_or_hospitalization": False}, True),
+            ({"duration_or_hospitalization": True}, False),
+            ({"duration_or_hospitalization": False}, True),
+        ):
+            with self.subTest(duration_fields=duration_fields):
+                missing = _still_missing_items({
+                    "primary": "Evaluate mania",
+                    "criteria": {"manic_episode": duration_fields},
+                })
+                duration_gaps = [item for item in missing if "Mania duration" in item]
+                self.assertEqual(bool(duration_gaps), expects_gap)
+                if expects_gap:
+                    self.assertIn("psychosis exception", duration_gaps[0])
+
     def _complete_mdd_session(self) -> Session:
         session = Session()
         session.answers = _mdd_session_answers()
@@ -34,6 +52,9 @@ class CdsAiRationaleTests(unittest.IsolatedAsyncioTestCase):
             "feature": "possible_substance_contribution",
             "evidence": "maybe some cannabis",
         }
+        from karma.mood_mvp_questions import RULE_OUT_FOLLOWUPS, MVP_QUESTIONS
+        for qid in RULE_OUT_FOLLOWUPS["SUB01"]:
+            answers[qid] = {"value": "UNSURE", "feature": MVP_QUESTIONS[qid].feature}
         session.answers = answers
         session.complete = True
         session.finalize_diagnosis()
@@ -47,7 +68,7 @@ class CdsAiRationaleTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(rationale["summary"])
         self.assertTrue(rationale.get("lead"))
         self.assertTrue(rationale.get("sections"))
-        self.assertEqual(rationale["schema_version"], 2)
+        self.assertEqual(rationale["schema_version"], 9)
         self.assertEqual(rationale["source"], "fallback")
         self.assertTrue(rationale["key_factors"] or rationale["caveats"])
         # Finalized MDD should not need a missing checklist.
@@ -110,12 +131,13 @@ class CdsAiRationaleTests(unittest.IsolatedAsyncioTestCase):
         out = await write_cds_ai_rationale(client, session)
         self.assertIsNotNone(out)
         self.assertEqual(out["source"], "ai")
-        self.assertIn("MDD", out["summary"] + out["headline"] + out.get("lead", ""))
+        self.assertEqual(out["primary"], "MDD")
+        self.assertIn("Major Depressive Disorder", out["lead"])
         self.assertEqual(session.cds_ai_rationale["headline"], "Why Major Depressive Disorder")
         self.assertEqual(len(session.cds_ai_rationale["key_factors"]), 3)
         self.assertEqual(len(session.cds_ai_rationale["sections"]), 2)
         self.assertEqual(session.cds_ai_rationale.get("still_missing") or [], [])
-        self.assertEqual(session.cds_ai_rationale.get("schema_version"), 2)
+        self.assertEqual(session.cds_ai_rationale.get("schema_version"), 9)
     async def test_write_merges_still_missing_for_incomplete(self):
         session = self._incomplete_exclusion_unsure_session()
         client = MagicMock()
@@ -164,7 +186,9 @@ class CdsAiRationaleTests(unittest.IsolatedAsyncioTestCase):
             for m in missing
             if "substance" in m.lower() or "sub01" in m.lower()
         )
-        self.assertEqual(substance_hits, 1, f"duplicate substance gaps: {missing}")
+        self.assertGreaterEqual(substance_hits, 1)
+        self.assertEqual(sum("SUB01" in item for item in missing), 1, f"duplicate screen gaps: {missing}")
+        self.assertTrue(any("SUB02" in item for item in missing))
         self.assertFalse(
             any("major exclusions" in m.lower() for m in missing),
             f"generic exclusion should drop when SUB01 is listed: {missing}",
@@ -262,7 +286,8 @@ class CdsAiRationaleTests(unittest.IsolatedAsyncioTestCase):
         packet = build_doctor_packet(session)
         self.assertIsInstance(packet.get("ai_rationale"), dict)
         md = packet_markdown(packet)
-        self.assertIn("AI clinical rationale", md)
+        self.assertIn("Clinical reasoning", md)
+        self.assertNotIn("AI-assisted clinical rationale", md)
         self.assertIn("What is still missing", md)
         self.assertIn(session.cds_ai_rationale["summary"][:40], md)
 

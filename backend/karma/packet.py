@@ -7,11 +7,13 @@ from karma.mood_mvp_questions import (
     BIPOLAR_ORDER,
     DEPRESSION_ORDER,
     MVP_QUESTIONS,
+    KNOWN_QUESTIONS,
     RULE_OUT_ORDER,
     get_question_spec,
 )
 from karma.questions import BY_ID, CORE_REQUIRED, opened_pathway_gates
 from karma.session import Session
+from karma.mood_rules import build_diagnosis_report
 
 
 def _val(session: Session, qid: str) -> Any:
@@ -53,12 +55,13 @@ def _mvp_rank() -> dict[str, int]:
 
 def build_doctor_packet(session: Session) -> dict[str, Any]:
     """Clinician-facing pre-consult packet — not a diagnosis."""
+    from karma.notes import _rationale_needs_refresh
     gaps = session.core_gaps()
     rank = _mvp_rank()
     answered = [
         {
             "id": qid,
-            "question": _mvp_text(qid),
+            "question": session.answers[qid].get("asked") or _mvp_text(qid),
             "section": _mvp_section(qid),
             "answer": session.answers[qid].get("value"),
             "evidence": session.answers[qid].get("evidence"),
@@ -66,7 +69,7 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
             "note": session.answers[qid].get("note"),
         }
         for qid in session.answers
-        if qid in MVP_QUESTIONS
+        if qid in KNOWN_QUESTIONS
     ]
     answered.sort(key=lambda r: rank.get(r["id"], 10_000))
 
@@ -99,6 +102,8 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         # stitch early user turns
         narrative = " ".join(t.text for t in session.turns if t.role == "user")[:1200]
 
+    assessment = build_diagnosis_report(session.answers, session.causality_reviews)
+    periods = assessment["episode_context"]
     packet = {
         "title": "Karmaa — Pre-Consultation Mood Screening Packet",
         "disclaimer": (
@@ -108,6 +113,13 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "session_id": session.id,
         "patient_narrative": narrative,
+        "episode_context": periods,
+        "assessment_status": assessment["assessment_status"],
+        "exclusions": assessment["criteria"]["exclusions"],
+        "missing_information": assessment["missing_information"],
+        "psychosis_timing": assessment["psychosis_timing"],
+        "differential": assessment["differential"],
+        "contradictory_evidence": assessment["contradictory_evidence"],
         "safety": {
             "flags": session.safety_flags,
             "D18_death_wish_gate": _yn(_val(session, "D18")),
@@ -119,9 +131,11 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
                 )
                 if qid in session.answers
             },
-            "psychosis_gate": _yn(
-                _val(session, "P01") or _val(session, "B22") or _val(session, "SR10")
-            ),
+            "psychosis_gate_scope": "Any reported psychosis, including historical activation; not evidence of current psychosis",
+            "current_activation_psychosis": periods["current_activation_psychosis"],
+            "psychosis_gate": _yn({
+                "present": "PRESENT", "absent": "ABSENT", "uncertain": "UNCERTAIN",
+            }.get(assessment["psychosis_timing"]["presence"])),
             "immediate_action_needed": bool(
                 set(session.safety_flags) & {"suicidality", "violence", "psychosis"}
             )
@@ -131,17 +145,17 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         "mood_gate": {qid: _yn(_val(session, qid)) for qid in ("G1", "G2", "G3", "G4", "M00", "M01", "M03")},
         "depression_screen": {
             qid: _yn(_val(session, qid))
-            for qid in ("D01", "D02", "D03", "D04", "D10", "D12", "D14", "D19", "D20")
+            for qid in ("D01", "D02", "D03", "D04", "D10", "D12", "D14", "D19", "D20", "D21")
         },
         "bipolar_screen": {
             qid: _yn(_val(session, qid))
-            for qid in ("B01", "B02", "B03", "B04", "B05", "B07", "B08", "B09", "B13", "B20", "B21", "B22", "MX01")
+            for qid in ("B01", "B02", "B03", "B04", "B05", "B07", "B08", "B09", "B13", "B20", "B21", "B22", "B23", "B25", "MX01")
         },
         "function": {qid: _yn(_val(session, qid)) for qid in ("F01", "F02", "F07")},
         "rule_outs": {
             "substances": _yn(_val(session, "SUB01")),
             "medications": _yn(_val(session, "MED01")),
-            "medical": _yn(_val(session, "MEDC02")),
+            "medical": _yn(_val(session, "MEDC01")),
             "pmdd_screen": _yn(_val(session, "PM01")),
             "family_mood_cluster": _yn(_val(session, "FH01")),
             "family_suicide": _yn(_val(session, "FH08")),
@@ -155,17 +169,12 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
             ),
             "differential_hints": differential_hints,
         },
-        "provisional_diagnosis": (
-            session.diagnosis_report
-            if session.diagnosis_report
-            else {
-                "primary": session.diagnosis or "None",
-                "labels": [session.diagnosis] if session.diagnosis else ["None"],
-                "provisional": True,
-            }
-        ),
+        "provisional_diagnosis": session.diagnosis_report
+        if (session.diagnosis_report or {}).get("primary") in {"Safety urgent", "Safety triggered"}
+        else assessment,
         "ai_rationale": (
-            session.cds_ai_rationale if session.mvp_complete() else None
+            session.cds_ai_rationale if session.mvp_complete()
+            and not _rationale_needs_refresh(session.cds_ai_rationale, session) else None
         ),
         "questionnaire_completion": {
             "core_required_ids": CORE_REQUIRED,
@@ -177,9 +186,10 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
                 {"id": g, "question": _mvp_text(g)} for g in gaps
             ],
             "coverage_note": (
-                "Incomplete assessment is shown only while the Mood MVP route is still open. "
-                "Once coverage reaches 100%, the engine emits a final provisional label "
-                "(AI clinical rationale is generated only then)."
+                "Coverage measures answered route items, not clinical certainty. "
+                "Unknown evidence or unresolved exclusions can leave an assessment "
+                "incomplete after 100% interview coverage. Clinical rationale is "
+                "generated after the required route is answered."
             ),
         },
         "routing_audit": list(getattr(session, "routing_log", None) or []),
@@ -206,7 +216,8 @@ def packet_markdown(packet: dict[str, Any]) -> str:
         "## Safety",
         f"- Flags: {', '.join(packet['safety']['flags']) or 'none recorded'}",
         f"- Death-wish gate (D18): {packet['safety']['D18_death_wish_gate']}",
-        f"- Psychosis gate: {packet['safety']['psychosis_gate']}",
+        f"- Any-time psychosis gate (includes history): {packet['safety']['psychosis_gate']}",
+        f"- Current assessed activation psychosis: {packet['safety'].get('current_activation_psychosis', 'not_assessed')}",
         f"- Immediate clinician attention suggested: **{packet['safety']['immediate_action_needed']}**",
         "",
         "## Mood gate",
@@ -219,6 +230,20 @@ def packet_markdown(packet: dict[str, Any]) -> str:
     lines += ["", "## Bipolar screen"]
     for k, v in packet["bipolar_screen"].items():
         lines.append(f"- **{k}**: {v}")
+    lines += ["", "## Assessed period timing"]
+    for key, value in (packet.get("episode_context") or {}).items():
+        lines.append(f"- **{key}**: {value}")
+    lines += ["", "## Assessment status", str(packet.get("assessment_status") or "not assessed")]
+    if packet.get("missing_information"):
+        lines += ["", "## Exclusions requiring clarification"]
+        lines.extend(f"- {item}" for item in packet["missing_information"])
+    psych = packet.get("psychosis_timing") or {}
+    lines += ["", "## Psychosis timing review", f"- Outside mood changes: {psych.get('outside_mood_state', 'not_assessed')}"]
+    if psych.get("outside_duration_days") is not None:
+        lines.append(f"- Reported duration outside mood changes: {psych['outside_duration_days']} days")
+    for item in packet.get("differential") or []:
+        lines.append(f"- Consideration only: {item['diagnosis']} — {item['reason']}. Clinician assessment required.")
+    lines.extend(f"- Conflicting evidence: {item}" for item in packet.get("contradictory_evidence") or [])
     lines += ["", "## Function"]
     for k, v in packet["function"].items():
         lines.append(f"- **{k}**: {v}")
@@ -246,7 +271,7 @@ def packet_markdown(packet: dict[str, Any]) -> str:
     ):
         lines += [
             "",
-            "## AI clinical rationale",
+            "## Clinical reasoning" if rationale.get("source") == "fallback" else "## AI-assisted clinical rationale",
             f"**{rationale.get('headline') or 'Why this provisional result'}**",
             "",
         ]

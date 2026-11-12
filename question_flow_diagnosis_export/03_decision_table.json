@@ -1,0 +1,86 @@
+[
+  {
+    "priority": 1,
+    "condition": "exclusion_gate_criteria status == possible_causal (any SUB01/MED01/MEDC01 YES)",
+    "primary": "Causality hold",
+    "engine_result": "Primary mood diagnosis held for clinician causality review",
+    "implemented_in": "mood_rules.determine_diagnosis"
+  },
+  {
+    "priority": 2,
+    "condition": "psychosis + hypomania candidate (or mania candidate with psychosis)",
+    "primary": "Evaluate mania",
+    "engine_result": "Hypomania rejected; evaluate mania",
+    "implemented_in": "mood_rules.determine_diagnosis"
+  },
+  {
+    "priority": 3,
+    "condition": "mania status == met",
+    "primary": "Bipolar I (or Bipolar I longitudinal if hypomania also met)",
+    "engine_result": "Bipolar I direction",
+    "implemented_in": "mood_rules.determine_diagnosis"
+  },
+  {
+    "priority": 4,
+    "condition": "hypomania met AND mde.symptom_met",
+    "primary": "Bipolar II",
+    "engine_result": "Bipolar II direction",
+    "implemented_in": "mood_rules.determine_diagnosis"
+  },
+  {
+    "priority": 5,
+    "condition": "hypomania met without MDE",
+    "primary": "Longitudinal review",
+    "engine_result": "Bipolar II not established; needs further longitudinal review",
+    "implemented_in": "mood_rules.determine_diagnosis"
+  },
+  {
+    "priority": 6,
+    "condition": "mde.symptom_met and bipolar poles unknown_incomplete",
+    "primary": "Complete bipolar assessment",
+    "engine_result": "Do not finalize MDD; complete bipolar assessment",
+    "implemented_in": "mood_rules.determine_diagnosis"
+  },
+  {
+    "priority": 7,
+    "condition": "exclusions unsure AND episode in play",
+    "primary": "Causality hold",
+    "engine_result": "Primary mood diagnosis held for clinician causality review",
+    "implemented_in": "mood_rules.determine_diagnosis"
+  },
+  {
+    "priority": 8,
+    "condition": "mde.symptom_met + bipolar cleared negative + exclusions cleared",
+    "primary": "MDD",
+    "engine_result": "MDD direction",
+    "implemented_in": "mood_rules.determine_diagnosis"
+  },
+  {
+    "priority": 9,
+    "condition": "mde subthreshold + bipolar cleared",
+    "primary": "Criteria not established",
+    "engine_result": "Criteria not established",
+    "implemented_in": "mood_rules.determine_diagnosis"
+  },
+  {
+    "priority": 10,
+    "condition": "unknown_incomplete poles/exclusions while route incomplete",
+    "primary": "Incomplete assessment",
+    "engine_result": "Incomplete assessment; show criteria met/missing",
+    "implemented_in": "mood_rules.determine_diagnosis"
+  },
+  {
+    "priority": "session_overlay",
+    "condition": "Session.safety_disposition == urgent_stop (SR13 ABSENT/UNCERTAIN)",
+    "primary": "Safety urgent",
+    "engine_result": "Safety urgent \u2014 interview stopped; clinician follow-up required",
+    "implemented_in": "session.Session.finalize_diagnosis (before build_diagnosis_report)"
+  },
+  {
+    "priority": "session_overlay",
+    "condition": "safety_triggered and safety_only without SR13 continue disposition",
+    "primary": "Safety triggered",
+    "engine_result": "Safety triggered",
+    "implemented_in": "session.Session.finalize_diagnosis (before build_diagnosis_report)"
+  }
+]
