@@ -194,6 +194,8 @@ Serves on `http://127.0.0.1:8790` unless `PORT` or `KARMA_PORT` says otherwise. 
 | `interviewer.py` | One conversational turn: safety scan, normalize, advance, chips, wrap-up. |
 | `safety_scan.py` | Classifies a patient reply for self-harm and can open the safety block. |
 | `mood_rules.py` | Provisional screening result from normalized answers. |
+| `psychosis.py` | Lifetime and selected-period psychosis timing. P04 stays clinician-only. |
+| `causality.py` | Substance and medical exclusion state, evidence hash, and clinician review decisions. |
 | `clinical.py` | Record the console renders, including the Mood MVP decision-support payload. Model output is validated so a bad response degrades instead of breaking the page. |
 | `packet.py` | Role-trimmed markdown and JSON handover. |
 | `notes.py` | Intake rows, journal cards, clinician rationale text, sign-off. |

@@ -1,6 +1,6 @@
 # Karma AI
 
-Mood pre-consultation for Good Karma Mental Health. A Next.js patient and clinician UI in the repo root, backed by a FastAPI service in `backend/`. The live interview is a modular text Mood MVP: Demy (a guide owl) walks one approved question at a time, a chip or free text is normalized into a structured answer, then a rule-based provisional formulation goes to the clinician. Nothing here diagnoses.
+Mood pre-consultation for Good Karma Mental Health. A Next.js patient and clinician UI in the repo root, backed by a FastAPI service in `backend/`. The live interview is a modular text Mood MVP: Demy (a guide owl) walks one approved question at a time, a chip or free text is normalized into a structured answer, then a rule-based provisional formulation goes to the clinician. The result tracks the assessed period, psychosis timing, and substance or medical exclusions. It assigns no ICD code and does not diagnose.
 
 The web app is [https://mental-health-ai-henna.vercel.app](https://mental-health-ai-henna.vercel.app). The API image deploys on Railway.
 
@@ -15,9 +15,11 @@ app/                     Next.js App Router screens
   auth/callback/         Supabase OAuth return
 components/              shells, Demy, intake overview, auth panel, clinician record
 lib/                     API client, Supabase, clinician formatting, Demy copy
-backend/karma/           FastAPI app, interview, rules, persistence
+backend/karma/           FastAPI app, interview, rules, psychosis, causality, persistence
 backend/schema.sql       profiles, intakes, memory, sign-offs
 backend/tests/           unittest suite
+docs/                    assessment plans and review notes
+question_flow_diagnosis_export/  verified question, route, and decision export
 restore/clinician-full/  previous console (timeline, evidence, scales, ask dock)
 ```
 
@@ -31,7 +33,7 @@ restore/clinician-full/  previous console (timeline, evidence, scales, ask dock)
 6. `/patient/module` — the interview. One question, tappable answers, and a free-text box. Demy introduces a module only when it actually starts, not when you resume. A dashboard link returns home. An answers drawer shows what was already said. When a safety mini-assessment finishes, the app routes to `/patient/safety`, then back into the module.
 7. `/patient/intake/[id]` — overview of that intake: module path, why a module opened, and the answers saved so far. An open intake can continue from here. `/patient/intake/[id]/module/[moduleId]` redirects to this page.
 
-Modules, in interview order: Getting started, Mood and thoughts, Physical wellbeing. Safety and support, Daily life, Past changes, Mood and energy, Behaviour and experiences, and Health background appear once the route reaches them.
+Modules, in interview order: Getting started, Mood and thoughts, Physical wellbeing. Safety and support, Daily life, Past changes, Mood and energy, Behaviour and experiences, and Health background appear once the route reaches them. The live bank has 66 questions. B24 is retired from the route; an old B24 answer stays in the saved trail and is not asked again. Activation questions stay on the period chosen at B03. Psychosis timing is asked after that block, and health follow-ups open only after a yes or unsure screen.
 
 `/patient/session` is the older chat screen. The home dashboard does not link to it. `/patient/language` and `/patient/journal` only redirect. Language is fixed to `en-IN`, and the journal lives on home. `/patient/done` is the completion screen.
 
@@ -39,7 +41,7 @@ Modules, in interview order: Getting started, Mood and thoughts, Physical wellbe
 
 `/doctor/login`, then `/doctor/caseload`. Rows come from the API and are sorted with safety first. Opening a patient goes to `/doctor/patient/[sessionId]`:
 
-- **Record** — Mood MVP clinical decision support: snapshot, provisional direction, domain findings, and sign-off (confirm, modify, or reject, with a reason required on disagreement).
+- **Record** — Mood MVP clinical decision support. Findings show present, absent, uncertain, or not assessed. The page includes the assessed activation period, psychosis timing, a rule-out review, and sign-off (confirm, modify, or reject, with a reason required on disagreement). In rule-out review the assigned clinician saves likely, unlikely, or unresolved for each substance or medical source, with a rationale. A changed evidence hash makes an earlier decision stale.
 - **Interview** — the question trail for that session.
 
 Timeline, evidence, scales, and a separate sign-off page still exist under `app/doctor/patient/[id]/`. Ask the record is `components/AskDock.jsx`. The current shell does not link any of those; `restore/clinician-full/` is the previous console that did.
@@ -125,6 +127,8 @@ Detail is in `backend/README.md`. The live path is:
 | `mood_mvp_questions.py` | Mood MVP question specs and block order |
 | `normalizer.py` | Free text to a structured value for the current question only |
 | `mood_rules.py` | Provisional screening result from those answers |
+| `psychosis.py` | Lifetime and activation-period psychosis timing |
+| `causality.py` | Substance and medical exclusion review state |
 | `safety_scan.py` | Per-turn self-harm check that can open the safety block |
 | `clinical.py` | Clinician record, including the Mood MVP decision-support payload |
 | `notes.py`, `db.py` | Intake, memory, and sign-off persistence |
@@ -132,7 +136,7 @@ Detail is in `backend/README.md`. The live path is:
 | `azure_client.py` | Chat client. OpenRouter when configured, otherwise Azure |
 | `session.py` | In-memory session for the turn in flight |
 
-`inventory.py`, `questions.py`, and `routing.py` are the larger question bank and the older adaptive router. They remain in the package. Patient chat follows the Mood MVP specs.
+`inventory.py`, `questions.py`, and `routing.py` are the larger question bank and the older adaptive router. They remain in the package. Patient chat follows the Mood MVP specs. `question_flow_diagnosis_export/` is a code-checked snapshot of that live route. Review notes are in `docs/reviews/`, including the B24 retirement and the intake-evidence audit. Detail on period scope, psychosis timing, and exclusion review is in `backend/README.md`.
 
 ## Tests
 
@@ -148,4 +152,4 @@ Staff: `dr.mehta`/`mehta` · `dr.khan`/`khan` · `nurse.ria`/`ria` · `admin`/`a
 
 ## Design tokens
 
-Defined in `tailwind.config.js` and `app/globals.css`. The canvas is warm cream (`ink`), cards are `panel`, and clay is the single primary action (`pill-lime` is clay). Green marks a finished module or a sent summary, amber means work remains, and red is reserved for safety. Headings use Tobias (Cormorant Garamond is the fallback). Body text uses Gilroy, with Poppins loaded until licensed Gilroy files are dropped in `public/fonts/Gilroy/`.
+Defined in `tailwind.config.js` and `app/globals.css`. The canvas is warm cream (`ink`), cards are `panel`, and clay is the single primary action (`pill-lime` is clay). Green marks a finished module or a sent summary, amber means work remains, and red is reserved for safety. On the clinician record, uncertain evidence is a question mark and unassessed evidence is a dash. Headings use Tobias (Cormorant Garamond is the fallback). Body text uses Gilroy when it is installed, and Poppins otherwise. Licensed webfonts belong in `public/fonts/` and are referenced from `globals.css`.
