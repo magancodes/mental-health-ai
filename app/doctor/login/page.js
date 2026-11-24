@@ -1,11 +1,34 @@
 ﻿"use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Mark from "@/components/Mark";
 import AuthPanel from "@/components/AuthPanel";
+import { doctorApi } from "@/lib/api";
 import { clinician } from "@/lib/data";
 
 export default function LoginPage() {
+  const router = useRouter();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function demoSubmit(e) {
+    e.preventDefault();
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      await doctorApi.login(username.trim(), password);
+      router.push("/doctor/caseload");
+    } catch (err) {
+      setError(err?.message || "Sign in failed.");
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="min-h-[100dvh] flex bg-ink">
       <div className="flex-1 grid place-items-center px-6 py-12">
@@ -29,6 +52,36 @@ export default function LoginPage() {
               Staff access is granted by your clinic. Signing in here does not create a clinician role.
             </p>
           </div>
+
+          <form onSubmit={demoSubmit} className="mt-4 auth-card px-6 py-5" autoComplete="off">
+            <p className="eyebrow mb-3">Local demo login</p>
+            <p className="font-gilroy text-[11.5px] text-dim mb-3 leading-relaxed">
+              Available only when the server enables demo auth. Type credentials from your local env — nothing is prefilled.
+            </p>
+            <div className="flex gap-2 mb-3">
+              <input
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="username"
+                name="karma_demo_clinician_user"
+                autoComplete="off"
+                className="field flex-1 !py-2.5 !rounded-xl"
+              />
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="password"
+                name="karma_demo_clinician_pass"
+                autoComplete="new-password"
+                className="field w-[120px] !py-2.5 !rounded-xl"
+              />
+            </div>
+            {error && <p className="text-[11.5px] text-alarm mb-3">{error}</p>}
+            <button type="submit" disabled={busy} className="pill pill-ghost w-full h-11 text-[10px]">
+              {busy ? "Signing in" : "Sign in with demo"}
+            </button>
+          </form>
         </div>
       </div>
 
