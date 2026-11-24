@@ -53,9 +53,12 @@ export default function RoleSelect() {
             <br />
             It does not diagnose or prescribe.
           </p>
-          <p className="font-gilroy text-[11px] text-center">
+          <p className="font-gilroy text-[11px] text-center space-x-3">
             <Link href="/evaluation" className="text-clay underline-offset-2 hover:underline">
               Project evaluation →
+            </Link>
+            <Link href="/research-plans" className="text-clay underline-offset-2 hover:underline">
+              Research plans →
             </Link>
           </p>
         </div>

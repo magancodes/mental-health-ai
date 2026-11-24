@@ -1,0 +1,272 @@
+{
+  "title": "Diagnosis-module criteria in Bipolar I / Mood MVP question format",
+  "prepared": "2026-11-24",
+  "status": "Planning only — proposed IDs are not live route questions",
+  "format_reference": {
+    "live_export": "question_flow_diagnosis_export/04_episode_criteria.json",
+    "live_engine": "backend/karma/mood_rules.py",
+    "live_questions": "backend/karma/mood_mvp_questions.py",
+    "status_vocabulary": [
+      "met",
+      "not_met",
+      "unknown_incomplete",
+      "candidate"
+    ],
+    "evidence_states": [
+      "PRESENT",
+      "ABSENT",
+      "UNCERTAIN",
+      "not_asked"
+    ],
+    "tri_state": [
+      "YES",
+      "NO",
+      "UNSURE"
+    ],
+    "exclusion_statuses": [
+      "possible_causal",
+      "cleared",
+      "unsure",
+      "unknown"
+    ]
+  },
+  "codebase_baseline": {
+    "MDE_symptom_met": {
+      "function": "mood_rules.mde_gate_criteria",
+      "live": true,
+      "requires": [
+        "count_mde_domains >= 5",
+        "depressed_mood OR anhedonia PRESENT",
+        "depressive_symptoms_same_period == YES",
+        "depressive_episode_two_weeks == YES OR current_mood_duration_days >= 14",
+        "functional_impairment not in {NONE_OR_MINIMAL, UNCERTAIN, None}"
+      ],
+      "domains": {
+        "depressed_mood": ["D01"],
+        "anhedonia": ["D02"],
+        "energy": ["D03"],
+        "sleep": ["D04"],
+        "appetite_or_weight": ["D10", "D11"],
+        "concentration": ["D12"],
+        "worthlessness_or_guilt": ["D14"],
+        "psychomotor": ["D16", "D17"],
+        "death_or_suicidality": ["D18"]
+      }
+    },
+    "mania_met": {
+      "function": "mood_rules.manic_gate_criteria",
+      "live": true,
+      "requires": [
+        "B01 open (YES/UNSURE)",
+        "(elevated_or_expansive_mood OR irritable_mood) AND increased_energy_or_activity PRESENT",
+        "activation_duration_days >= 7 OR hospitalization OR psychosis",
+        "associated >= 3 (or >= 4 if irritable-only)",
+        "activation_baseline_change == YES",
+        "activation_marked_impairment OR hospitalization OR psychosis PRESENT"
+      ],
+      "associated_domains": {
+        "decreased_need_for_sleep": ["B02"],
+        "grandiosity": ["B06"],
+        "speech": ["B08"],
+        "racing_thoughts": ["B09"],
+        "distractibility": ["B11"],
+        "goal_directed_activity": ["B12"],
+        "risky_behavior": ["B13"]
+      },
+      "literature_alignment": [
+        "machado-vieira-2017-step-bd",
+        "fredskild-2019-jcp",
+        "gordon-smith-2017-bdrn"
+      ]
+    },
+    "hypomania_met": {
+      "function": "mood_rules.hypomanic_gate_criteria",
+      "live": true,
+      "requires": [
+        "B01 open",
+        "same core as mania",
+        "activation_duration_days >= 4",
+        "activation_baseline_change == YES",
+        "associated threshold met",
+        "NO marked impairment / hospitalization / psychosis"
+      ],
+      "literature_notes": [
+        "DSM-5-aligned 4-day gate is live.",
+        "BRIDGE (angst-2012) found 1–3 day episodes valid on research validators; product must treat that as a clinical-policy decision, not silent default."
+      ]
+    }
+  },
+  "proposed_modules": {
+    "MDD_disorder_met": {
+      "function": "mood_rules.mdd_disorder_criteria (proposed)",
+      "live": false,
+      "builds_on": "MDE_symptom_met",
+      "requires": [
+        "MDE_symptom_met",
+        "mania status == not_met",
+        "hypomania status == not_met",
+        "exclusions == cleared",
+        "not better explained by primary psychosis (psychosis bridge policy)"
+      ],
+      "course_domains_proposed": {
+        "prior_qualifying_depressive_episodes": ["E01", "E06-adapted"],
+        "recurrence_vs_single": ["REM01-adapted"]
+      },
+      "who_coding_candidates": ["F32.x Depressive episode", "F33.x Recurrent depressive disorder"],
+      "screening_optional_not_diagnostic": {
+        "instrument": "PHQ-9",
+        "literature": ["kroenke-2001-phq9", "negeri-2021-phq9-ipd"],
+        "note": "Severity/screening only; does not replace MDE gate"
+      }
+    },
+    "bipolar_II_met": {
+      "function": "mood_rules.bipolar_ii_criteria (proposed refinement)",
+      "live": "partial (provisional label exists when hypo+MDE)",
+      "requires": [
+        "hypomania_met",
+        "MDE_symptom_met (lifetime or current assessed episode)",
+        "mania status == not_met (lifetime)",
+        "exclusions policy applied to assessed activation and depression periods"
+      ],
+      "discriminators": [
+        "Lifetime mania exclusion must be independently established",
+        "Hypomania consequence gate must remain negative for marked impairment/hospitalization/psychosis"
+      ],
+      "literature_alignment": [
+        "angst-2012-bridge-hypomania",
+        "nierenberg-bp2-review",
+        "simpson-bp2-reliability"
+      ],
+      "who_coding_candidates": ["F31.8 Other bipolar affective disorders (includes bipolar II)"]
+    },
+    "GAD_syndrome_met": {
+      "function": "anxiety_rules.gad_gate_criteria (proposed)",
+      "live": false,
+      "requires": [
+        "A01 excessive_worry_multiple_domains == PRESENT",
+        "A02 worry_difficult_to_control == PRESENT",
+        "worry_duration_months >= 6 OR A03_duration_gate == YES",
+        "count_gad_associated >= 3",
+        "anxiety_impairment not minimal/uncertain",
+        "exclusions cleared for substance/medical and not better explained by mood/panic/OCD/PTSD content"
+      ],
+      "domains_proposed": {
+        "excessive_worry": ["A01"],
+        "uncontrollability": ["A02"],
+        "duration_six_months": ["A03"],
+        "restlessness": ["A04"],
+        "fatigability": ["A05"],
+        "concentration": ["A06"],
+        "irritability": ["A07"],
+        "muscle_tension": ["A08"],
+        "sleep_disturbance": ["A09"],
+        "impairment": ["A10"]
+      },
+      "differential_vs_bipolar": [
+        "Anxiety insomnia with next-day fatigue ≠ decreased need for sleep (B02)",
+        "Irritability under worry ≠ activation irritable mood with increased energy"
+      ],
+      "screening_optional_not_diagnostic": {
+        "instrument": "GAD-7",
+        "literature": ["spitzer-2006-gad7", "cochrane-gad7-2025"],
+        "note": "Cutoff ≥10 is a screen trigger, not a diagnosis"
+      },
+      "who_coding_candidates": ["F41.1 Generalized anxiety disorder"]
+    },
+    "panic_disorder_met": {
+      "function": "anxiety_rules.panic_gate_criteria (proposed)",
+      "live": false,
+      "requires": [
+        "K01 recurrent_unexpected_panic == PRESENT",
+        "count_panic_symptoms >= approved_threshold",
+        "K_peak_minutes rapid_onset == YES",
+        "≥1 month concern/behaviour change OR persistent worry about attacks (K_follow)",
+        "not restricted only to marked phobic stimulus unless agoraphobia pathway chosen",
+        "exclusions cleared"
+      ],
+      "domains_proposed": {
+        "recurrent_unexpected_attacks": ["K01"],
+        "autonomic_cardiorespiratory": ["K02", "K03"],
+        "dizziness_derealization": ["K04"],
+        "fear_of_dying_or_losing_control": ["K05"],
+        "attack_crescendo": ["K06"],
+        "month_of_worry_or_change": ["K07"],
+        "agoraphobic_avoidance": ["K08"]
+      },
+      "screening_optional_not_diagnostic": {
+        "instrument": "PDSS / PDSS-SR",
+        "literature": ["shear-pdss-replication", "boisvert-2022-pdss-sr"]
+      },
+      "who_coding_candidates": ["F41.0 Panic disorder"]
+    },
+    "PTSD_syndrome_met": {
+      "function": "trauma_rules.ptsd_gate_criteria (proposed)",
+      "live": false,
+      "requires": [
+        "T01 qualifying_traumatic_event == PRESENT",
+        "reexperiencing cluster met",
+        "avoidance cluster met",
+        "negative_alterations_or_numbing cluster met (DSM-5) OR ICD-10 numbness features collected",
+        "arousal cluster met",
+        "duration >= several weeks / 1 month per approved profile",
+        "impairment present",
+        "exclusions / differential vs grief, psychosis, substance"
+      ],
+      "domains_proposed": {
+        "index_trauma": ["T01"],
+        "intrusions_flashbacks_nightmares": ["T02", "T03"],
+        "avoidance": ["T04"],
+        "numbing_detachment": ["T05"],
+        "hyperarousal_startle": ["T06"],
+        "duration": ["T07"],
+        "impairment": ["T08"]
+      },
+      "screening_optional_not_diagnostic": {
+        "instrument": "PCL-5",
+        "literature": ["forkus-2023-pcl5", "cardiff-pcl5-meta"],
+        "note": "Cutoff is population-specific; CAPS-5/clinical interview remains reference"
+      },
+      "who_coding_candidates": ["F43.1 Post-traumatic stress disorder"]
+    },
+    "borderline_PD_met": {
+      "function": "personality_rules.bpd_gate_criteria (proposed)",
+      "live": false,
+      "requires": [
+        "enduring pattern since adolescence/early adulthood",
+        "count_bpd_criteria >= 5 of 9 (Section II) OR approved Alternative Model threshold",
+        "pervasiveness across contexts",
+        "impairment/distress",
+        "not exclusively during mood episodes (differential vs bipolar)"
+      ],
+      "domains_proposed": {
+        "abandonment_fear": ["L01"],
+        "unstable_relationships": ["L02"],
+        "identity_disturbance": ["L03"],
+        "impulsivity": ["L04"],
+        "recurrent_suicidality_or_self_harm": ["L05"],
+        "affective_instability": ["L06"],
+        "chronic_emptiness": ["L07"],
+        "intense_anger": ["L08"],
+        "transient_stress_paranoia_or_dissociation": ["L09"],
+        "onset_course": ["L10"]
+      },
+      "differential_vs_bipolar": [
+        "Affective instability is reactive and hours-long, not multi-day activation with decreased need for sleep and increased goal-directed activity",
+        "Self-harm/suicidality still routes through existing safety block first"
+      ],
+      "literature_alignment": [
+        "zanarini-2002-dibr",
+        "regier-2013-dsm5-field-trials",
+        "morey-2019-bpd-reliability"
+      ],
+      "who_coding_candidates": ["F60.3 Emotionally unstable personality disorder"]
+    }
+  },
+  "shared_architecture_reuse": {
+    "interview": "One approved question per turn; QuestionSpec + normalizer",
+    "evidence": "present|absent|unknown|not_asked with quote and episode scope",
+    "assessment": "Deterministic gate functions; LLM cannot add features or clear exclusions",
+    "safety": "Independent SR / scanner path; never overwrite diagnosis with safety label alone",
+    "clinician_validation": "confirm|correct|reject|defer on immutable assessment run"
+  }
+}
