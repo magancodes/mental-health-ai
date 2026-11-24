@@ -26,13 +26,32 @@ create policy "profiles_select_own"
 drop policy if exists "profiles_insert_own" on public.profiles;
 create policy "profiles_insert_own"
   on public.profiles for insert
-  with check (auth.uid() = id);
+  with check (auth.uid() = id and role = 'patient');
 
 drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own"
   on public.profiles for update
   using (auth.uid() = id)
   with check (auth.uid() = id);
+
+-- Block role self-escalation even if a client crafts a REST update.
+-- auth.uid() is set for PostgREST/anon-key clients; null for service DB logins.
+create or replace function public.profiles_preserve_role()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.role is distinct from old.role and auth.uid() is not null then
+    raise exception 'role cannot be changed via client update';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists profiles_preserve_role on public.profiles;
+create trigger profiles_preserve_role
+  before update on public.profiles
+  for each row execute function public.profiles_preserve_role();
 
 -- Patients can read clinician names so they can pick who they are seeing.
 drop policy if exists "profiles_select_clinician_names" on public.profiles;
@@ -60,10 +79,11 @@ security definer
 set search_path = public
 as $$
 begin
+  -- Always patient on signup. Staff roles are granted only by operators.
   insert into public.profiles (id, role, name, email)
   values (
     new.id,
-    coalesce(new.raw_user_meta_data->>'role', 'patient'),
+    'patient',
     coalesce(
       new.raw_user_meta_data->>'name',
       new.raw_user_meta_data->>'full_name',

@@ -205,6 +205,11 @@ async def auth_users():
 
 @app.post("/api/auth/login")
 async def auth_login(payload: dict):
+    """Optional local demo login. Disabled unless KARMA_DEMO_LOGIN + env passwords."""
+    from karma.config import get_settings
+
+    if not get_settings().demo_login_enabled:
+        raise HTTPException(403, "demo login is disabled")
     user = authenticate(payload.get("username") or "", payload.get("password") or "")
     if not user:
         raise HTTPException(401, "invalid username or password")
@@ -230,20 +235,30 @@ async def auth_sync(
     authorization: str | None = Header(default=None),
     x_karma_token: str | None = Header(default=None),
 ):
-    """After Google / email sign-in: lock the profile to the door they used."""
-    payload = payload or {}
+    """After Google / email sign-in: ensure a patient profile exists.
+
+    Client-supplied roles are ignored. Staff roles are assigned only via
+    backend/admin tooling against the database, never from the browser.
+    """
+    _ = payload or {}
     raw = x_karma_token or authorization
     user = require_user(authorization, x_karma_token)
-    intended = (payload.get("role") or "").strip()
-    if intended in ("patient", "clinician", "nurse", "admin"):
-        try:
-            from karma.db import claim_role, upsert_profile
+    try:
+        from karma.db import get_profile, upsert_profile
 
-            upsert_profile(user.id, role=intended, name=user.name, email=user.email)
-            claim_role(user.id, intended)
-            user = refresh_user(raw) or user
-        except Exception as exc:  # noqa: BLE001
-            print(f"profile persist skipped: {exc}")
+        existing = get_profile(user.id)
+        if not existing:
+            upsert_profile(user.id, role="patient", name=user.name, email=user.email)
+        else:
+            upsert_profile(
+                user.id,
+                role=existing.get("role") or "patient",
+                name=user.name,
+                email=user.email,
+            )
+        user = refresh_user(raw) or user
+    except Exception as exc:  # noqa: BLE001
+        print(f"profile persist skipped: {exc}")
     return {"user": {"id": user.id, "name": user.name, "role": user.role, "email": user.email}}
 
 
@@ -472,63 +487,67 @@ async def session_start(
     x_karma_token: str | None = Header(default=None),
 ):
     payload = payload or {}
-    user = _optional_user(authorization, x_karma_token)
+    user = require_user(authorization, x_karma_token)
+    if user.role != "patient":
+        raise HTTPException(403, "patients only")
     force_new = bool(payload.get("force_new"))
-    if user and user.role == "patient":
-        try:
-            from karma.notes import (
-                latest_complete_for_patient,
-                latest_open_for_patient,
-                resolve_session,
-            )
+    try:
+        from karma.notes import (
+            latest_complete_for_patient,
+            latest_open_for_patient,
+            resolve_session,
+        )
 
-            found = None
-            existing = (payload.get("session_id") or "").strip()
-            if existing:
-                cand = resolve_session(existing)
-                if cand and cand.patient_user_id == user.id:
-                    found = cand
-            if not found and not force_new:
-                found = latest_open_for_patient(user.id)
-            if found and found.turns and not found.complete and not force_new:
-                return resume_session(found)
-            if not force_new and not existing and not found:
-                complete = latest_complete_for_patient(user.id)
-                if complete:
-                    out = resume_session(complete)
-                    out["already_complete"] = True
-                    return out
-        except Exception:
-            pass
+        found = None
+        existing = (payload.get("session_id") or "").strip()
+        if existing:
+            cand = resolve_session(existing)
+            if not cand:
+                raise HTTPException(404, "session not found")
+            _assert_patient_session_access(cand, user)
+            found = cand
+        if not found and not force_new:
+            found = latest_open_for_patient(user.id)
+        if found and found.turns and not found.complete and not force_new:
+            return resume_session(found)
+        if not force_new and not existing and not found:
+            complete = latest_complete_for_patient(user.id)
+            if complete:
+                out = resume_session(complete)
+                out["already_complete"] = True
+                return out
+    except HTTPException:
+        raise
+    except Exception:
+        pass
 
     session = get_or_create(None)
     assigned = (payload.get("assigned_to") or "").strip() or None
     assigned_name = (payload.get("clinician_name") or payload.get("assigned_name") or "").strip() or None
 
-    if user and user.role == "patient":
-        session.patient_user_id = user.id
-        if not payload.get("name"):
-            session.patient_name = user.name
-        if not assigned:
-            try:
-                from karma.db import get_profile
-
-                profile = get_profile(user.id)
-                cid = (profile or {}).get("clinician_id")
-                if cid:
-                    assigned = str(cid)
-            except Exception:
-                pass
+    session.patient_user_id = user.id
+    if not payload.get("name"):
+        session.patient_name = user.name
+    if not assigned:
         try:
-            from karma.notes import drop_empty_for_patient
+            from karma.db import get_profile
 
-            drop_empty_for_patient(user.id)
-            # Mood MVP intakes are independent — never seed from prior sessions.
-            session.prior_notes = []
-            session.prior_memory = {}
+            profile = get_profile(user.id)
+            cid = (profile or {}).get("clinician_id")
+            if cid:
+                assigned = str(cid)
         except Exception:
-            session.prior_notes = []
-            session.prior_memory = {}
+            pass
+    try:
+        from karma.notes import drop_empty_for_patient
+
+        drop_empty_for_patient(user.id)
+        # Mood MVP intakes are independent — never seed from prior sessions.
+        session.prior_notes = []
+        session.prior_memory = {}
+    except Exception:
+        session.prior_notes = []
+        session.prior_memory = {}
 
     if payload.get("name"):
         session.patient_name = str(payload["name"])[:80]
@@ -554,12 +573,28 @@ async def session_start(
     )
 
 
-def _bind_patient(session, authorization: str | None, x_karma_token: str | None) -> None:
+def _bind_patient(session, authorization: str | None, x_karma_token: str | None):
     user = _optional_user(authorization, x_karma_token)
     if user and user.role == "patient" and not session.patient_user_id:
         session.patient_user_id = user.id
         if not session.patient_name:
             session.patient_name = user.name
+    return user
+
+
+def _assert_patient_session_access(session, user) -> None:
+    """Block using a session id to read or write another patient's intake."""
+    owner = getattr(session, "patient_user_id", None)
+    if not owner:
+        if user is None or user.role != "patient":
+            raise HTTPException(401, "login required")
+        return
+    if user is None:
+        raise HTTPException(401, "login required")
+    if user.role == "patient" and user.id != owner:
+        raise HTTPException(403, "not your session")
+    if user.role not in STAFF_ROLES and user.role != "patient":
+        raise HTTPException(403, "forbidden")
 
 
 @app.post("/api/session/message")
@@ -569,7 +604,20 @@ async def session_message(
     x_karma_token: str | None = Header(default=None),
 ):
     """Text-only patient turn. Voice/audio fields in the payload are ignored."""
-    session = get_or_create(payload.get("session_id"))
+    from karma.notes import resolve_session
+
+    sid = (payload.get("session_id") or "").strip()
+    existing = resolve_session(sid) if sid else None
+    user = _optional_user(authorization, x_karma_token)
+    if existing:
+        _assert_patient_session_access(existing, user)
+        session = existing
+    else:
+        if user is None or user.role != "patient":
+            raise HTTPException(401, "login required")
+        if sid:
+            raise HTTPException(404, "session not found")
+        session = get_or_create(None)
     session.language_code = "en-IN"
     _bind_patient(session, authorization, x_karma_token)
     text = (payload.get("text") or "").strip()
