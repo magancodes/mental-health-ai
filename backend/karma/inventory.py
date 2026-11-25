@@ -1723,6 +1723,117 @@ INVENTORY: list[Item] = [
             "mostly back to normal",
         ),
     ),
+    # -- SECTION AR - Borderline personality pattern --------------------
+    # Same Item mechanism as the mood inventory. Live route asks L10, then
+    # L01–L09 / L11 / L12 only when that enduring-pattern gate opens.
+    Item(
+        id="L10",
+        text=(
+            "Thinking back to your teens or early adulthood, have you had a long-running "
+            "pattern of intense ups and downs in relationships, self-image, or emotions "
+            "— not just during a short mood episode?"
+        ),
+        section="bpd",
+        criterion="BPD course gate: enduring pattern since adolescence/early adulthood",
+        gate=True,
+    ),
+    Item(
+        id="L01",
+        text=(
+            "Do you often feel frantic or desperate when you think someone important "
+            "might leave or abandon you?"
+        ),
+        section="bpd",
+        criterion="Abandonment fear",
+    ),
+    Item(
+        id="L02",
+        text=(
+            "Do your closest relationships swing between feeling someone is wonderful "
+            "and then suddenly feeling they are terrible or betraying you?"
+        ),
+        section="bpd",
+        criterion="Unstable intense relationships",
+    ),
+    Item(
+        id="L03",
+        text=(
+            "Is your sense of who you are — your goals, values, or self-image — "
+            "unstable or unclear in a lasting way?"
+        ),
+        section="bpd",
+        criterion="Identity disturbance",
+    ),
+    Item(
+        id="L04",
+        text=(
+            "Do you act on impulse in ways that can cause serious problems — for "
+            "example spending, sex, substance use, reckless driving, or binge eating?"
+        ),
+        section="bpd",
+        criterion="Impulsivity in ≥2 potentially self-damaging areas",
+    ),
+    Item(
+        id="L05",
+        text=(
+            "Have you repeatedly hurt yourself on purpose, or made suicide threats "
+            "or attempts, as part of a longer pattern (not only once)?"
+        ),
+        section="bpd",
+        criterion="Recurrent self-harm or suicidality",
+        safety=True,
+    ),
+    Item(
+        id="L06",
+        text=(
+            "Do your moods shift sharply within hours — intense irritability, anxiety, "
+            "or feeling down — more than ordinary day-to-day moodiness?"
+        ),
+        section="bpd",
+        criterion="Affective instability (reactive, hours-scale)",
+    ),
+    Item(
+        id="L07",
+        text="Do you often feel empty inside in a lasting way?",
+        section="bpd",
+        criterion="Chronic emptiness",
+    ),
+    Item(
+        id="L08",
+        text=(
+            "Do you have intense anger that is hard to control, or frequent temper "
+            "outbursts or physical fights?"
+        ),
+        section="bpd",
+        criterion="Inappropriate intense anger",
+    ),
+    Item(
+        id="L09",
+        text=(
+            "When under stress, do you briefly feel paranoid, or spaced out / "
+            "unreal, in a way that later settles?"
+        ),
+        section="bpd",
+        criterion="Transient stress-related paranoia or dissociation",
+    ),
+    Item(
+        id="L11",
+        text=(
+            "Does this pattern show up across several parts of life — for example "
+            "work or study, family, and friendships — not only in one setting?"
+        ),
+        section="bpd",
+        criterion="Pervasiveness across contexts",
+    ),
+    Item(
+        id="L12",
+        text=(
+            "How much has this long-running pattern gotten in the way of work, "
+            "study, home life, or relationships?"
+        ),
+        section="bpd",
+        criterion="Clinically significant distress or impairment",
+    ),
     # -- SECTION AN - Contradictory Answer Rule -------------------------
     Item(
         id="CLARIFY",
@@ -2232,6 +2343,7 @@ PATHWAYS: dict[str, list[str]] = {
     "MED01": ["MED02", "MED03", "MED04", "AD01"],
     "AD01": ["AD02", "B01", "B03", "B04", "B20"],
     "MEDC01": ["MEDC02", "MEDC03", "MEDC04", "MEDC05"],
+    "L10": ["L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L11", "L12"],
     # Trauma module.
     "TR01": ["D04", "B16", "B17", "A01"],
     # Family-history layer; pulled forward on suicidality or bipolar suspicion.

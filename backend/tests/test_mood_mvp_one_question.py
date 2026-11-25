@@ -117,6 +117,11 @@ def _mdd_session_answers() -> dict:
             "evidence": "never had a high-energy spell",
         },
         "P01": {"value": "ABSENT", "feature": "lifetime_psychotic_experiences", "evidence": "never"},
+        "L10": {
+            "value": "NO",
+            "feature": "bpd_enduring_pattern",
+            "evidence": "no enduring personality pattern screen",
+        },
         "SUB01": {
             "value": "NO",
             "feature": "possible_substance_contribution",
@@ -157,6 +162,8 @@ class MoodMvpRoutingTests(unittest.TestCase):
         self.assertFalse(opens_bipolar_block("NO"))
         self.assertEqual(next_mvp_question(answers), "P01")
         answers["P01"] = {"value": "ABSENT", "feature": "lifetime_psychotic_experiences"}
+        self.assertEqual(next_mvp_question(answers), "L10")
+        answers["L10"] = {"value": "NO", "feature": "bpd_enduring_pattern"}
         self.assertEqual(next_mvp_question(answers), "SUB01")
 
     def test_b01_yes_opens_bipolar(self):

@@ -158,7 +158,7 @@ export const MODULES = [
     id: "bpd",
     name: "Borderline personality disorder",
     file: "2026-11-24-bpd-implementation-plan.md",
-    live: "Not live",
+    live: "Live screen — L10 gate, then L01–L12 when it opens. Provisional Section II pattern only.",
     literature: [
       "Zanarini DIB-R: BPD diagnosis κ>0.75",
       "DSM-5 field trials: BPD reliability site-heterogeneous",

@@ -4,10 +4,20 @@ from __future__ import annotations
 
 from typing import Any
 
+from .bpd_rules import bpd_gate_criteria
 from .causality import SOURCES, evaluate_exclusions, effective_reviews, evidence_hash
 from .psychosis import evaluate_psychosis_timing
 
-ASSESSMENT_VERSION = "activation-question-scope-1"
+ASSESSMENT_VERSION = "bpd-disease-form-1"
+
+_ESTABLISHED_MOOD = frozenset(
+    {"MDD", "Bipolar I", "Bipolar II", "Bipolar I longitudinal"}
+)
+_SOFT_MOOD_FOR_BPD = frozenset({
+    "None",
+    "Criteria not established",
+    "Incomplete assessment",
+})
 
 from .mood_mvp_questions import (
     ACTIVATION_ASSOCIATED_DOMAINS,
@@ -532,6 +542,7 @@ _ENGINE_RESULTS = {
     "None": "No mood episode established",
     "Safety triggered": "Safety triggered",
     "Safety urgent": "Safety urgent — interview stopped; clinician follow-up required",
+    "Borderline PD": "Borderline personality pattern direction",
 }
 
 
@@ -662,7 +673,29 @@ def _resolve_incomplete_when_route_complete(bundle: dict[str, Any]) -> list[str]
     return ["None"]
 
 
+def _merge_bpd_label(answers: dict[str, Any], mood_labels: list[str]) -> list[str]:
+    """Attach a met borderline pattern after an established mood primary.
+
+    When mood is none or criteria are not established, the pattern can be the
+    primary provisional label. Holds and incomplete bipolar review keep precedence.
+    """
+    gate = bpd_gate_criteria(features_from_answers(answers))
+    if not gate.get("met"):
+        return list(mood_labels)
+    primary = mood_labels[0] if mood_labels else "None"
+    if primary in _ESTABLISHED_MOOD:
+        return [primary, "Borderline PD"]
+    if primary in _SOFT_MOOD_FOR_BPD:
+        return ["Borderline PD"]
+    return list(mood_labels)
+
+
 def determine_diagnosis(answers: dict[str, Any], causality_reviews: dict[str, Any] | None = None) -> list[str]:
+    """Mood decision table, then the borderline pattern when its gate is met."""
+    return _merge_bpd_label(answers, _determine_mood_diagnosis(answers, causality_reviews))
+
+
+def _determine_mood_diagnosis(answers: dict[str, Any], causality_reviews: dict[str, Any] | None = None) -> list[str]:
     """
     Provisional screening labels from the diagnostic decision table.
 
@@ -838,13 +871,14 @@ def build_diagnosis_report(answers: dict[str, Any], causality_reviews: dict[str,
     # can suppress Incomplete assessment after 100% coverage.
     labels = determine_diagnosis(answers, causality_reviews)
     primary = labels[0] if labels else "None"
+    bpd = bpd_gate_criteria(features)
     # Map longitudinal BP-I variant to the stable Bipolar I primary for session storage
     # while preserving the decision-table engine_result wording.
     storage_primary = "Bipolar I" if primary == "Bipolar I longitudinal" else primary
     engine_result = _ENGINE_RESULTS.get(primary, primary)
     if exclusions["blocks_primary_mood_diagnosis"]:
         assessment_status = "PRIMARY_BIPOLAR_DIAGNOSIS_BLOCKED_BY_CAUSAL_ALTERNATIVE" if mania["met"] else "CAUSALITY_REVIEW_REQUIRED"
-    elif primary in {"Bipolar I", "Bipolar I longitudinal", "Bipolar II", "MDD"}:
+    elif primary in {"Bipolar I", "Bipolar I longitudinal", "Bipolar II", "MDD", "Borderline PD"}:
         assessment_status = (
             "PROVISIONAL_WITH_UNRESOLVED_EXCLUSIONS" if exclusions["unresolved"] or psychosis_timing["missing_information"]
             else "PROVISIONAL_WITH_PSYCHOSIS_DIFFERENTIAL" if psychosis_timing["outside_mood_state"] == "present"
@@ -870,6 +904,7 @@ def build_diagnosis_report(answers: dict[str, Any], causality_reviews: dict[str,
         "contradictory_evidence": psychosis_timing["contradictory_evidence"],
         "causality_evidence_hash": evidence_hash(answers),
         "labels": [storage_primary] if storage_primary == "Bipolar I" and primary == "Bipolar I longitudinal" else labels,
+        "comorbid": ["Borderline PD"] if "Borderline PD" in labels and primary != "Borderline PD" else [],
         "engine_result": engine_result,
         "engine_key": primary,
         "provisional": True,
@@ -888,6 +923,7 @@ def build_diagnosis_report(answers: dict[str, Any], causality_reviews: dict[str,
             "exclusions": exclusions.get("status"),
             "lifetime_mania": bundle["lifetime_mania"],
             "psychosis_outside_mood": psychosis_timing["outside_mood_state"],
+            "bpd": bpd.get("status"),
         },
         "criteria": {
             "major_depressive_episode": mde,
@@ -895,6 +931,7 @@ def build_diagnosis_report(answers: dict[str, Any], causality_reviews: dict[str,
             "hypomanic_episode": hypomania,
             "exclusions": exclusions,
             "psychosis_timing": psychosis_timing,
+            "borderline_pd": bpd,
         },
     }
 
@@ -942,6 +979,7 @@ _DIRECTION_LABELS = {
     "None": "No mood episode established",
     "Safety triggered": "Safety triggered",
     "Safety urgent": "Safety urgent — interview stopped; clinician follow-up required",
+    "Borderline PD": "Borderline Personality Disorder (provisional)",
 }
 
 _FUNCTION_LABELS = {
@@ -1287,6 +1325,28 @@ def _decisions_for_qid(
             decisions.append(f"Safety ladder: {label} denied")
         else:
             decisions.append(f"Safety ladder: {label} uncertain")
+    elif qid == "L10":
+        decisions.append(
+            "Opens borderline personality pattern interview block"
+            if val_u in {"YES", "UNSURE"}
+            else "Borderline pattern block stays closed"
+        )
+    elif qid in {"L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L11", "L12"}:
+        decisions.append(
+            {
+                "L01": "BPD criterion: abandonment fear",
+                "L02": "BPD criterion: unstable relationships",
+                "L03": "BPD criterion: identity disturbance",
+                "L04": "BPD criterion: impulsivity",
+                "L05": "BPD criterion: recurrent self-harm / suicidality (safety-relevant)",
+                "L06": "BPD criterion: affective instability",
+                "L07": "BPD criterion: chronic emptiness",
+                "L08": "BPD criterion: intense anger",
+                "L09": "BPD criterion: stress-related paranoia / dissociation",
+                "L11": "BPD pervasiveness across contexts",
+                "L12": "BPD impairment / distress coding",
+            }[qid]
+        )
     elif qid == "SUB01":
         decisions.append(
             "Substance exposure reported — opens timing/independence follow-ups; causation not established"
@@ -1767,7 +1827,7 @@ def build_clinician_cds(
         and answers[qid].get("value") not in (None, "", "unknown")
     )
     completeness = answered_n / max(len(required), 1)
-    finalized = primary in {"MDD", "Bipolar I", "Bipolar II"}
+    finalized = primary in {"MDD", "Bipolar I", "Bipolar II", "Borderline PD"}
     if completeness >= 0.9 and finalized:
         confidence = "High evidence completeness"
     elif completeness >= 0.6:

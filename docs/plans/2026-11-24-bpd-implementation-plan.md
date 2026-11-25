@@ -106,7 +106,7 @@ Working review; personality endpoint separate from mood study metrics; later ant
 
 | Need | Status |
 | --- | --- |
-| Live BPD criteria | Absent |
+| Live BPD criteria | Section II screen on the mood route (L10, then L01–L12). Provisional only. |
 | Safety / self-harm path | Live (reuse) |
 | Bipolar activation discriminators | Live (necessary differential) |
 | Personality coding | Absent |

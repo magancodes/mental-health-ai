@@ -117,6 +117,7 @@ class RoutingRulesTests(unittest.TestCase):
         session.answers = {
             qid: answer("ABSENT") for qid in (*DEPRESSION_ORDER, "P01", *RULE_OUT_ORDER)
         }
+        session.answers["L10"] = answer("NO")
 
         self.assertIsNone(session.next_question_id())
         self.assertFalse(_blocking_gaps(session))

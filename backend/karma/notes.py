@@ -16,7 +16,9 @@ from typing import Any
 
 from karma.mood_mvp_questions import (
     BIPOLAR_ORDER,
+    BPD_ORDER,
     RULE_OUT_FOLLOWUPS,
+    bpd_route,
     psychosis_route,
     MVP_QUESTIONS,
     is_answered,
@@ -25,6 +27,7 @@ from karma.mood_mvp_questions import (
     mvp_safety_route,
     next_mvp_question,
     opens_bipolar_block,
+    opens_bpd_block,
     opens_safety_block,
 )
 from karma.session import Session
@@ -165,6 +168,26 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         "qids": ["B13", "B20", "B21", "B22", "B25", "P01", "P02", "P03", "P05"],
     },
     {
+        "id": "patterns",
+        "title": "Longer-term patterns",
+        "blurb": (
+            "Some patterns in relationships, self-image and emotions run for "
+            "years. These questions look at whether that longer pattern fits "
+            "your experience."
+        ),
+        "demy": (
+            "Some patterns in relationships, self-image and emotions run for "
+            "years. These questions look at whether that longer pattern fits "
+            "your experience."
+        ),
+        "points": 25,
+        "size": "wide",
+        "qids": [
+            "L10", "L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09",
+            "L11", "L12",
+        ],
+    },
+    {
         "id": "health",
         "title": "Health background",
         "blurb": (
@@ -262,6 +285,8 @@ def _why_module_added(spec: dict[str, Any], gates: list[dict[str, Any]]) -> str:
     gate_by_id = {str(g.get("id") or ""): g for g in gates}
     if mid == "safety" and "safety" in gate_by_id:
         return str(gate_by_id["safety"].get("why") or demy)
+    if mid == "patterns" and "bpd" in gate_by_id:
+        return str(gate_by_id["bpd"].get("why") or demy)
     if mid in {"energy", "behaviour", "past"} and "bipolar" in gate_by_id:
         # Past starts with B01 (always); energy/behaviour follow the bipolar gate.
         if mid in {"energy", "behaviour"}:
@@ -316,7 +341,9 @@ def _module_rows(session: Session) -> tuple[list[dict[str, Any]], int, int, str 
         return order[qid] <= cur_i
 
     # These stay hidden until the interview reaches them (gates / late blocks).
-    appear_when_reached = {"safety", "daily", "past", "energy", "behaviour", "health"}
+    appear_when_reached = {
+        "safety", "daily", "past", "energy", "behaviour", "patterns", "health",
+    }
 
     modules: list[dict[str, Any]] = []
     points_earned = 0
@@ -512,6 +539,22 @@ def open_gates(session: Session) -> list[dict[str, Any]]:
                 ),
                 "question_ids": bipolar_ids,
                 "questions_added": len(bipolar_ids),
+            }
+        )
+    if opens_bpd_block(_answer_token(session, "L10")):
+        bpd_ids = [qid for qid in bpd_route(answers) if qid != "L10"]
+        if not bpd_ids:
+            bpd_ids = list(BPD_ORDER)
+        gates.append(
+            {
+                "id": "bpd",
+                "label": "Longer-term patterns",
+                "why": (
+                    "Your answer about a long-running pattern opened more questions "
+                    "about relationships, self-image and emotions."
+                ),
+                "question_ids": bpd_ids,
+                "questions_added": len(bpd_ids),
             }
         )
     psych_followups = [qid for qid in psychosis_route(answers) if qid != "P01"]
@@ -819,6 +862,11 @@ def _patient_provisional(session: Session) -> dict[str, str]:
         "Bipolar II": (
             "Bipolar II screening",
             "Based on what you shared, our provisional clinical impression is bipolar II disorder.",
+        ),
+        "Borderline PD": (
+            "Longer-term pattern",
+            "Based on what you shared, our provisional clinical impression includes a "
+            "borderline personality pattern. Your clinician still needs to review it.",
         ),
         "Longitudinal review": (
             "Needs further review",
@@ -1255,7 +1303,7 @@ Hard rules:
 - Do NOT repeat still_missing content inside sections (no "What is still missing" /
   "What still blocks" section). Gaps belong only in the still_missing array.
 - Deduplicate: one bullet per clinical gap (do not paraphrase the same F07 / MEDC01 / MDE gap twice).
-- For provisional MDD / Bipolar I / Bipolar II, keep every provided clinical gap.
+- For provisional MDD / Bipolar I / Bipolar II / Borderline PD, keep every provided clinical gap.
   A provisional label or completed route does not mean exclusions or all periods
   were fully assessed. An empty missing list is appropriate only if none exist.
 
@@ -1400,7 +1448,7 @@ def _still_missing_items(ctx: dict[str, Any]) -> list[str]:
         "Bipolar I longitudinal",
     }:
         # Preserve explicit timing/history limitations with provisional labels.
-        if primary in {"MDD", "Bipolar I", "Bipolar II"}:
+        if primary in {"MDD", "Bipolar I", "Bipolar II", "Borderline PD"}:
             return _dedupe_still_missing(list(ctx.get("unresolved") or []))
 
     out: list[str] = []

@@ -229,8 +229,8 @@
       "who_coding_candidates": ["F43.1 Post-traumatic stress disorder"]
     },
     "borderline_PD_met": {
-      "function": "personality_rules.bpd_gate_criteria (proposed)",
-      "live": false,
+      "function": "bpd_rules.bpd_gate_criteria",
+      "live": true,
       "requires": [
         "enduring pattern since adolescence/early adulthood",
         "count_bpd_criteria >= 5 of 9 (Section II) OR approved Alternative Model threshold",

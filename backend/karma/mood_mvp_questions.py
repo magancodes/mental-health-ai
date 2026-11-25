@@ -21,6 +21,7 @@ class QuestionBlock(str, Enum):
     RULE_OUT = "rule_out"
     PSYCHOSIS = "psychosis"
     SAFETY = "safety"
+    BPD = "bpd"
 
 
 class AnswerKind(str, Enum):
@@ -719,6 +720,58 @@ PSYCHOSIS_QUESTIONS: dict[str, QuestionSpec] = {
     ),
 }
 
+BPD_QUESTIONS: dict[str, QuestionSpec] = {
+    "L10": _make_spec(
+        "L10", block=QuestionBlock.BPD, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="bpd_enduring_pattern", gate=True,
+    ),
+    "L01": _make_spec(
+        "L01", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_abandonment_fear",
+    ),
+    "L02": _make_spec(
+        "L02", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_unstable_relationships",
+    ),
+    "L03": _make_spec(
+        "L03", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_identity_disturbance",
+    ),
+    "L04": _make_spec(
+        "L04", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_impulsivity",
+    ),
+    "L05": _make_spec(
+        "L05", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_self_harm_or_suicidality",
+        safety_relevant=True,
+    ),
+    "L06": _make_spec(
+        "L06", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_affective_instability",
+    ),
+    "L07": _make_spec(
+        "L07", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_chronic_emptiness",
+    ),
+    "L08": _make_spec(
+        "L08", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_intense_anger",
+    ),
+    "L09": _make_spec(
+        "L09", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_stress_paranoia_or_dissociation",
+    ),
+    "L11": _make_spec(
+        "L11", block=QuestionBlock.BPD, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="bpd_pervasiveness",
+    ),
+    "L12": _make_spec(
+        "L12", block=QuestionBlock.BPD, answer_kind=AnswerKind.FUNCTION,
+        allowed_values=FUNCTION_VALUES, feature="bpd_impairment",
+    ),
+}
+
 MVP_QUESTIONS: dict[str, QuestionSpec] = {
     **ENTRY_QUESTIONS,
     **DEPRESSION_QUESTIONS,
@@ -727,6 +780,7 @@ MVP_QUESTIONS: dict[str, QuestionSpec] = {
     **BIPOLAR_QUESTIONS,
     **RULE_OUT_QUESTIONS,
     **PSYCHOSIS_QUESTIONS,
+    **BPD_QUESTIONS,
 }
 
 # Historical evidence stays readable, but retired questions cannot be routed or
@@ -1254,6 +1308,11 @@ def opens_bipolar_block(normalized_b01_value: str | None) -> bool:
     return normalized_b01_value in {"YES", "UNSURE"}
 
 
+def opens_bpd_block(normalized_l10_value: str | None) -> bool:
+    """L10 is the enduring-pattern gate. YES or UNSURE opens the BPD block."""
+    return normalized_l10_value in {"YES", "UNSURE"}
+
+
 def opens_safety_block(normalized_d18_value: str | None) -> bool:
     """
     D18 is the suicide-risk gate.
@@ -1363,7 +1422,23 @@ def mvp_route(
     if opens_bipolar_block(b01_value):
         route.extend(BIPOLAR_ORDER)
     route.extend(psychosis_route(answers))
+    route.extend(bpd_route(answers))
     route.extend(rule_out_route(answers))
+    return tuple(route)
+
+
+BPD_ORDER: tuple[str, ...] = (
+    "L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L11", "L12",
+)
+
+
+def bpd_route(answers: dict[str, Any]) -> tuple[str, ...]:
+    """Always ask the enduring-pattern screen; detail only when it opens."""
+    route = ["L10"]
+    raw = _answer_value(answers, "L10")
+    value = str(raw).strip().upper() if raw is not None else None
+    if opens_bpd_block(value):
+        route.extend(BPD_ORDER)
     return tuple(route)
 
 
@@ -1443,6 +1518,8 @@ def _validate_registry() -> None:
         *RULE_OUT_ORDER,
         *PSYCHOSIS_QUESTIONS,
         *(qid for ids in RULE_OUT_FOLLOWUPS.values() for qid in ids),
+        "L10",
+        *BPD_ORDER,
     )
 
     duplicates = {
