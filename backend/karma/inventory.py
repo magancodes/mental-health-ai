@@ -1738,6 +1738,320 @@ INVENTORY: list[Item] = [
             "and keep the relevant differentials open."
         ),
     ),
+    # -- SECTION AO - Generalized anxiety (GAD live module; G* avoids A* clash) --
+    Item(
+        id="G01",
+        text=(
+            "Over the past months, have you been worrying a lot about several "
+            "different things — more than most people would, on more days than not?"
+        ),
+        section="gad",
+        criterion="GAD gate: excessive anxiety/worry about multiple domains",
+        gate=True,
+    ),
+    Item(
+        id="G02",
+        text="When that worry starts, do you find it hard to stop or control it?",
+        section="gad",
+        criterion="Worry difficult to control",
+    ),
+    Item(
+        id="G03",
+        text="Has this kind of worry been going on for about six months or longer?",
+        section="gad",
+        criterion="Duration ≥6 months",
+    ),
+    Item(
+        id="G04",
+        text="With the worry, do you often feel restless, keyed up, or on edge?",
+        section="gad",
+        criterion="Associated: restlessness / feeling keyed up",
+    ),
+    Item(
+        id="G05",
+        text="Do you tire more easily than usual because of the worry or tension?",
+        section="gad",
+        criterion="Associated: easy fatigability",
+    ),
+    Item(
+        id="G06",
+        text="Does the worry make it hard to concentrate or leave your mind going blank?",
+        section="gad",
+        criterion="Associated: concentration difficulty",
+    ),
+    Item(
+        id="G07",
+        text="Have you been more irritable than usual alongside the worry?",
+        section="gad",
+        criterion="Associated: irritability",
+    ),
+    Item(
+        id="G08",
+        text="Do you often notice muscle tension — for example tight neck, shoulders, or jaw?",
+        section="gad",
+        criterion="Associated: muscle tension",
+    ),
+    Item(
+        id="G09",
+        text=(
+            "Has the worry affected your sleep — trouble falling asleep, staying asleep, "
+            "or restless unsatisfying sleep?"
+        ),
+        section="gad",
+        criterion="Associated: sleep disturbance",
+    ),
+    Item(
+        id="G10",
+        text=(
+            "How much has this worry gotten in the way of work, study, home life, "
+            "or relationships?"
+        ),
+        section="gad",
+        criterion="Clinically significant distress or impairment",
+    ),
+    # -- SECTION AP - Panic disorder ------------------------------------
+    Item(
+        id="K01",
+        text=(
+            "Have you had sudden rushes of intense fear or discomfort that came on "
+            "out of the blue — not only when you were already very stressed or in a "
+            "feared situation?"
+        ),
+        section="panic",
+        criterion="Panic gate: recurrent unexpected panic attacks",
+        gate=True,
+    ),
+    Item(
+        id="K02",
+        text=(
+            "During those rushes, did your heart pound, did you sweat a lot, or did "
+            "you tremble or shake?"
+        ),
+        section="panic",
+        criterion="Panic symptoms: palpitations / sweating / trembling",
+    ),
+    Item(
+        id="K03",
+        text=(
+            "During those rushes, did you feel short of breath, chest discomfort, "
+            "or choking?"
+        ),
+        section="panic",
+        criterion="Panic symptoms: cardiorespiratory",
+    ),
+    Item(
+        id="K04",
+        text=(
+            "During those rushes, did you feel dizzy, lightheaded, or as if things "
+            "were unreal or you were detached from yourself?"
+        ),
+        section="panic",
+        criterion="Panic symptoms: dizziness / derealization / depersonalization",
+    ),
+    Item(
+        id="K05",
+        text=(
+            "During those rushes, did you fear you might die, go crazy, or lose control?"
+        ),
+        section="panic",
+        criterion="Panic symptoms: fear of dying / losing control",
+    ),
+    Item(
+        id="K06",
+        text="Did the fear usually reach a peak within a few minutes of starting?",
+        section="panic",
+        criterion="Attack crescendo / rapid peak",
+    ),
+    Item(
+        id="K07",
+        text=(
+            "After an attack, have you spent a month or more worrying about another "
+            "one, or changing what you do because of them?"
+        ),
+        section="panic",
+        criterion="≥1 month persistent concern or behaviour change",
+    ),
+    Item(
+        id="K08",
+        text=(
+            "Have you started avoiding places or situations because you worry an "
+            "attack might happen and help would be hard to get?"
+        ),
+        section="panic",
+        criterion="Agoraphobic avoidance (associated; not required for panic disorder met)",
+    ),
+    # -- SECTION AQ - PTSD ----------------------------------------------
+    Item(
+        id="T01",
+        text=(
+            "Have you ever gone through or witnessed something that felt life-threatening, "
+            "violently harmful, or deeply terrifying — and you still feel its effects?"
+        ),
+        section="ptsd",
+        criterion="PTSD gate: qualifying traumatic event (patient may decline detail)",
+        gate=True,
+    ),
+    Item(
+        id="T02",
+        text=(
+            "Do unwanted memories, nightmares, or flashback-like moments of that event "
+            "still break in, or do reminders hit you hard?"
+        ),
+        section="ptsd",
+        criterion="Re-experiencing / intrusion cluster",
+    ),
+    Item(
+        id="T03",
+        text=(
+            "Do you try hard to avoid thoughts, feelings, people, places, or "
+            "conversations that remind you of it?"
+        ),
+        section="ptsd",
+        criterion="Avoidance cluster",
+    ),
+    Item(
+        id="T04",
+        text=(
+            "Since then, have you felt numb, cut off from people, lost interest in "
+            "things that mattered, or struggled with strong negative beliefs about "
+            "yourself or the world?"
+        ),
+        section="ptsd",
+        criterion="Negative alterations / numbing cluster",
+    ),
+    Item(
+        id="T05",
+        text=(
+            "Have you been more jumpy, on guard, irritable, or had trouble sleeping "
+            "or concentrating because of what happened?"
+        ),
+        section="ptsd",
+        criterion="Arousal / hypervigilance cluster",
+    ),
+    Item(
+        id="T06",
+        text="Have these reactions been going on for about a month or longer?",
+        section="ptsd",
+        criterion="Duration ≥1 month",
+    ),
+    Item(
+        id="T07",
+        text=(
+            "How much have these reactions gotten in the way of work, study, "
+            "home life, or relationships?"
+        ),
+        section="ptsd",
+        criterion="Clinically significant distress or impairment",
+    ),
+    # -- SECTION AR - Borderline personality pattern --------------------
+    Item(
+        id="L10",
+        text=(
+            "Thinking back to your teens or early adulthood, have you had a long-running "
+            "pattern of intense ups and downs in relationships, self-image, or emotions "
+            "— not just during a short mood episode?"
+        ),
+        section="bpd",
+        criterion="BPD course gate: enduring pattern since adolescence/early adulthood",
+        gate=True,
+    ),
+    Item(
+        id="L01",
+        text=(
+            "Do you often feel frantic or desperate when you think someone important "
+            "might leave or abandon you?"
+        ),
+        section="bpd",
+        criterion="Abandonment fear",
+    ),
+    Item(
+        id="L02",
+        text=(
+            "Do your closest relationships swing between feeling someone is wonderful "
+            "and then suddenly feeling they are terrible or betraying you?"
+        ),
+        section="bpd",
+        criterion="Unstable intense relationships",
+    ),
+    Item(
+        id="L03",
+        text=(
+            "Is your sense of who you are — your goals, values, or self-image — "
+            "unstable or unclear in a lasting way?"
+        ),
+        section="bpd",
+        criterion="Identity disturbance",
+    ),
+    Item(
+        id="L04",
+        text=(
+            "Do you act on impulse in ways that can cause serious problems — for "
+            "example spending, sex, substance use, reckless driving, or binge eating?"
+        ),
+        section="bpd",
+        criterion="Impulsivity in ≥2 potentially self-damaging areas",
+    ),
+    Item(
+        id="L05",
+        text=(
+            "Have you repeatedly hurt yourself on purpose, or made suicide threats "
+            "or attempts, as part of a longer pattern (not only once)?"
+        ),
+        section="bpd",
+        criterion="Recurrent self-harm or suicidality",
+        safety=True,
+    ),
+    Item(
+        id="L06",
+        text=(
+            "Do your moods shift sharply within hours — intense irritability, anxiety, "
+            "or feeling down — more than ordinary day-to-day moodiness?"
+        ),
+        section="bpd",
+        criterion="Affective instability (reactive, hours-scale)",
+    ),
+    Item(
+        id="L07",
+        text="Do you often feel empty inside in a lasting way?",
+        section="bpd",
+        criterion="Chronic emptiness",
+    ),
+    Item(
+        id="L08",
+        text=(
+            "Do you have intense anger that is hard to control, or frequent temper "
+            "outbursts or physical fights?"
+        ),
+        section="bpd",
+        criterion="Inappropriate intense anger",
+    ),
+    Item(
+        id="L09",
+        text=(
+            "When under stress, do you briefly feel paranoid, or spaced out / "
+            "unreal, in a way that later settles?"
+        ),
+        section="bpd",
+        criterion="Transient stress-related paranoia or dissociation",
+    ),
+    Item(
+        id="L11",
+        text=(
+            "Does this pattern show up across several parts of life — for example "
+            "work or study, family, and friendships — not only in one setting?"
+        ),
+        section="bpd",
+        criterion="Pervasiveness across contexts",
+    ),
+    Item(
+        id="L12",
+        text=(
+            "How much has this long-running pattern gotten in the way of work, "
+            "study, home life, or relationships?"
+        ),
+        section="bpd",
+        criterion="Clinically significant distress or impairment",
+    ),
 ]
 
 
@@ -2236,6 +2550,11 @@ PATHWAYS: dict[str, list[str]] = {
     "TR01": ["D04", "B16", "B17", "A01"],
     # Family-history layer; pulled forward on suicidality or bipolar suspicion.
     "FH01": ["FH02", "FH03", "FH04", "FH05", "FH06", "FH07", "FH08", "FH09"],
+    # Live comorbidity modules (Mood MVP route).
+    "G01": ["G02", "G03", "G04", "G05", "G06", "G07", "G08", "G09", "G10"],
+    "K01": ["K02", "K03", "K04", "K05", "K06", "K07", "K08"],
+    "T01": ["T02", "T03", "T04", "T05", "T06", "T07"],
+    "L10": ["L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L11", "L12"],
 }
 
 

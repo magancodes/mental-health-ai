@@ -117,6 +117,26 @@ def _mdd_session_answers() -> dict:
             "evidence": "never had a high-energy spell",
         },
         "P01": {"value": "ABSENT", "feature": "lifetime_psychotic_experiences", "evidence": "never"},
+        "G01": {
+            "value": "NO",
+            "feature": "excessive_worry_multiple_domains",
+            "evidence": "not excessive worry",
+        },
+        "K01": {
+            "value": "NO",
+            "feature": "recurrent_unexpected_panic",
+            "evidence": "no unexpected panic",
+        },
+        "T01": {
+            "value": "NO",
+            "feature": "qualifying_traumatic_event",
+            "evidence": "no qualifying trauma screen",
+        },
+        "L10": {
+            "value": "NO",
+            "feature": "bpd_enduring_pattern",
+            "evidence": "no enduring personality pattern screen",
+        },
         "SUB01": {
             "value": "NO",
             "feature": "possible_substance_contribution",
@@ -157,6 +177,14 @@ class MoodMvpRoutingTests(unittest.TestCase):
         self.assertFalse(opens_bipolar_block("NO"))
         self.assertEqual(next_mvp_question(answers), "P01")
         answers["P01"] = {"value": "ABSENT", "feature": "lifetime_psychotic_experiences"}
+        self.assertEqual(next_mvp_question(answers), "G01")
+        for qid, feature in (
+            ("G01", "excessive_worry_multiple_domains"),
+            ("K01", "recurrent_unexpected_panic"),
+            ("T01", "qualifying_traumatic_event"),
+            ("L10", "bpd_enduring_pattern"),
+        ):
+            answers[qid] = {"value": "NO", "feature": feature}
         self.assertEqual(next_mvp_question(answers), "SUB01")
 
     def test_b01_yes_opens_bipolar(self):

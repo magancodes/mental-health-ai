@@ -21,6 +21,10 @@ class QuestionBlock(str, Enum):
     RULE_OUT = "rule_out"
     PSYCHOSIS = "psychosis"
     SAFETY = "safety"
+    GAD = "gad"
+    PANIC = "panic"
+    PTSD = "ptsd"
+    BPD = "bpd"
 
 
 class AnswerKind(str, Enum):
@@ -719,6 +723,170 @@ PSYCHOSIS_QUESTIONS: dict[str, QuestionSpec] = {
     ),
 }
 
+# Comorbidity modules (after psychosis, before substance/medical rule-outs).
+# G* IDs avoid collision with anxious-distress A01–A04 in inventory.
+
+GAD_QUESTIONS: dict[str, QuestionSpec] = {
+    "G01": _make_spec(
+        "G01", block=QuestionBlock.GAD, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="excessive_worry_multiple_domains", gate=True,
+    ),
+    "G02": _make_spec(
+        "G02", block=QuestionBlock.GAD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="worry_difficult_to_control",
+    ),
+    "G03": _make_spec(
+        "G03", block=QuestionBlock.GAD, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="worry_duration_six_months",
+    ),
+    "G04": _make_spec(
+        "G04", block=QuestionBlock.GAD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="gad_restlessness",
+    ),
+    "G05": _make_spec(
+        "G05", block=QuestionBlock.GAD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="gad_fatigability",
+    ),
+    "G06": _make_spec(
+        "G06", block=QuestionBlock.GAD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="gad_concentration",
+    ),
+    "G07": _make_spec(
+        "G07", block=QuestionBlock.GAD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="gad_irritability",
+    ),
+    "G08": _make_spec(
+        "G08", block=QuestionBlock.GAD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="gad_muscle_tension",
+    ),
+    "G09": _make_spec(
+        "G09", block=QuestionBlock.GAD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="gad_sleep_disturbance",
+    ),
+    "G10": _make_spec(
+        "G10", block=QuestionBlock.GAD, answer_kind=AnswerKind.FUNCTION,
+        allowed_values=FUNCTION_VALUES, feature="gad_impairment",
+    ),
+}
+
+PANIC_QUESTIONS: dict[str, QuestionSpec] = {
+    "K01": _make_spec(
+        "K01", block=QuestionBlock.PANIC, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="recurrent_unexpected_panic", gate=True,
+    ),
+    "K02": _make_spec(
+        "K02", block=QuestionBlock.PANIC, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="panic_autonomic",
+    ),
+    "K03": _make_spec(
+        "K03", block=QuestionBlock.PANIC, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="panic_cardiorespiratory",
+    ),
+    "K04": _make_spec(
+        "K04", block=QuestionBlock.PANIC, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="panic_dizziness_derealization",
+    ),
+    "K05": _make_spec(
+        "K05", block=QuestionBlock.PANIC, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="panic_fear_dying_or_losing_control",
+    ),
+    "K06": _make_spec(
+        "K06", block=QuestionBlock.PANIC, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="panic_peak_minutes",
+    ),
+    "K07": _make_spec(
+        "K07", block=QuestionBlock.PANIC, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="panic_month_concern_or_change",
+    ),
+    "K08": _make_spec(
+        "K08", block=QuestionBlock.PANIC, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="agoraphobic_avoidance",
+    ),
+}
+
+PTSD_QUESTIONS: dict[str, QuestionSpec] = {
+    "T01": _make_spec(
+        "T01", block=QuestionBlock.PTSD, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="qualifying_traumatic_event", gate=True,
+    ),
+    "T02": _make_spec(
+        "T02", block=QuestionBlock.PTSD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="ptsd_reexperiencing",
+    ),
+    "T03": _make_spec(
+        "T03", block=QuestionBlock.PTSD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="ptsd_avoidance",
+    ),
+    "T04": _make_spec(
+        "T04", block=QuestionBlock.PTSD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="ptsd_numbing",
+    ),
+    "T05": _make_spec(
+        "T05", block=QuestionBlock.PTSD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="ptsd_arousal",
+    ),
+    "T06": _make_spec(
+        "T06", block=QuestionBlock.PTSD, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="ptsd_duration_one_month",
+    ),
+    "T07": _make_spec(
+        "T07", block=QuestionBlock.PTSD, answer_kind=AnswerKind.FUNCTION,
+        allowed_values=FUNCTION_VALUES, feature="ptsd_impairment",
+    ),
+}
+
+BPD_QUESTIONS: dict[str, QuestionSpec] = {
+    "L10": _make_spec(
+        "L10", block=QuestionBlock.BPD, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="bpd_enduring_pattern", gate=True,
+    ),
+    "L01": _make_spec(
+        "L01", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_abandonment_fear",
+    ),
+    "L02": _make_spec(
+        "L02", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_unstable_relationships",
+    ),
+    "L03": _make_spec(
+        "L03", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_identity_disturbance",
+    ),
+    "L04": _make_spec(
+        "L04", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_impulsivity",
+    ),
+    "L05": _make_spec(
+        "L05", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_self_harm_or_suicidality",
+        safety_relevant=True,
+    ),
+    "L06": _make_spec(
+        "L06", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_affective_instability",
+    ),
+    "L07": _make_spec(
+        "L07", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_chronic_emptiness",
+    ),
+    "L08": _make_spec(
+        "L08", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_intense_anger",
+    ),
+    "L09": _make_spec(
+        "L09", block=QuestionBlock.BPD, answer_kind=AnswerKind.SYMPTOM,
+        allowed_values=SYMPTOM_VALUES, feature="bpd_stress_paranoia_or_dissociation",
+    ),
+    "L11": _make_spec(
+        "L11", block=QuestionBlock.BPD, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="bpd_pervasiveness",
+    ),
+    "L12": _make_spec(
+        "L12", block=QuestionBlock.BPD, answer_kind=AnswerKind.FUNCTION,
+        allowed_values=FUNCTION_VALUES, feature="bpd_impairment",
+    ),
+}
+
 MVP_QUESTIONS: dict[str, QuestionSpec] = {
     **ENTRY_QUESTIONS,
     **DEPRESSION_QUESTIONS,
@@ -727,6 +895,10 @@ MVP_QUESTIONS: dict[str, QuestionSpec] = {
     **BIPOLAR_QUESTIONS,
     **RULE_OUT_QUESTIONS,
     **PSYCHOSIS_QUESTIONS,
+    **GAD_QUESTIONS,
+    **PANIC_QUESTIONS,
+    **PTSD_QUESTIONS,
+    **BPD_QUESTIONS,
 }
 
 # Historical evidence stays readable, but retired questions cannot be routed or
@@ -1363,7 +1535,47 @@ def mvp_route(
     if opens_bipolar_block(b01_value):
         route.extend(BIPOLAR_ORDER)
     route.extend(psychosis_route(answers))
+    route.extend(comorbidity_route(answers))
     route.extend(rule_out_route(answers))
+    return tuple(route)
+
+
+def opens_comorbidity_gate(normalized_value: str | None) -> bool:
+    """YES or UNSURE opens a comorbidity detail block (same policy as B01)."""
+    return normalized_value in {"YES", "UNSURE"}
+
+
+GAD_ORDER: tuple[str, ...] = (
+    "G02", "G03", "G04", "G05", "G06", "G07", "G08", "G09", "G10",
+)
+PANIC_ORDER: tuple[str, ...] = (
+    "K02", "K03", "K04", "K05", "K06", "K07", "K08",
+)
+PTSD_ORDER: tuple[str, ...] = (
+    "T02", "T03", "T04", "T05", "T06", "T07",
+)
+BPD_ORDER: tuple[str, ...] = (
+    "L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09", "L11", "L12",
+)
+
+# Always-asked gates, then detail only when the gate opens.
+COMORBIDITY_GATES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("G01", GAD_ORDER),
+    ("K01", PANIC_ORDER),
+    ("T01", PTSD_ORDER),
+    ("L10", BPD_ORDER),
+)
+
+
+def comorbidity_route(answers: dict[str, Any]) -> tuple[str, ...]:
+    """GAD → panic → PTSD → BPD screens after psychosis, before rule-outs."""
+    route: list[str] = []
+    for gate_qid, detail in COMORBIDITY_GATES:
+        route.append(gate_qid)
+        raw = _answer_value(answers, gate_qid)
+        value = str(raw).strip().upper() if raw is not None else None
+        if opens_comorbidity_gate(value):
+            route.extend(detail)
     return tuple(route)
 
 
@@ -1443,6 +1655,11 @@ def _validate_registry() -> None:
         *RULE_OUT_ORDER,
         *PSYCHOSIS_QUESTIONS,
         *(qid for ids in RULE_OUT_FOLLOWUPS.values() for qid in ids),
+        *(gate for gate, _ in COMORBIDITY_GATES),
+        *GAD_ORDER,
+        *PANIC_ORDER,
+        *PTSD_ORDER,
+        *BPD_ORDER,
     )
 
     duplicates = {

@@ -181,6 +181,61 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         "size": "wide",
         "qids": ["SUB01", "SUB05", "SUB02", "SUB03", "SUB04", "MED01", "MED05", "MED02", "MED03", "MED04", "MEDC01", "MEDC06", "MEDC02", "MEDC03", "MEDC04", "MEDC05"],
     },
+    {
+        "id": "anxiety",
+        "title": "Worry and panic",
+        "blurb": (
+            "These questions help us understand ongoing worry and sudden rushes "
+            "of fear that may come on out of the blue."
+        ),
+        "demy": (
+            "These questions help us understand ongoing worry and sudden rushes "
+            "of fear that may come on out of the blue."
+        ),
+        "points": 25,
+        "size": "square",
+        "qids": [
+            "G01", "G02", "G03", "G04", "G05", "G06", "G07", "G08", "G09", "G10",
+            "K01", "K02", "K03", "K04", "K05", "K06", "K07", "K08",
+        ],
+    },
+    {
+        "id": "trauma",
+        "title": "Stressful experiences",
+        "blurb": (
+            "If something terrifying or violently harmful still affects you, "
+            "we ask carefully about those reactions — you can say you’d rather "
+            "not go into detail."
+        ),
+        "demy": (
+            "If something terrifying or violently harmful still affects you, "
+            "we ask carefully about those reactions — you can say you’d rather "
+            "not go into detail."
+        ),
+        "points": 20,
+        "size": "square",
+        "qids": ["T01", "T02", "T03", "T04", "T05", "T06", "T07"],
+    },
+    {
+        "id": "patterns",
+        "title": "Longer-term patterns",
+        "blurb": (
+            "Some patterns in relationships, self-image and emotions run for "
+            "years. These questions look at whether that longer pattern fits "
+            "your experience."
+        ),
+        "demy": (
+            "Some patterns in relationships, self-image and emotions run for "
+            "years. These questions look at whether that longer pattern fits "
+            "your experience."
+        ),
+        "points": 25,
+        "size": "wide",
+        "qids": [
+            "L10", "L01", "L02", "L03", "L04", "L05", "L06", "L07", "L08", "L09",
+            "L11", "L12",
+        ],
+    },
 ]
 
 
@@ -316,7 +371,10 @@ def _module_rows(session: Session) -> tuple[list[dict[str, Any]], int, int, str 
         return order[qid] <= cur_i
 
     # These stay hidden until the interview reaches them (gates / late blocks).
-    appear_when_reached = {"safety", "daily", "past", "energy", "behaviour", "health"}
+    appear_when_reached = {
+        "safety", "daily", "past", "energy", "behaviour",
+        "anxiety", "trauma", "patterns", "health",
+    }
 
     modules: list[dict[str, Any]] = []
     points_earned = 0

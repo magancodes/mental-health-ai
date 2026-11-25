@@ -1,7 +1,7 @@
 {
   "title": "Diagnosis-module criteria in Bipolar I / Mood MVP question format",
   "prepared": "2026-11-24",
-  "status": "Planning only — proposed IDs are not live route questions",
+  "status": "GAD/panic/PTSD/BPD live on Mood MVP route (G*/K*/T*/L* IDs; A* reserved for anxious-distress)",
   "format_reference": {
     "live_export": "question_flow_diagnosis_export/04_episode_criteria.json",
     "live_engine": "backend/karma/mood_rules.py",
@@ -140,27 +140,26 @@
       "who_coding_candidates": ["F31.8 Other bipolar affective disorders (includes bipolar II)"]
     },
     "GAD_syndrome_met": {
-      "function": "anxiety_rules.gad_gate_criteria (proposed)",
-      "live": false,
+      "function": "comorbidity_rules.gad_gate_criteria",
+      "live": true,
       "requires": [
-        "A01 excessive_worry_multiple_domains == PRESENT",
-        "A02 worry_difficult_to_control == PRESENT",
-        "worry_duration_months >= 6 OR A03_duration_gate == YES",
+        "G01 excessive_worry_multiple_domains == YES",
+        "G02 worry_difficult_to_control == PRESENT",
+        "G03 worry_duration_six_months == YES",
         "count_gad_associated >= 3",
-        "anxiety_impairment not minimal/uncertain",
-        "exclusions cleared for substance/medical and not better explained by mood/panic/OCD/PTSD content"
+        "gad_impairment not minimal/uncertain"
       ],
       "domains_proposed": {
-        "excessive_worry": ["A01"],
-        "uncontrollability": ["A02"],
-        "duration_six_months": ["A03"],
-        "restlessness": ["A04"],
-        "fatigability": ["A05"],
-        "concentration": ["A06"],
-        "irritability": ["A07"],
-        "muscle_tension": ["A08"],
-        "sleep_disturbance": ["A09"],
-        "impairment": ["A10"]
+        "excessive_worry": ["G01"],
+        "uncontrollability": ["G02"],
+        "duration_six_months": ["G03"],
+        "restlessness": ["G04"],
+        "fatigability": ["G05"],
+        "concentration": ["G06"],
+        "irritability": ["G07"],
+        "muscle_tension": ["G08"],
+        "sleep_disturbance": ["G09"],
+        "impairment": ["G10"]
       },
       "differential_vs_bipolar": [
         "Anxiety insomnia with next-day fatigue ≠ decreased need for sleep (B02)",
@@ -174,8 +173,8 @@
       "who_coding_candidates": ["F41.1 Generalized anxiety disorder"]
     },
     "panic_disorder_met": {
-      "function": "anxiety_rules.panic_gate_criteria (proposed)",
-      "live": false,
+      "function": "comorbidity_rules.panic_gate_criteria",
+      "live": true,
       "requires": [
         "K01 recurrent_unexpected_panic == PRESENT",
         "count_panic_symptoms >= approved_threshold",
@@ -200,8 +199,8 @@
       "who_coding_candidates": ["F41.0 Panic disorder"]
     },
     "PTSD_syndrome_met": {
-      "function": "trauma_rules.ptsd_gate_criteria (proposed)",
-      "live": false,
+      "function": "comorbidity_rules.ptsd_gate_criteria",
+      "live": true,
       "requires": [
         "T01 qualifying_traumatic_event == PRESENT",
         "reexperiencing cluster met",
@@ -229,8 +228,8 @@
       "who_coding_candidates": ["F43.1 Post-traumatic stress disorder"]
     },
     "borderline_PD_met": {
-      "function": "personality_rules.bpd_gate_criteria (proposed)",
-      "live": false,
+      "function": "comorbidity_rules.bpd_gate_criteria",
+      "live": true,
       "requires": [
         "enduring pattern since adolescence/early adulthood",
         "count_bpd_criteria >= 5 of 9 (Section II) OR approved Alternative Model threshold",

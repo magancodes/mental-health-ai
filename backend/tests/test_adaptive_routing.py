@@ -117,6 +117,9 @@ class RoutingRulesTests(unittest.TestCase):
         session.answers = {
             qid: answer("ABSENT") for qid in (*DEPRESSION_ORDER, "P01", *RULE_OUT_ORDER)
         }
+        # Close comorbidity gates (TRI_STATE NO) so the Mood MVP route ends.
+        for qid in ("G01", "K01", "T01", "L10"):
+            session.answers[qid] = answer("NO")
 
         self.assertIsNone(session.next_question_id())
         self.assertFalse(_blocking_gaps(session))

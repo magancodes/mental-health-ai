@@ -119,7 +119,7 @@ class PsychosisRedundancyTests(unittest.TestCase):
         self.assertNotIn("P01", answers)
         self.assertNotIn("P02", answers)
         progress = progress_payload(Session(answers=answers))
-        self.assertEqual(progress["route_count"], 39)
+        self.assertEqual(progress["route_count"], 43)
         gate = next(gate for gate in progress["open_gates"] if gate["id"] == "psychosis_timing")
         self.assertEqual(gate["question_ids"], ["P03"])
 
@@ -229,7 +229,7 @@ class LiveIntakeRegressionTests(unittest.IsolatedAsyncioTestCase):
             await _normalize_current_only(client, session, reply)
             self.assertEqual(session.answers[qid]["asked"], question)
             asked.append(qid)
-        self.assertEqual(len(asked), 39)
+        self.assertEqual(len(asked), 43)
         self.assertNotIn("P01", asked)
         self.assertNotIn("P02", asked)
         self.assertTrue(session.mvp_complete())
