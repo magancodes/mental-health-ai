@@ -52,7 +52,7 @@ Timeline, evidence, scales, and a separate sign-off page still exist under `app/
 
 The browser only calls `/api/*`. `app/api/[...path]/route.js` forwards that to `KARMA_BACKEND_URL`, or to `http://127.0.0.1:8790` when that variable is unset and the app is not on Vercel. Provider keys stay on the backend.
 
-Sign-in is a Supabase access token, synced through `/api/auth/sync`. Optional local demo login via `/api/auth/login` is off unless configured in the backend environment.
+Sign-in is a Supabase access token, synced through `/api/auth/sync`, or a demo token from `/api/auth/login`.
 
 ## Run it
 
@@ -146,15 +146,9 @@ PYTHONPATH=backend python -m unittest discover -s backend/tests -v
 
 ## Demo logins
 
-The sign-in screen lists the built-in demo accounts. They stay off until local demo login is enabled. Passwords are never shipped in the app.
+Patients: `patient`/`patient` · `meera`/`meera` · `arjun`/`arjun` · `leela`/`leela` · `kabir`/`kabir`
 
-To enable the account picker, set in `backend/.env`:
-
-```bash
-KARMA_DEMO_LOGIN=true
-```
-
-Staff roles for Supabase users are granted in the database by an operator, not by the sign-in screen.
+Staff: `dr.mehta`/`mehta` · `dr.khan`/`khan` · `nurse.ria`/`ria` · `admin`/`admin`
 
 ## Design tokens
 

@@ -59,19 +59,6 @@ class Settings(BaseSettings):
     # Do not invent a region — set this in .env when Supabase gives you one.
     database_pooler_url: str = ""
 
-    # Demo account picker is off unless KARMA_DEMO_LOGIN is set.
-    # Optional KARMA_DEMO_PASSWORDS (JSON map) is checked only when a password is sent.
-    karma_demo_login: bool = False
-    karma_demo_passwords: str = ""
-
-    @property
-    def demo_login_enabled(self) -> bool:
-        return bool(self.karma_demo_login)
-
-    @property
-    def demo_passwords_json(self) -> str:
-        return self.karma_demo_passwords
-
     @property
     def voice_provider(self) -> str:
         # Mood MVP is text-only; STT/TTS providers are not used.

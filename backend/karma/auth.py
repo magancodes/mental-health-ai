@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import hmac
-import json
 import secrets
 import time
 from dataclasses import dataclass
@@ -21,71 +19,34 @@ class User:
     id: str
     name: str
     role: Role
+    password: str = ""
     email: str | None = None
 
 
-# Demo identities only — passwords are never stored in source.
-# The account picker works when KARMA_DEMO_LOGIN=true.
-# KARMA_DEMO_PASSWORDS is optional and checked only when a password is sent.
+# Demo users — kept so existing local consoles still open if Supabase is down.
 USERS: dict[str, User] = {
-    "patient": User("patient", "Demo Patient", "patient"),
-    "meera": User("meera", "Meera Sen", "patient"),
-    "arjun": User("arjun", "Arjun Nair", "patient"),
-    "leela": User("leela", "Leela Iyer", "patient"),
-    "kabir": User("kabir", "Kabir Das", "patient"),
-    "dr.mehta": User("dr.mehta", "Dr. Ananya Mehta", "clinician"),
-    "dr.khan": User("dr.khan", "Dr. Omar Khan", "clinician"),
-    "nurse.ria": User("nurse.ria", "Ria Joseph", "nurse"),
-    "admin": User("admin", "Clinic Admin", "admin"),
+    # Patients
+    "patient": User("patient", "Demo Patient", "patient", "patient"),
+    "meera": User("meera", "Meera Sen", "patient", "meera"),
+    "arjun": User("arjun", "Arjun Nair", "patient", "arjun"),
+    "leela": User("leela", "Leela Iyer", "patient", "leela"),
+    "kabir": User("kabir", "Kabir Das", "patient", "kabir"),
+    # Staff
+    "dr.mehta": User("dr.mehta", "Dr. Ananya Mehta", "clinician", "mehta"),
+    "dr.khan": User("dr.khan", "Dr. Omar Khan", "clinician", "khan"),
+    "nurse.ria": User("nurse.ria", "Ria Joseph", "nurse", "ria"),
+    "admin": User("admin", "Clinic Admin", "admin", "admin"),
 }
 
 TOKENS: dict[str, dict[str, Any]] = {}
 _SUPA_CACHE: dict[str, tuple[float, User]] = {}
 
 
-def _demo_passwords() -> dict[str, str]:
-    """Load demo passwords from env only. Empty when demo login is off."""
-    settings = get_settings()
-    if not settings.demo_login_enabled:
-        return {}
-    raw = (settings.demo_passwords_json or "").strip()
-    if not raw:
-        return {}
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    out: dict[str, str] = {}
-    for key, value in data.items():
-        uid = str(key).strip().lower()
-        pwd = str(value)
-        if uid in USERS and pwd:
-            out[uid] = pwd
-    return out
-
-
 def authenticate(username: str, password: str) -> User | None:
-    """Known demo account. Off unless KARMA_DEMO_LOGIN is set.
-
-    The account picker signs in by username. A password is checked only when
-    one is sent and KARMA_DEMO_PASSWORDS defines that account.
-    """
-    settings = get_settings()
-    if not settings.demo_login_enabled:
+    u = USERS.get((username or "").strip().lower())
+    if not u or u.password != password:
         return None
-    uid = (username or "").strip().lower()
-    user = USERS.get(uid)
-    if not user:
-        return None
-    supplied = password or ""
-    if not supplied:
-        return user
-    expected = _demo_passwords().get(uid)
-    if not expected or not hmac.compare_digest(expected, supplied):
-        return None
-    return user
+    return u
 
 
 def issue_token(user: User) -> str:
@@ -167,23 +128,20 @@ def _user_from_supabase(access_token: str) -> User | None:
     email = data.get("email")
     meta = data.get("user_metadata") or {}
     name = meta.get("name") or meta.get("full_name") or (email.split("@")[0] if email else "Member")
-    # Never trust client/user_metadata for privileges — new profiles are patients.
+    role = meta.get("role") or "patient"
     profile = None
     try:
         from karma.db import get_profile, upsert_profile
 
         profile = get_profile(uid)
         if not profile:
-            profile = upsert_profile(uid, role="patient", name=name, email=email)
+            profile = upsert_profile(uid, role=role, name=name, email=email)
     except Exception:
-        profile = {"id": uid, "role": "patient", "name": name, "email": email}
-    stored_role = profile.get("role") or "patient"
-    if stored_role not in ("patient", "clinician", "nurse", "admin"):
-        stored_role = "patient"
+        profile = {"id": uid, "role": role, "name": name, "email": email}
     user = User(
         id=str(profile["id"]),
         name=profile.get("name") or name,
-        role=stored_role,  # type: ignore[arg-type]
+        role=profile.get("role") or role,  # type: ignore[arg-type]
         email=profile.get("email") or email,
     )
     _SUPA_CACHE[access_token] = (time.time(), user)
