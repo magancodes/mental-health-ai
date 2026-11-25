@@ -25,8 +25,8 @@ class User:
 
 
 # Demo identities only — passwords are never stored in source.
-# Local demo login requires KARMA_DEMO_LOGIN=true and KARMA_DEMO_PASSWORDS
-# (JSON object of username → password) in the environment.
+# The account picker works when KARMA_DEMO_LOGIN=true.
+# KARMA_DEMO_PASSWORDS is optional and checked only when a password is sent.
 USERS: dict[str, User] = {
     "patient": User("patient", "Demo Patient", "patient"),
     "meera": User("meera", "Meera Sen", "patient"),
@@ -67,15 +67,25 @@ def _demo_passwords() -> dict[str, str]:
 
 
 def authenticate(username: str, password: str) -> User | None:
-    """Demo-account login. Disabled unless env passwords are configured."""
+    """Known demo account. Off unless KARMA_DEMO_LOGIN is set.
+
+    The account picker signs in by username. A password is checked only when
+    one is sent and KARMA_DEMO_PASSWORDS defines that account.
+    """
+    settings = get_settings()
+    if not settings.demo_login_enabled:
+        return None
     uid = (username or "").strip().lower()
-    u = USERS.get(uid)
+    user = USERS.get(uid)
+    if not user:
+        return None
+    supplied = password or ""
+    if not supplied:
+        return user
     expected = _demo_passwords().get(uid)
-    if not u or not expected or not password:
+    if not expected or not hmac.compare_digest(expected, supplied):
         return None
-    if not hmac.compare_digest(expected, password):
-        return None
-    return u
+    return user
 
 
 def issue_token(user: User) -> str:

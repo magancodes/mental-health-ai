@@ -205,7 +205,7 @@ async def auth_users():
 
 @app.post("/api/auth/login")
 async def auth_login(payload: dict):
-    """Optional local demo login. Disabled unless KARMA_DEMO_LOGIN + env passwords."""
+    """Optional local demo login. Disabled unless KARMA_DEMO_LOGIN is set."""
     from karma.config import get_settings
 
     if not get_settings().demo_login_enabled:

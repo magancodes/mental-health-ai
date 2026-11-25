@@ -8,24 +8,29 @@ import PatientShell from "@/components/PatientShell";
 import AuthPanel from "@/components/AuthPanel";
 import { patientApi, patientHomePath } from "@/lib/api";
 
+const ACCOUNTS = [
+  ["patient", "Demo Patient"],
+  ["meera", "Meera Sen"],
+  ["arjun", "Arjun Nair"],
+  ["leela", "Leela Iyer"],
+  ["kabir", "Kabir Das"],
+];
+
 export default function PatientLoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
 
-  async function demoSubmit(e) {
-    e.preventDefault();
-    if (busy) return;
+  async function signIn(id) {
+    if (busyId) return;
     setError("");
-    setBusy(true);
+    setBusyId(id);
     try {
-      const user = await patientApi.login(username.trim(), password);
+      const user = await patientApi.login(id, "");
       router.push(patientHomePath(user));
     } catch (err) {
       setError(err?.message || "Sign in failed.");
-      setBusy(false);
+      setBusyId("");
     }
   }
 
@@ -50,40 +55,30 @@ export default function PatientLoginPage() {
           />
         </div>
 
-        <form
-          onSubmit={demoSubmit}
+        <div
           className="mt-5 auth-card px-5 py-5 max-w-[380px] animate-rise-slow"
           style={{ animationDelay: "120ms" }}
-          autoComplete="off"
         >
-          <p className="eyebrow mb-3">Local demo login</p>
+          <p className="eyebrow mb-1">Demo accounts</p>
           <p className="font-gilroy text-[11.5px] text-dim mb-3 leading-relaxed">
-            Available only when the server enables demo auth. Type the username and password from your local env — nothing is prefilled.
+            Choose an account that is already set up.
           </p>
-          <div className="flex gap-2 mb-3">
-            <input
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="username"
-              name="karma_demo_patient_user"
-              autoComplete="off"
-              className="field flex-1 !py-2.5 !rounded-xl"
-            />
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="password"
-              name="karma_demo_patient_pass"
-              autoComplete="new-password"
-              className="field w-[120px] !py-2.5 !rounded-xl"
-            />
+          <div className="flex flex-col gap-2">
+            {ACCOUNTS.map(([id, name]) => (
+              <button
+                key={id}
+                type="button"
+                disabled={Boolean(busyId)}
+                onClick={() => signIn(id)}
+                className="flex items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3.5 py-2.5 text-left hover:border-clay/40 disabled:opacity-60"
+              >
+                <span className="font-serif text-[16px] text-fg leading-none">{name}</span>
+                <span className="font-gilroy text-[11px] text-dim">{busyId === id ? "Signing in" : id}</span>
+              </button>
+            ))}
           </div>
-          {error && <p className="text-[11.5px] text-alarm mb-3">{error}</p>}
-          <button type="submit" disabled={busy} className="pill pill-ghost w-full h-11 text-[10px]">
-            {busy ? "Signing in" : "Sign in with demo"}
-          </button>
-        </form>
+          {error && <p className="text-[11.5px] text-alarm mt-3">{error}</p>}
+        </div>
       </div>
     </PatientShell>
   );

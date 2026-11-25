@@ -327,7 +327,7 @@
       const id = sel.value;
       $("loginPass").value = "";
       $("credHint").textContent = id
-        ? `demo login requires KARMA_DEMO_LOGIN + env passwords · ${id}`
+        ? `demo login requires KARMA_DEMO_LOGIN · ${id}`
         : "demo login disabled unless configured on the server";
     };
     sel.onchange = syncPass;

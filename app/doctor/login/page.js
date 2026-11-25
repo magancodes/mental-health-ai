@@ -8,24 +8,28 @@ import AuthPanel from "@/components/AuthPanel";
 import { doctorApi } from "@/lib/api";
 import { clinician } from "@/lib/data";
 
+const ACCOUNTS = [
+  ["dr.mehta", "Dr. Ananya Mehta"],
+  ["dr.khan", "Dr. Omar Khan"],
+  ["nurse.ria", "Ria Joseph"],
+  ["admin", "Clinic Admin"],
+];
+
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
 
-  async function demoSubmit(e) {
-    e.preventDefault();
-    if (busy) return;
+  async function signIn(id) {
+    if (busyId) return;
     setError("");
-    setBusy(true);
+    setBusyId(id);
     try {
-      await doctorApi.login(username.trim(), password);
+      await doctorApi.login(id, "");
       router.push("/doctor/caseload");
     } catch (err) {
       setError(err?.message || "Sign in failed.");
-      setBusy(false);
+      setBusyId("");
     }
   }
 
@@ -53,35 +57,27 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <form onSubmit={demoSubmit} className="mt-4 auth-card px-6 py-5" autoComplete="off">
-            <p className="eyebrow mb-3">Local demo login</p>
+          <div className="mt-4 auth-card px-6 py-5">
+            <p className="eyebrow mb-1">Demo accounts</p>
             <p className="font-gilroy text-[11.5px] text-dim mb-3 leading-relaxed">
-              Available only when the server enables demo auth. Type credentials from your local env — nothing is prefilled.
+              Choose an account that is already set up.
             </p>
-            <div className="flex gap-2 mb-3">
-              <input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="username"
-                name="karma_demo_clinician_user"
-                autoComplete="off"
-                className="field flex-1 !py-2.5 !rounded-xl"
-              />
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="password"
-                name="karma_demo_clinician_pass"
-                autoComplete="new-password"
-                className="field w-[120px] !py-2.5 !rounded-xl"
-              />
+            <div className="flex flex-col gap-2">
+              {ACCOUNTS.map(([id, name]) => (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={Boolean(busyId)}
+                  onClick={() => signIn(id)}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3.5 py-2.5 text-left hover:border-clay/40 disabled:opacity-60"
+                >
+                  <span className="font-gilroy text-[15px] font-semibold text-fg leading-none">{name}</span>
+                  <span className="font-gilroy text-[11px] text-dim">{busyId === id ? "Signing in" : id}</span>
+                </button>
+              ))}
             </div>
-            {error && <p className="text-[11.5px] text-alarm mb-3">{error}</p>}
-            <button type="submit" disabled={busy} className="pill pill-ghost w-full h-11 text-[10px]">
-              {busy ? "Signing in" : "Sign in with demo"}
-            </button>
-          </form>
+            {error && <p className="text-[11.5px] text-alarm mt-3">{error}</p>}
+          </div>
         </div>
       </div>
 
