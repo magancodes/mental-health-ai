@@ -146,16 +146,15 @@ PYTHONPATH=backend python -m unittest discover -s backend/tests -v
 
 ## Demo logins
 
-Username/password demo accounts are **off by default**. Passwords are never shipped in the app.
+The sign-in screen lists the built-in demo accounts. They stay off until local demo login is enabled. Passwords are never shipped in the app.
 
-To enable local demo login only, set in `backend/.env`:
+To enable the account picker, set in `backend/.env`:
 
 ```bash
 KARMA_DEMO_LOGIN=true
-KARMA_DEMO_PASSWORDS={"patient":"…","dr.mehta":"…","admin":"…"}
 ```
 
-Use long unique secrets. Staff roles for Supabase users are granted in the database by an operator, not by the sign-in screen.
+Staff roles for Supabase users are granted in the database by an operator, not by the sign-in screen.
 
 ## Design tokens
 

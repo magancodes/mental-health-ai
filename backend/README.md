@@ -230,4 +230,4 @@ PYTHONPATH=backend python -m unittest discover -s backend/tests -v
 
 ## Demo logins
 
-Demo username login is disabled unless `KARMA_DEMO_LOGIN=true` and `KARMA_DEMO_PASSWORDS` (JSON) are set in the environment. Passwords are not stored in source.
+The named demo accounts are disabled unless `KARMA_DEMO_LOGIN=true`. Passwords are not stored in source.

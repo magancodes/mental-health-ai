@@ -59,8 +59,8 @@ class Settings(BaseSettings):
     # Do not invent a region — set this in .env when Supabase gives you one.
     database_pooler_url: str = ""
 
-    # Demo username login is off unless both are set. Passwords must come from
-    # the environment (JSON map), never from source or the browser bundle.
+    # Demo account picker is off unless KARMA_DEMO_LOGIN is set.
+    # Optional KARMA_DEMO_PASSWORDS (JSON map) is checked only when a password is sent.
     karma_demo_login: bool = False
     karma_demo_passwords: str = ""
 
