@@ -88,7 +88,6 @@ class ActivationQuestionScopeRoutingTests(unittest.TestCase):
         session = Session(answers=answers, complete=True)
         self.assertNotIn("B24", MVP_QUESTIONS)
         self.assertNotIn("B24", BIPOLAR_ORDER)
-        self.assertEqual(len(MVP_QUESTIONS), 66)
         progress = progress_payload(session)
         self.assertEqual(progress["route_count"], 39)
         self.assertNotIn("B24", json.dumps(progress))

@@ -13,7 +13,6 @@ from karma.mood_mvp_questions import (
 )
 from karma.questions import BY_ID, CORE_REQUIRED, opened_pathway_gates
 from karma.session import Session
-from karma.mood_rules import build_diagnosis_report
 
 
 def _val(session: Session, qid: str) -> Any:
@@ -79,7 +78,7 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
     )
     bipolar_pos = any(
         _yn(_val(session, q)).startswith("Y") or _yn(_val(session, q)) == "Uncertain"
-        for q in ("B01",)
+        for q in ("B01", "B26")
     )
 
     differential_hints: list[str] = []
@@ -102,7 +101,7 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         # stitch early user turns
         narrative = " ".join(t.text for t in session.turns if t.role == "user")[:1200]
 
-    assessment = build_diagnosis_report(session.answers, session.causality_reviews)
+    assessment = session.mood_assessment()
     periods = assessment["episode_context"]
     packet = {
         "title": "Karmaa — Pre-Consultation Mood Screening Packet",
@@ -114,9 +113,16 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         "session_id": session.id,
         "patient_narrative": narrative,
         "episode_context": periods,
+        "episode_classification": assessment["episode_classification"],
+        "anxious_distress": assessment["anxious_distress"],
+        "mixed_features": assessment["mixed_features"],
+        "diagnosis_label": assessment["diagnosis_label"],
         "assessment_status": assessment["assessment_status"],
         "exclusions": assessment["criteria"]["exclusions"],
         "missing_information": assessment["missing_information"],
+        "mania_review": assessment["mania_review"],
+        "episode_exclusions": assessment["episode_exclusions"],
+        "module_routes": assessment["module_routes"],
         "psychosis_timing": assessment["psychosis_timing"],
         "differential": assessment["differential"],
         "contradictory_evidence": assessment["contradictory_evidence"],
@@ -231,9 +237,28 @@ def packet_markdown(packet: dict[str, Any]) -> str:
     for k, v in packet["bipolar_screen"].items():
         lines.append(f"- **{k}**: {v}")
     lines += ["", "## Assessed period timing"]
+    if packet.get("episode_classification") is not None:
+        lines.append(str(packet["diagnosis_label"]))
     for key, value in (packet.get("episode_context") or {}).items():
         lines.append(f"- **{key}**: {value}")
     lines += ["", "## Assessment status", str(packet.get("assessment_status") or "not assessed")]
+    anxious = packet.get("anxious_distress")
+    mixed = packet.get("mixed_features")
+    if mixed:
+        lines += [
+            "", "## Mixed features",
+            f"{mixed['status']}: {mixed['confirmed_count']} qualifying opposite-pole symptoms confirmed",
+        ]
+    if anxious:
+        lines += [
+            "", "## Anxious distress",
+            f"{anxious['status']}: {anxious['confirmed_count']} of 5 qualifying symptoms confirmed",
+            f"Episode: {anxious['temporal_status']} {anxious['episode_type']}",
+        ]
+    mania = packet.get("mania_review") or {}
+    if mania.get("requires_review") and mania.get("findings"):
+        labels = ", ".join(item["label"] for item in mania["findings"])
+        lines += ["", "## Mania review", f"- Reported during activation: {labels}"]
     if packet.get("missing_information"):
         lines += ["", "## Exclusions requiring clarification"]
         lines.extend(f"- {item}" for item in packet["missing_information"])

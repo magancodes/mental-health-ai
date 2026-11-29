@@ -38,10 +38,22 @@ Hard rules:
 
 def _look_for(spec: QuestionSpec) -> str:
     """What the model should attend to for this clinical feature."""
-    feature = spec.feature
+    feature = spec.feature.split("__")[-1]
     hints = {
         "lifetime_psychotic_experiences": "Look for unusual perceptual/belief experiences at any time, including outside mood changes. This does not establish a diagnosis or current timing.",
         "psychosis_during_mood_changes": "Did those experiences overlap with the described mood/sleep/energy changes? This does not answer whether they also occurred outside mood changes.",
+        "psychosis_during_assessed_depression": "Look only for unusual experiences during the selected low-mood period. Experiences only in activation or outside mood episodes do not establish this finding. Unclear timing is UNCERTAIN.",
+        "anxious_tension": "Assess unusual tension or feeling keyed up during most days of this mood episode.",
+        "anxious_fear_awful": "Assess fear that something awful might happen on most days of this mood episode. Difficulty relaxing without that fear is insufficient.",
+        "anxious_restlessness": "Assess unusual restlessness specifically because of anxiety on most days. Restlessness or agitation without an anxiety link is insufficient.",
+        "anxious_fear_losing_control": "Assess fear of losing control because of anxiety on most days of this episode. This answer alone does not establish imminent danger.",
+        "anxious_worry_concentration": "Assess difficulty concentrating specifically because of worry on most days. Depression-related poor concentration alone is insufficient.",
+        "medication_onset_sequence": "Did symptoms begin BEFORE or AFTER the medication or treatment change for this period? If the sequence is unclear, use UNSURE.",
+        "medical_onset_sequence": "Did symptoms begin BEFORE or AFTER the illness for this period? Chronology alone does not establish causation.",
+        "substance_persistence_beyond_effects": "Did symptoms continue after the expected substance effects ended? If effects or the timeline are unclear, use UNSURE. Do not infer this from exposure alone.",
+        "medication_persistence_beyond_effects": "Did symptoms continue beyond the expected medication or treatment effects? Unclear expected effects or timeline means UNSURE. Do not recommend medication changes.",
+        "medical_persistence_after_recovery": "Did symptoms continue after illness recovery? If recovery did not occur or the patient cannot tell, use UNSURE.",
+        "medical_independent_episodes": "Has the same mood problem occurred without this illness? This supplies independence evidence for clinician review.",
         "psychosis_outside_mood_episodes": "Look for experiences while mood and energy were usual, before or after mood episodes. YES requires explicit endorsement; unspecified timing is UNSURE. Do not infer this from B22 or from mere experience presence.",
         "psychosis_outside_mood_duration_days": "How long did experiences last specifically while mood and energy were back to usual? Use days, or UNSURE if unclear. Do not use total mood-episode duration or infer a diagnosis.",
         "activation_period_timing": "Look only for whether the selected activation period is ongoing now, ended, or unclear.",
@@ -56,8 +68,15 @@ def _look_for(spec: QuestionSpec) -> str:
             "(days, weeks, months, 'a few …', 'about …')."
         ),
         "activation_duration_days": (
-            "Look for how long the high-energy / wired / irritable spell lasted "
-            "(days, weeks; convert to whole days)."
+            "Look for consecutive days in the selected high-energy / irritable period. "
+            "Do not add separated days together. If consecutive duration is unclear or "
+            "a range crosses four or seven days, use UNSURE rather than estimating across the threshold."
+        ),
+        "activation_functional_change": (
+            "YES means a clear change from usual functioning in work, social life or everyday "
+            "responsibilities during the same selected period, including improved productivity. "
+            "NO means no clear functional change. UNSURE means unclear or only mood/energy was "
+            "described. Observable mood change alone does not establish functional change."
         ),
         "depressed_mood": "Look for low, sad, empty, or hopeless mood vs their usual self.",
         "anhedonia": "Look for loss of interest or pleasure in usual activities.",
@@ -228,6 +247,49 @@ def build_normalize_json_schema(spec: QuestionSpec) -> dict[str, Any]:
 
 
 def _kind_instructions(spec: QuestionSpec) -> str:
+    if spec.metadata.get("mixed_features"):
+        if spec.metadata.get("base_question_id") == "MX02":
+            return (
+                "YES means high-energy changes also occurred as a distinct period outside depression. "
+                "NO means activation was confined to depression. UNSURE means this lifetime distinction "
+                "is unclear. This answer does not itself establish a hypomanic or manic episode. "
+                "Copy the supporting patient words into evidence."
+            )
+        if spec.metadata.get("mixed_symptom"):
+            return (
+                "Assess only the eligible symptom named in this question during nearly every day "
+                "across the majority of the identified episode. PRESENT requires that symptom and frequency "
+                "in this same episode. An explicit denial or occasional-only occurrence is ABSENT. "
+                "Unclear frequency, symptom meaning or episode scope is UNCERTAIN. "
+                "Do not transfer symptoms from a separate episode. Reduced need for sleep requires feeling "
+                "rested despite less sleep. Psychomotor slowing requires observation by others. "
+                "Do not count irritability, distractibility or agitation as substitutes for the named symptom. "
+                "Copy the patient's own words into evidence."
+            )
+        return (
+            "Answer YES, NO or UNSURE about the identified mood episode in this question. "
+            "MX01 assesses overlap of depressive and activated symptoms in the same period. "
+            "MX03 assesses whether the opposite-pole symptoms were an observable change from usual behavior. "
+            "Do not infer either finding from symptoms belonging to different episodes."
+        )
+    if spec.metadata.get("anxious_distress"):
+        return (
+            f"{_look_for(spec)} This question concerns only the identified period in its wording. "
+            "PRESENT requires this symptom during most days of that same episode. "
+            "A clear denial or occurrence only occasionally is ABSENT for this criterion. "
+            "Unclear frequency, unclear episode scope, or an unsupported anxiety link is UNCERTAIN. "
+            "Do not transfer symptoms from another period. A bare yes answers the full scoped question. "
+            "Retain the patient's own words as evidence."
+        )
+    if spec.metadata.get("value_type") == "episode_end_date":
+        return (
+            f"Reference date: {_end_date_reference(spec).isoformat()}. "
+            "Normalize the end date of this selected period to YYYY-MM-DD/YYYY-MM-DD bounds. "
+            "For an approximate month, include the entire month. For a year, include the entire year. "
+            "Convert months ago relative to the reference date and preserve month precision. "
+            "Use UNSURE when the year or date cannot be established. Never choose a midpoint "
+            "for an uncertain range. Retain the original words in evidence."
+        )
     kind = spec.answer_kind
     allowed = list(spec.allowed_values)
     look = _look_for(spec)
@@ -282,6 +344,8 @@ def _kind_instructions(spec: QuestionSpec) -> str:
         return (
             f"{look}\nReturn exactly one of {', '.join(allowed)}. "
             "BEFORE/AFTER describe symptom onset relative to exposure. "
+            "For illness questions, BEFORE means mood symptoms began before the illness; AFTER means the illness began first. "
+            "For medication changes, BEFORE/AFTER refer to that specific change, not just first-ever medication use. "
             "RESOLVED means went away, IMPROVED means partially better, UNCHANGED means stayed the same, "
             "WORSE means got worse, NOT_STOPPED means no reduction/cessation occurred. "
             "Use UNSURE for uncertain, contradictory, or unaddressed information. "
@@ -308,6 +372,16 @@ def _kind_instructions(spec: QuestionSpec) -> str:
         )
 
     if kind == AnswerKind.DURATION_DAYS:
+        if spec.id == "B03":
+            return (
+                f"{look}\n"
+                "Use a whole number of consecutive days or UNSURE. Convert a stated number "
+                "of weeks to days. Never convert separated days into a consecutive episode. "
+                "Do not choose a midpoint for a range or a vague duration such as 'a few days'. "
+                "Use UNSURE and retain the patient's exact wording when the consecutive "
+                "duration cannot be determined.\n"
+                "Copy the duration words verbatim into evidence."
+            )
         return (
             f"{look}\n"
             "answer_kind=DURATION_DAYS.\n"
@@ -380,6 +454,9 @@ def _fallback_normalized(spec: QuestionSpec) -> Any:
 def _coerce_normalized(spec: QuestionSpec, raw: Any) -> Any:
     """Validate / coerce the model value into the QuestionSpec allowed set only."""
     kind = spec.answer_kind
+    if spec.metadata.get("value_type") == "episode_end_date":
+        from .episode_timing import canonical_end_date
+        return canonical_end_date(raw, _end_date_reference(spec))
 
     if kind == AnswerKind.DURATION_DAYS:
         if raw is None or raw == "":
@@ -678,6 +755,13 @@ def parse_normalize_payload(spec: QuestionSpec, data: Any, reply: str) -> dict[s
     }
 
 
+def _end_date_reference(spec: QuestionSpec):
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+    reference = spec.metadata.get("end_date_reference")
+    return date.fromisoformat(reference) if reference else datetime.now(ZoneInfo("Asia/Kolkata")).date()
+
+
 async def normalize_answer(
     question_spec: QuestionSpec,
     answer_text: str,
@@ -694,6 +778,16 @@ async def normalize_answer(
         }
     """
     reply = (answer_text or "").strip()
+    end_date = question_spec.metadata.get("value_type") == "episode_end_date"
+    if end_date:
+        from .episode_timing import canonical_end_date
+        reference = _end_date_reference(question_spec)
+        question_spec = question_spec.model_copy(update={
+            "metadata": {**question_spec.metadata, "end_date_reference": reference.isoformat()},
+        })
+        canonical = canonical_end_date(reply, reference)
+        if canonical != "UNSURE":
+            return {"question_id": question_spec.id, "normalized": canonical, "evidence": reply[:320]}
     if not reply:
         return {
             "question_id": question_spec.id,
@@ -704,6 +798,8 @@ async def normalize_answer(
     # Exact tappable-chip replies: deterministic map, no LLM.
     chip_value = chip_normalized_value(question_spec.id, reply)
     if chip_value is not None:
+        if end_date:
+            chip_value = canonical_end_date(chip_value, reference)
         return {
             "question_id": question_spec.id,
             "normalized": chip_value,
@@ -723,6 +819,8 @@ async def normalize_answer(
         )
     except Exception as exc:  # noqa: BLE001
         print(f"normalize_answer llm failed: {exc}")
+        if end_date:
+            return {"question_id": question_spec.id, "normalized": "UNSURE", "evidence": reply[:320]}
         if question_spec.answer_kind == AnswerKind.FREE_TEXT:
             return {
                 "question_id": question_spec.id,

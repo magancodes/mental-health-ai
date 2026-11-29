@@ -421,6 +421,13 @@ INVENTORY: list[Item] = [
             "hypomanic episode"
         ),
     ),
+    Item(
+        id="B29",
+        text="What clearly changed in how you worked, socialized, or handled everyday responsibilities during that same period?",
+        section="bipolar",
+        criterion="Unequivocal change in functioning during the selected activation period",
+        options=("clear change", "no clear change", "unsure"),
+    ),
     # -- SECTION J - Mania / Hypomania Symptom Cluster ------------------
     Item(
         id="B05",
@@ -666,6 +673,100 @@ INVENTORY: list[Item] = [
         criterion="Other unassessed activation periods prevent an unsupported lifetime-negative conclusion",
         options=("yes", "no", "unsure"),
     ),
+    Item(
+        id="B26",
+        text=(
+            "Has any period of unusually high or irritable mood and extra energy ever "
+            "caused serious problems, led to hospital admission, or included experiences "
+            "such as hearing or seeing things others did not?"
+        ),
+        section="bipolar",
+        criterion="Lifetime screen for possible mania-level activation",
+        options=("yes", "no", "unsure"),
+        gate=True,
+    ),
+    Item(
+        id="B27",
+        text="Can you identify one particular period when any of those things may have happened?",
+        section="bipolar",
+        criterion="Determine whether the reported concern can be assessed in a specific period",
+        options=("yes", "no", "unsure"),
+    ),
+    Item(
+        id="B28",
+        text=(
+            "Which period was that, and roughly when did it happen? If more than one comes "
+            "to mind, pick the one that caused the biggest change or most serious problems."
+        ),
+        section="bipolar",
+        criterion="Identify the specific activation period for the following questions",
+    ),
+    Item(
+        id="P06",
+        text="During the particular low-mood period we discussed, did you have any of those unusual experiences?",
+        section="psychosis",
+        criterion="Psychotic experiences during the assessed depressive period",
+    ),
+    Item(
+        id="SUB06",
+        text="Did the mood symptoms continue after the expected effects of the substance had worn off?",
+        section="rule_out",
+        criterion="Persistence beyond expected substance effects",
+    ),
+    Item(
+        id="MED06",
+        text="Did the mood symptoms continue beyond the expected effects of the medication or treatment change?",
+        section="rule_out",
+        criterion="Persistence beyond expected medication or treatment effects",
+    ),
+    Item(
+        id="MED07",
+        text="Did the mood symptoms start before or after the medication or treatment change?",
+        section="rule_out",
+        criterion="Medication or treatment and mood symptom onset sequence",
+    ),
+    Item(
+        id="MEDC07",
+        text="Did the mood symptoms start before or after the medical illness began?",
+        section="rule_out",
+        criterion="Medical illness and mood symptom onset sequence",
+    ),
+    Item(
+        id="MEDC08",
+        text="If the illness improved or resolved, did the mood symptoms continue?",
+        section="rule_out",
+        criterion="Persistence after medical illness improved",
+    ),
+    Item(
+        id="MEDC09",
+        text="Have you had a similar mood period when that medical illness was absent?",
+        section="rule_out",
+        criterion="Episodes independent of the medical illness",
+    ),
+    Item(
+        id="MEDC10",
+        text="Was that medical or neurological problem treated?",
+        section="rule_out",
+        criterion="Whether treatment-response questions apply to the assessed illness",
+    ),
+    Item(
+        id="MEDC11",
+        text="Did that medical or neurological problem improve or resolve?",
+        section="rule_out",
+        criterion="Whether recovery-persistence questions apply to the assessed illness",
+    ),
+    Item(
+        id="D22",
+        text="Roughly when did that low-mood period end? You can give a date, month and year, or how many months ago.",
+        section="depression",
+        criterion="End date of the assessed depressive period, with uncertainty preserved",
+    ),
+    Item(
+        id="B30",
+        text="Roughly when did that high-energy or irritable period end? You can give a date, month and year, or how many months ago.",
+        section="bipolar",
+        criterion="End date of the assessed activation period, with uncertainty preserved",
+    ),
     # -- SECTION M - Mixed Presentation ---------------------------------
     Item(
         id="MX01",
@@ -681,6 +782,19 @@ INVENTORY: list[Item] = [
             "is assessed later."
         ),
         gate=True,
+    ),
+    Item(
+        id="MX02",
+        text="Have the high-energy changes also occurred in a distinct period outside depression, or have they been confined to depressive periods?",
+        section="mixed",
+        criterion="Distinct activation history versus activation confined to depression",
+        options=("separate period", "confined to depression", "unsure"),
+    ),
+    Item(
+        id="MX03",
+        text="Were those additional symptoms a clear change from your usual behavior that other people could notice?",
+        section="mixed",
+        criterion="Observable change from usual behavior for the opposite-pole symptoms",
     ),
     # -- SECTION N - Episode History ------------------------------------
     Item(
@@ -909,6 +1023,12 @@ INVENTORY: list[Item] = [
             "Anxious-distress specifier: feeling of losing control; safety-relevant"
         ),
         safety=True,
+    ),
+    Item(
+        id="A05",
+        text="During that period, did worry make it difficult to concentrate?",
+        section="anxious",
+        criterion="Anxious distress: difficulty concentrating because of worry",
     ),
     # -- SECTION S - Melancholic Features -------------------------------
     Item(

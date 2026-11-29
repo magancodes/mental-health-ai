@@ -963,7 +963,8 @@ async def clinician_causality_review(
 ):
     from datetime import datetime, timezone
     from copy import deepcopy
-    from karma.causality import SOURCES, DECISIONS, evidence_hash
+    from karma.causality import SOURCES, DECISIONS, evidence_hash, scoped_evidence_hash
+    from karma.mood_mvp_questions import EPISODE_REVIEW_ROUTES, causal_scopes_for_answers
     from karma.notes import refresh_and_save
 
     user = require_staff(authorization, x_karma_token)
@@ -977,15 +978,29 @@ async def clinician_causality_review(
     rationale = rationale.strip() if isinstance(rationale, str) else ""
     if not isinstance(source, str) or not isinstance(decision, str) or source not in SOURCES or decision not in DECISIONS or not rationale or len(rationale) > 2000:
         raise HTTPException(400, "valid source, LIKELY/UNLIKELY/UNRESOLVED decision and rationale (1–2000 characters) required")
-    snapshot = evidence_hash(session.answers)
+    scope = payload.get("episode_scope")
+    if session.mood_route_version in EPISODE_REVIEW_ROUTES:
+        if scope not in causal_scopes_for_answers(session.answers):
+            raise HTTPException(400, "A valid assessed episode_scope is required")
+        snapshot = scoped_evidence_hash(session.answers, scope)
+    else:
+        if scope is not None:
+            raise HTTPException(400, "This intake uses a single assessed-period review")
+        snapshot = evidence_hash(session.answers)
     if payload.get("evidence_hash") != snapshot:
         raise HTTPException(409, "Evidence changed; reload and review the current answers")
     staged = deepcopy(session)
-    staged.causality_reviews[source] = {
+    review = {
         "source": "clinician", "decision": decision, "rationale": rationale,
         "clinician_id": user.id, "clinician_name": user.name,
         "reviewed_at": datetime.now(timezone.utc).isoformat(), "evidence_hash": snapshot,
     }
+    if scope:
+        review["episode_scope"] = scope
+        staged.causality_reviews.setdefault(scope, {})[source] = review
+    else:
+        staged.causality_reviews[source] = review
+    staged.causality_reviews.setdefault("_history", []).append({**review, "causal_source": source})
     staged.cds_ai_rationale = None
     staged.doctor_packet = None
     staged.patient_summary = ""
@@ -997,7 +1012,71 @@ async def clinician_causality_review(
         raise HTTPException(503, "Causality review could not be confirmed saved; reload before retrying") from exc
     session.__dict__.update(staged.__dict__)
     RECORD_CACHE.pop(session.id, None)
-    return {"ok": True, "assessment": report, "review": session.causality_reviews[source]}
+    return {"ok": True, "assessment": report, "review": review}
+
+
+@app.post("/api/clinician/session/{session_id}/psychosis-review")
+async def clinician_psychosis_review(
+    session_id: str,
+    payload: dict | None = None,
+    authorization: str | None = Header(default=None),
+    x_karma_token: str | None = Header(default=None),
+):
+    from copy import deepcopy
+    from datetime import datetime, timezone
+    from karma.causality import evidence_hash
+    from karma.mood_mvp_questions import EPISODE_REVIEW_ROUTES
+    from karma.psychosis import REVIEW_DECISIONS, TIMING_FIELDS
+    from karma.notes import refresh_and_save
+
+    user = require_staff(authorization, x_karma_token)
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
+    if user.role != "clinician":
+        raise HTTPException(403, "Psychosis review requires a clinician")
+    if session.mood_route_version not in EPISODE_REVIEW_ROUTES:
+        raise HTTPException(400, "This intake uses the earlier psychosis review policy")
+    payload = payload or {}
+    decision = payload.get("decision")
+    rationale = payload.get("rationale")
+    if not isinstance(decision, str) or decision not in REVIEW_DECISIONS or not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
+        raise HTTPException(400, "A valid decision and clinical rationale are required")
+    findings = payload.get("timing_findings") or {}
+    if not isinstance(findings, dict):
+        raise HTTPException(400, "timing_findings must be an object")
+    for qid, value in findings.items():
+        if qid not in TIMING_FIELDS:
+            raise HTTPException(400, "Unknown timing question")
+        allowed = TIMING_FIELDS[qid][1]
+        if allowed is None:
+            valid = type(value) is int and value >= 0
+        else:
+            valid = isinstance(value, str) and value in allowed
+        if not valid:
+            raise HTTPException(400, "Invalid clinician timing finding")
+    snapshot = evidence_hash(session.answers)
+    if payload.get("evidence_hash") != snapshot:
+        raise HTTPException(409, "Evidence changed; reload and review the current answers")
+    staged = deepcopy(session)
+    review = {
+        "source": "clinician", "decision": decision, "rationale": rationale.strip(),
+        "timing_findings": findings, "clinician_id": user.id, "clinician_name": user.name,
+        "reviewed_at": datetime.now(timezone.utc).isoformat(), "evidence_hash": snapshot,
+    }
+    staged.causality_reviews["psychosis"] = review
+    staged.causality_reviews.setdefault("_psychosis_history", []).append(review)
+    staged.cds_ai_rationale = None
+    staged.doctor_packet = None
+    staged.patient_summary = ""
+    staged.patient_topic = ""
+    report = staged.finalize_diagnosis()
+    try:
+        refresh_and_save(staged, require_persistence=True)
+    except Exception as exc:
+        raise HTTPException(503, "Psychosis review could not be confirmed saved; reload before retrying") from exc
+    session.__dict__.update(staged.__dict__)
+    RECORD_CACHE.pop(session.id, None)
+    return {"ok": True, "assessment": report, "review": review}
 
 
 @app.post("/api/clinician/session/{session_id}/sign-off")

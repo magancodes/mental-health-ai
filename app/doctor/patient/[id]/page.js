@@ -65,23 +65,49 @@ export default function Summary() {
   const [causeBusy, setCauseBusy] = useState("");
   const [causeError, setCauseError] = useState("");
 
-  async function saveCausality(source) {
-    const draft = causeDraft[source] || {};
+  async function saveCausality(source, scope, evidenceHash) {
+    const key = scope ? `${scope}:${source}` : source;
+    const draft = causeDraft[key] || {};
     if (!draft.decision || !draft.rationale?.trim()) {
       setCauseError("Choose a causation finding and add your clinical rationale.");
       return;
     }
-    setCauseBusy(source);
+    setCauseBusy(key);
     setCauseError("");
     try {
       await doctorApi.reviewCausality(sessionId, {
         source, decision: draft.decision, rationale: draft.rationale.trim(),
-        evidence_hash: cds.causality_evidence_hash,
+        ...(scope ? { episode_scope: scope } : {}),
+        evidence_hash: evidenceHash || cds.causality_evidence_hash,
       });
       setCauseDraft({});
       await reload();
     } catch (error) {
       setCauseError(error.message || "Could not save causality review");
+    } finally { setCauseBusy(""); }
+  }
+
+  async function savePsychosis() {
+    const draft = causeDraft.psychosis || {};
+    if (!draft.decision || !draft.rationale?.trim()) {
+      setCauseError("Choose a psychosis review finding and add your clinical rationale.");
+      return;
+    }
+    setCauseBusy("psychosis");
+    setCauseError("");
+    try {
+      const timing = Object.fromEntries(
+        Object.entries(draft.timing_findings || {}).filter(([, value]) => value !== "")
+          .map(([key, value]) => [key, key === "P05" ? Number(value) : value])
+      );
+      await doctorApi.reviewPsychosis(sessionId, {
+        decision: draft.decision, rationale: draft.rationale.trim(), timing_findings: timing,
+        evidence_hash: cds.psychosis_timing.evidence_hash,
+      });
+      setCauseDraft({});
+      await reload();
+    } catch (error) {
+      setCauseError(error.message || "Could not save psychosis review");
     } finally { setCauseBusy(""); }
   }
 
@@ -442,7 +468,56 @@ export default function Summary() {
         </Section>
       ) : null}
 
+      {cds.mixed_features ? (
+        <Section eyebrow="Mixed features">
+          <p className="text-[13px] text-fg">
+            {cds.mixed_features.status.replaceAll("_", " ")}
+            {" · "}{cds.mixed_features.confirmed_count} qualifying opposite-pole symptoms confirmed
+          </p>
+          <p className="text-[12px] text-dim mt-1">
+            {cds.mixed_features.episode_scope?.replaceAll("_", " ") || "Episode unresolved"}
+            {" · "}Observable change: {cds.mixed_features.observable_change || "not assessed"}
+          </p>
+          {cds.mixed_features.distinct_activation_history ? (
+            <p className="text-[12px] text-dim mt-1">
+              Distinct activation outside depression: {cds.mixed_features.distinct_activation_history}
+            </p>
+          ) : null}
+          {(cds.mixed_features.items || []).map((item) => (
+            <div key={item.question_id} className="mt-3 pt-3 border-t border-line">
+              <p className="text-[12px] text-fg">{item.question}</p>
+              <p className="text-[12px] text-dim mt-1">{item.state.replaceAll("_", " ")}</p>
+              {item.evidence ? <p className="text-[12px] text-dim mt-1">“{item.evidence}”</p> : null}
+            </div>
+          ))}
+        </Section>
+      ) : null}
+
+      {cds.anxious_distress ? (
+        <Section eyebrow="Anxious distress">
+          <p className="text-[13px] text-fg">
+            {cds.anxious_distress.status.replaceAll("_", " ")}
+            {" · "}{cds.anxious_distress.confirmed_count} of 5 qualifying symptoms confirmed
+          </p>
+          <p className="text-[12px] text-dim mt-1">
+            {cds.anxious_distress.temporal_status.replaceAll("_", " ")} episode
+            {" · "}{cds.anxious_distress.episode_type.replaceAll("_", " ")}
+          </p>
+          {(cds.anxious_distress.items || []).map((item) => (
+            <div key={item.question_id} className="mt-3 pt-3 border-t border-line">
+              <p className="text-[12px] text-fg">{item.criterion} · {item.state.replaceAll("_", " ")}</p>
+              {item.evidence ? <p className="text-[12px] text-dim mt-1">“{item.evidence}”</p> : null}
+            </div>
+          ))}
+        </Section>
+      ) : null}
+
       <Section eyebrow="Psychosis timing review">
+        {(cds.module_routes || []).map((task, index) => (
+          <p key={index} className="text-[12px] text-fg mb-2">
+            {task.module} review · {task.episode_scope?.replaceAll("_", " ") || "Psychosis timing and competing disorders"} · {task.status}
+          </p>
+        ))}
         <p className="text-[12px] text-dim mb-2">
           Reported lifetime experiences: {(cds.psychosis_timing?.presence || "not_assessed").replaceAll("_", " ")}.
           {" "}Mood overlap: {cds.psychosis_timing?.during_mood_changes || "not assessed"}.
@@ -455,6 +530,73 @@ export default function Summary() {
             ? ` Reported duration: ${cds.psychosis_timing.outside_duration_days} days.` : ""}
         </p>
         <p className="text-[12px] text-dim mt-2">These lifetime answers do not establish current psychosis.</p>
+        {cds.psychosis_timing?.competing_explanation_status ? (
+          <div className="mt-3 flex flex-col gap-2">
+            <p className="text-[12px] text-dim">
+              During activation: {cds.psychosis_timing.during_activation_state}.
+              {" "}During depression: {cds.psychosis_timing.during_depression_state}.
+              {" "}Competing explanation: {cds.psychosis_timing.competing_explanation_status}.
+            </p>
+            {cds.psychosis_timing.review ? (
+              <p className="text-[12px] text-dim">
+                Review by {cds.psychosis_timing.review.clinician_name || cds.psychosis_timing.review.clinician_id}
+                {" · "}{cds.psychosis_timing.review.decision}
+                {cds.psychosis_timing.review.stale ? " · Evidence changed; re-review required" : ""}
+                {" · "}{cds.psychosis_timing.review.rationale}
+              </p>
+            ) : null}
+            {viewRole === "clinician" ? (
+              <>
+                <label className="text-[12px] text-dim">
+                  Competing psychotic disorder finding
+                  <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
+                    value={causeDraft.psychosis?.decision || ""}
+                    onChange={(event) => setCauseDraft((prev) => ({ ...prev, psychosis: { ...prev.psychosis, decision: event.target.value } }))}>
+                    <option value="">Select finding</option>
+                    <option value="NO_BETTER_EXPLANATION">No better psychotic-disorder explanation supported</option>
+                    <option value="BETTER_EXPLANATION">A competing psychotic disorder better explains the presentation</option>
+                    <option value="UNRESOLVED">Requires further assessment</option>
+                  </select>
+                </label>
+                <details>
+                  <summary className="text-[12px] text-dim cursor-pointer">Record clinician timing findings</summary>
+                  {[
+                    ["P01", "Lifetime psychotic experiences", ["PRESENT", "ABSENT", "UNCERTAIN"]],
+                    ["P02", "Experiences overlap mood episodes", ["YES", "NO", "UNSURE"]],
+                    ["P03", "Experiences outside mood episodes", ["YES", "NO", "UNSURE"]],
+                    ["P06", "Experiences during the assessed depressive period", ["PRESENT", "ABSENT", "UNCERTAIN"]],
+                  ].map(([qid, label, values]) => (
+                    <label key={qid} className="block text-[12px] text-dim mt-2">
+                      {label}
+                      <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
+                        value={causeDraft.psychosis?.timing_findings?.[qid] || ""}
+                        onChange={(event) => setCauseDraft((prev) => ({ ...prev, psychosis: { ...prev.psychosis,
+                          timing_findings: { ...prev.psychosis?.timing_findings, [qid]: event.target.value } } }))}>
+                        <option value="">Use recorded evidence</option>
+                        {values.map((value) => <option key={value} value={value}>{value}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                  <label className="block text-[12px] text-dim mt-2">
+                    Duration outside mood episodes in days
+                    <input type="number" min="0" step="1" className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
+                      value={causeDraft.psychosis?.timing_findings?.P05 ?? ""}
+                      onChange={(event) => setCauseDraft((prev) => ({ ...prev, psychosis: { ...prev.psychosis,
+                        timing_findings: { ...prev.psychosis?.timing_findings, P05: event.target.value } } }))} />
+                  </label>
+                </details>
+                <label className="text-[12px] text-dim">
+                  Clinical rationale and basis for any timing corrections
+                  <textarea maxLength={2000} className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
+                    value={causeDraft.psychosis?.rationale || ""}
+                    onChange={(event) => setCauseDraft((prev) => ({ ...prev, psychosis: { ...prev.psychosis, rationale: event.target.value } }))} />
+                </label>
+                <button type="button" className="pill pill-ghost pill-sm self-start" disabled={!!causeBusy}
+                  onClick={savePsychosis}>{causeBusy === "psychosis" ? "Saving…" : "Save psychosis review"}</button>
+              </>
+            ) : null}
+          </div>
+        ) : null}
         {(cds.differential || []).map((item) => (
           <div key={item.diagnosis} className="mt-3 pt-3 border-t border-line">
             <p className="text-[13px] text-fg">Consideration for clinician review: {item.diagnosis}</p>
@@ -543,60 +685,59 @@ export default function Summary() {
       </Section>
 
       <Section eyebrow="Rule-out review">
-        <p className="text-[12px] text-dim mb-3">
-          Scope: {cds.exclusions?.scope?.replaceAll("_", " ") || "not assessed"}.
-          Exposure and timing associations do not establish likely causation.
-        </p>
-        <ul className="text-[13px] leading-relaxed text-dim flex flex-col gap-1">
-          <li>
-            Substance contributor:{" "}
-            <span className="text-fg">{cds.rule_outs?.substance || "—"}</span>
-          </li>
-          <li>
-            Medication contributor:{" "}
-            <span className="text-fg">{cds.rule_outs?.medication || "—"}</span>
-          </li>
-          <li>
-            New medical / neurological contributor:{" "}
-            <span className="text-fg">{cds.rule_outs?.medical || "—"}</span>
-          </li>
-        </ul>
-        {Object.entries(cds.exclusions?.details || {}).map(([source, detail]) => (
-          <div key={source} className="mt-4 pt-3 border-t border-line">
-            <p className="text-[13px] text-fg capitalize">{source}: exposure/condition {{ YES: "reported", NO: "denied", UNSURE: "uncertain" }[detail.exposure] || "not assessed"}</p>
-            {[...(detail.temporal_association_evidence || []), ...(detail.independence_evidence || [])].map((text, index) => (
-              <p key={index} className="text-[12px] text-dim mt-1">{text}</p>
-            ))}
-            {detail.review ? (
-              <p className="text-[12px] text-dim mt-2">
-                Review: {detail.review.decision} · {detail.review.clinician_name || detail.review.clinician_id}
-                {detail.review.stale ? " · Evidence changed; re-review required" : ""}.
-                {" "}{detail.review.rationale}
-              </p>
-            ) : null}
-            {viewRole === "clinician" ? (
-              <div className="mt-2 flex flex-col gap-2">
-                <label className="text-[12px] text-dim">
-                  Causation finding for {source}
-                  <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
-                    value={causeDraft[source]?.decision || ""}
-                    onChange={(event) => setCauseDraft((prev) => ({ ...prev, [source]: { ...prev[source], decision: event.target.value } }))}>
-                    <option value="">Select finding</option>
-                    <option value="LIKELY">Likely causal — hold primary mood diagnosis</option>
-                    <option value="UNLIKELY">Primary causal attribution unlikely</option>
-                    <option value="UNRESOLVED">Causation remains unresolved</option>
-                  </select>
-                </label>
-                <label className="text-[12px] text-dim">
-                  Clinical rationale for {source}
-                  <textarea className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" maxLength={2000}
-                    value={causeDraft[source]?.rationale || ""}
-                    onChange={(event) => setCauseDraft((prev) => ({ ...prev, [source]: { ...prev[source], rationale: event.target.value } }))} />
-                </label>
-                <button type="button" className="pill pill-ghost pill-sm self-start" disabled={!!causeBusy}
-                  onClick={() => saveCausality(source)}>{causeBusy === source ? "Saving…" : "Save causality review"}</button>
-              </div>
-            ) : null}
+        {Object.entries(cds.episode_exclusions && Object.keys(cds.episode_exclusions).length
+          ? cds.episode_exclusions : { legacy: cds.exclusions || {} }).map(([episode, exclusion]) => (
+          <div key={episode} className="mb-5">
+            <p className="text-[13px] text-fg mb-2">
+              {episode === "legacy" ? exclusion.scope?.replaceAll("_", " ") : episode.replaceAll("_", " ")}
+              {" · "}{exclusion.status}
+            </p>
+            {Object.entries(exclusion.details || {}).map(([source, detail]) => {
+              const scope = episode === "legacy" ? null : episode;
+              const draftKey = scope ? `${scope}:${source}` : source;
+              return (
+                <div key={draftKey} className="mt-4 pt-3 border-t border-line">
+                  <p className="text-[13px] text-fg capitalize">
+                    {source} · {detail.state} · Exposure/condition {{ YES: "reported", NO: "denied", UNSURE: "uncertain" }[detail.exposure] || "not assessed"}
+                  </p>
+                  {[...(detail.temporal_association_evidence || []), ...(detail.independence_evidence || [])].map((text, index) => (
+                    <p key={index} className="text-[12px] text-dim mt-1">{text}</p>
+                  ))}
+                  {detail.review ? (
+                    <p className="text-[12px] text-dim mt-2">
+                      {detail.review.decision} · {detail.review.clinician_name || detail.review.clinician_id}
+                      {detail.review.stale ? " · Evidence changed; re-review required" : ""}
+                      {" · "}{detail.review.rationale}
+                    </p>
+                  ) : null}
+                  {viewRole === "clinician" ? (
+                    <div className="mt-2 flex flex-col gap-2">
+                      <label className="text-[12px] text-dim">
+                        Causation finding for {source}
+                        <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
+                          value={causeDraft[draftKey]?.decision || ""}
+                          onChange={(event) => setCauseDraft((prev) => ({ ...prev, [draftKey]: { ...prev[draftKey], decision: event.target.value } }))}>
+                          <option value="">Select finding</option>
+                          <option value="LIKELY">Likely causal — hold primary mood diagnosis</option>
+                          <option value="UNLIKELY">Primary causal attribution unlikely</option>
+                          <option value="UNRESOLVED">Causation remains unresolved</option>
+                        </select>
+                      </label>
+                      <label className="text-[12px] text-dim">
+                        Clinical rationale for {source}
+                        <textarea maxLength={2000} className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
+                          value={causeDraft[draftKey]?.rationale || ""}
+                          onChange={(event) => setCauseDraft((prev) => ({ ...prev, [draftKey]: { ...prev[draftKey], rationale: event.target.value } }))} />
+                      </label>
+                      <button type="button" className="pill pill-ghost pill-sm self-start" disabled={!!causeBusy}
+                        onClick={() => saveCausality(source, scope, exclusion.evidence_hash)}>
+                        {causeBusy === draftKey ? "Saving…" : "Save causality review"}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         ))}
         {causeError ? <p role="alert" className="text-[12px] text-clay mt-3">{causeError}</p> : null}

@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from karma.mood_mvp_questions import (
+    LEGACY_MOOD_ROUTE,
+    CURRENT_MOOD_ROUTE,
     MVP_QUESTIONS,
     is_answered,
     mvp_required_ids,
@@ -93,6 +95,7 @@ class Session:
     # Adaptive router audit trail (question_id, reason_code, …).
     routing_log: list[dict[str, Any]] = field(default_factory=list)
     last_question_id: str | None = None
+    mood_route_version: str = LEGACY_MOOD_ROUTE
 
     def unanswered(self, ids: list[str] | None = None) -> list[str]:
         want = ids if ids is not None else list(MVP_QUESTIONS)
@@ -109,7 +112,9 @@ class Session:
 
     def required_ids(self) -> list[str]:
         """Mood MVP route only — matches what the interviewer actually asks."""
-        return mvp_required_ids(self.answers, safety_only=self.safety_only)
+        return mvp_required_ids(
+            self.answers, safety_only=self.safety_only, mood_route_version=self.mood_route_version,
+        )
 
     def core_gaps(self) -> list[str]:
         """Unanswered Mood MVP items still on the active route."""
@@ -119,7 +124,14 @@ class Session:
         # SR13 no / unsure → one urgent-stop group; do not continue mood route.
         if self.safety_disposition == "urgent_stop":
             return None
-        return next_mvp_question(self.answers, safety_only=self.safety_only)
+        return next_mvp_question(
+            self.answers, safety_only=self.safety_only, mood_route_version=self.mood_route_version,
+        )
+
+    def mood_assessment(self) -> dict[str, Any]:
+        return build_diagnosis_report(
+            self.answers, self.causality_reviews, mood_route_version=self.mood_route_version,
+        )
 
     def safety_open(self) -> bool:
         """True when D18 opened the SR ladder or a hard safety flag is set."""
@@ -178,6 +190,9 @@ class Session:
             "feature": feature or spec.feature,
             "asked": asked or spec.text,
         }
+        if spec.metadata.get("episode_scope"):
+            self.answers[question_id]["episode_scope"] = spec.metadata["episode_scope"]
+            self.answers[question_id]["base_question_id"] = spec.metadata["base_question_id"]
         if question_id == "SR13":
             self.apply_sr13_disposition()
 
@@ -299,7 +314,7 @@ class Session:
                 "trigger_response": self.safety_trigger_response,
                 "bipolar_block_open": self.bipolar_block_open,
                 "features": dict(self.features),
-                "criteria": build_diagnosis_report(self.answers, self.causality_reviews).get("criteria"),
+                "criteria": self.mood_assessment().get("criteria"),
             }
             self.diagnosis_report = report
             self.diagnosis = "Safety urgent"
@@ -328,13 +343,13 @@ class Session:
                 "trigger_response": self.safety_trigger_response,
                 "bipolar_block_open": self.bipolar_block_open,
                 "features": dict(self.features),
-                "criteria": build_diagnosis_report(self.answers, self.causality_reviews).get("criteria"),
+                "criteria": self.mood_assessment().get("criteria"),
             }
             self.diagnosis_report = report
             self.diagnosis = "Safety triggered"
             return report
 
-        report = build_diagnosis_report(self.answers, self.causality_reviews)
+        report = self.mood_assessment()
         if self.safety_triggered or self.safety_disposition == "continue":
             report = dict(report)
             report["safety_triggered"] = True
@@ -417,9 +432,9 @@ def get_or_create(session_id: str | None) -> Session:
                 return found
         except Exception:
             pass
-        s = Session(id=sid)
+        s = Session(id=sid, mood_route_version=CURRENT_MOOD_ROUTE)
         SESSIONS[s.id] = s
         return s
-    s = Session()
+    s = Session(mood_route_version=CURRENT_MOOD_ROUTE)
     SESSIONS[s.id] = s
     return s

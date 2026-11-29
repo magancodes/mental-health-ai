@@ -52,6 +52,7 @@ def cds_from_session(
     """Build CDS with trail ordered as questions were shown to the patient."""
     return build_clinician_cds(
         session.answers,
+        mood_route_version=session.mood_route_version,
         causality_reviews=session.causality_reviews,
         safety_trigger=safety_trigger
         if safety_trigger is not None
@@ -81,10 +82,16 @@ def _answer_val(session: Session, qid: str) -> str | None:
 
 def simple_impression(session: Session) -> tuple[str, str]:
     """Working label for caseload / headers — prefers Mood MVP rule-engine primary."""
-    from karma.mood_rules import _DIRECTION_LABELS, build_diagnosis_report
+    from karma.mood_rules import _DIRECTION_LABELS
 
     if session.diagnosis and session.diagnosis != "None":
         dx = _DIRECTION_LABELS.get(session.diagnosis, session.diagnosis)
+        if session.diagnosis == "Bipolar II" and (session.diagnosis_report or {}).get("episode_classification"):
+            dx = session.diagnosis_report["diagnosis_label"]
+        if ((session.diagnosis_report or {}).get("anxious_distress") or {}).get("status") == "supported":
+            dx = session.diagnosis_report["diagnosis_label"]
+        if ((session.diagnosis_report or {}).get("mixed_features") or {}).get("status") == "supported":
+            dx = session.diagnosis_report["diagnosis_label"]
         findings = session.diagnosis_report.get("disclaimer") if session.diagnosis_report else ""
         if not findings:
             findings = "Provisional Mood MVP screening result — clinician verification required."
@@ -99,7 +106,7 @@ def simple_impression(session: Session) -> tuple[str, str]:
             or len(session.answers) >= 6
         )
         if enough and session.answers:
-            report = session.diagnosis_report or build_diagnosis_report(session.answers, session.causality_reviews)
+            report = session.diagnosis_report or session.mood_assessment()
             primary = (report or {}).get("primary") or (report or {}).get("engine_key")
             if primary and primary not in {"None", "", None}:
                 engine_key = (report or {}).get("engine_key") or primary
