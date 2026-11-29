@@ -42,6 +42,8 @@ class AnswerKind(str, Enum):
     EPISODE_TIMING = "episode_timing"
     CAUSAL_SEQUENCE = "causal_sequence"
     EXPOSURE_RESPONSE = "exposure_response"
+    EPISODE_COUNT = "episode_count"
+    RECOVERY_INTERVAL = "recovery_interval"
 
     # Integer number of days where possible
     DURATION_DAYS = "duration_days"
@@ -353,6 +355,11 @@ DEPRESSION_QUESTIONS: dict[str, QuestionSpec] = {
         allowed_values=FUNCTION_VALUES,
         feature="functional_impairment",
     ),
+    "F08": _make_spec(
+        "F08", block=QuestionBlock.DEPRESSION, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature="depressive_distress",
+        metadata={"depressive_distress": True},
+    ),
 }
 
 
@@ -481,8 +488,18 @@ EPISODE_TIMING_ROUTE = "episode_timing_v1"
 ANXIOUS_DISTRESS_ROUTE = "anxious_distress_v1"
 MIXED_FEATURES_ROUTE = "mixed_features_v1"
 CAUSAL_TIMELINE_ROUTE = "causal_timeline_v1"
-CURRENT_MOOD_ROUTE = CAUSAL_TIMELINE_ROUTE
-MIXED_FEATURES_ROUTES = {MIXED_FEATURES_ROUTE, CAUSAL_TIMELINE_ROUTE}
+MDD_COURSE_ROUTE = "mdd_course_v1"
+MDD_DISTRESS_ROUTE = "mdd_distress_v1"
+MDD_DETAILS_ROUTE = "mdd_details_v1"
+MDD_CONTEXT_ROUTE = "mdd_context_specifiers_v1"
+MOOD_EPISODE_ROUTE = "mood_episode_state_v1"
+CURRENT_MOOD_ROUTE = MOOD_EPISODE_ROUTE
+MDD_CONTEXT_ROUTES = {MDD_CONTEXT_ROUTE, MOOD_EPISODE_ROUTE}
+MDD_DETAILS_ROUTES = {MDD_DETAILS_ROUTE, *MDD_CONTEXT_ROUTES}
+MDD_DISTRESS_ROUTES = {MDD_DISTRESS_ROUTE, *MDD_DETAILS_ROUTES}
+MDD_COURSE_ROUTES = {MDD_COURSE_ROUTE, *MDD_DISTRESS_ROUTES}
+CAUSAL_TIMELINE_ROUTES = {CAUSAL_TIMELINE_ROUTE, *MDD_COURSE_ROUTES}
+MIXED_FEATURES_ROUTES = {MIXED_FEATURES_ROUTE, *CAUSAL_TIMELINE_ROUTES}
 ANXIOUS_DISTRESS_ROUTES = {ANXIOUS_DISTRESS_ROUTE, *MIXED_FEATURES_ROUTES}
 EPISODE_TIMING_ROUTES = {EPISODE_TIMING_ROUTE, *ANXIOUS_DISTRESS_ROUTES}
 EPISODE_REVIEW_ROUTES = {EPISODE_REVIEW_ROUTE, *EPISODE_TIMING_ROUTES}
@@ -873,7 +890,77 @@ for _scope, _suffix, _period in (
             "id": _instance, "text": f"{_prefix} the particular {_period} period we discussed, {_wording}",
         })
 
+MDD_COURSE_QUESTIONS = {
+    "E04": _make_spec("E04", block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.TRI_STATE, allowed_values=TRI_STATE_VALUES,
+        feature="previous_depressive_periods", metadata={"mdd_course": True}),
+    "E01": _make_spec("E01", block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.EPISODE_COUNT, feature="qualifying_depressive_episode_count",
+        metadata={"mdd_course": True}),
+    "E02": _make_spec("E02", block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.TRI_STATE, allowed_values=TRI_STATE_VALUES,
+        feature="depressive_interepisode_recovery", metadata={"mdd_course": True}),
+    "E03": _make_spec("E03", block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.RECOVERY_INTERVAL,
+        allowed_values=("LESS_THAN_TWO_MONTHS", "AT_LEAST_TWO_MONTHS", "UNSURE"),
+        feature="depressive_recovery_interval", metadata={"mdd_course": True}),
+}
+MDD_COURSE_QUESTIONS["E01"] = MDD_COURSE_QUESTIONS["E01"].model_copy(update={"text": (
+    "Including the low-mood episode we discussed, how many separate depressive episodes have you had? "
+    "Count only periods lasting at least two weeks, with low mood or loss of interest and at least "
+    "five of the symptoms we discussed in total, causing significant distress or problems in daily life. "
+    "If you are unsure whether earlier periods met that description, please say so."
+)})
+MDD_COURSE_QUESTIONS["E02"] = MDD_COURSE_QUESTIONS["E02"].model_copy(update={"text": (
+    "Between those depressive episodes, were there stretches when you felt mostly back to your usual "
+    "self and no longer had the full set of depressive symptoms?"
+)})
+MDD_COURSE_QUESTIONS["E03"] = MDD_COURSE_QUESTIONS["E03"].model_copy(update={"text": (
+    "How long did those better stretches between depressive episodes last? "
+    "Thinking of the shortest stretch, was it less than two consecutive months, at least two months, or are you unsure?"
+)})
+
+DETAIL_QUESTIONS = {
+    qid: _make_spec(qid, block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.FREE_TEXT, feature=feature,
+        metadata={"detail_parent": parent})
+    for qid, parent, feature in (
+        ("D04_DETAILS", "D04", "depressive_sleep_details"),
+        ("D10_DIRECTION", "D10", "depressive_appetite_details"),
+        ("D11_DIRECTION", "D11", "depressive_weight_direction"),
+        ("D11_AMOUNT", "D11", "depressive_weight_amount"),
+        ("D11_TIMEFRAME", "D11", "depressive_weight_timeframe"),
+    )
+}
+
+CONTEXT_SPECIFIER_QUESTIONS = {
+    qid: _make_spec(qid, block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.FREE_TEXT if qid in {"SEA04", "PP03"} else AnswerKind.TRI_STATE,
+        allowed_values=() if qid in {"SEA04", "PP03"} else ("PREGNANCY", "POSTPARTUM", "BEFORE_PREGNANCY", "UNSURE") if qid == "PP02" else TRI_STATE_VALUES,
+        feature=feature, metadata={"context_specifier": "seasonal_pattern" if qid.startswith("SEA") else "peripartum_onset"})
+    for qid, feature in (("SEA01", "seasonal_onset_screen"), ("SEA02", "seasonal_improvement_screen"),
+        ("SEA03", "seasonal_repetition_screen"), ("SEA04", "seasonal_longitudinal_context"),
+        ("PP01", "peripartum_onset_screen"), ("PP02", "peripartum_onset_phase"), ("PP03", "peripartum_onset_timing"))
+}
+
+REMISSION_QUESTIONS = {
+    "REM01": _make_spec("REM01", block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.FREE_TEXT, feature="bipolar_residual_symptoms",
+        allowed_values=("MOST_REMAIN", "SOME_REMAIN", "MOSTLY_USUAL", "UNSURE"),
+        metadata={"bipolar_remission": True}),
+    "REM02": _make_spec("REM02", block=QuestionBlock.BIPOLAR,
+        answer_kind=AnswerKind.FREE_TEXT, feature="bipolar_recovery_duration",
+        metadata={"bipolar_remission": True}),
+}
+REMISSION_QUESTIONS["REM01"] = REMISSION_QUESTIONS["REM01"].model_copy(update={"text":
+    "Thinking about recovery from the particular high-energy or irritable period we discussed: "
+    + REMISSION_QUESTIONS["REM01"].text})
+
 MVP_QUESTIONS: dict[str, QuestionSpec] = {
+    **REMISSION_QUESTIONS,
+    **CONTEXT_SPECIFIER_QUESTIONS,
+    **DETAIL_QUESTIONS,
+    **MDD_COURSE_QUESTIONS,
     **MIXED_QUESTIONS,
     **ANXIOUS_QUESTIONS,
     **EPISODE_END_QUESTIONS,
@@ -1358,6 +1445,30 @@ def chip_options_for(qid: str | None) -> tuple[ChipOption, ...]:
     """Chip (label, normalized) pairs for a question, aligned to answer_kind."""
     if not qid or qid not in MVP_QUESTIONS:
         return ()
+    if qid == "REM01":
+        return (("Most symptoms remain", "MOST_REMAIN"), ("Some remaining symptoms", "SOME_REMAIN"),
+                ("Mostly back to normal", "MOSTLY_USUAL"), ("Not sure", "UNSURE"))
+    if qid == "REM02":
+        return (("A few days", "A few days"), ("A few weeks", "A few weeks"),
+                ("A few months", "A few months"), ("Not sure", "UNSURE"))
+    if qid in {"SEA04", "PP03"}:
+        return (("Not sure", "UNSURE"),)
+    if qid == "PP02":
+        return (("During pregnancy", "PREGNANCY"), ("After giving birth", "POSTPARTUM"), ("Before pregnancy", "BEFORE_PREGNANCY"), ("Not sure", "UNSURE"))
+    if qid == "PP01":
+        return (("Yes", "YES"), ("No / does not apply", "NO"), ("Not sure", "UNSURE"))
+    if qid in DETAIL_QUESTIONS:
+        labels = {
+            "D04_DETAILS": ("Sleeping less", "Sleeping more", "Waking too early", "Not sure"),
+            "D10_DIRECTION": ("Eating less", "Eating more", "Both at different times", "Not sure"),
+            "D11_DIRECTION": ("Lost weight", "Gained weight", "Both at different times", "Not sure"),
+            "D11_AMOUNT": ("Not sure",), "D11_TIMEFRAME": ("Not sure",),
+        }[qid]
+        return tuple((label, label) for label in labels)
+    if qid == "E01":
+        return (("One episode in total", 1), ("Two episodes in total", 2), ("Three episodes in total", 3), ("Not sure", "UNSURE"))
+    if qid == "E03":
+        return (("Less than two months", "LESS_THAN_TWO_MONTHS"), ("At least two months", "AT_LEAST_TWO_MONTHS"), ("Not sure", "UNSURE"))
     if qid in MIXED_QUESTIONS:
         base = MIXED_QUESTIONS[qid].metadata["base_question_id"]
         if base == "MX02":
@@ -1405,10 +1516,10 @@ def assert_chip_maps_valid() -> None:
         kind = spec.answer_kind
         allowed = set(spec.allowed_values or ())
         for label, value in options:
-            if kind == AnswerKind.DURATION_DAYS:
+            if kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT}:
                 if value == "UNSURE":
                     continue
-                if isinstance(value, int) and value >= 0:
+                if type(value) is int and value >= (1 if kind == AnswerKind.EPISODE_COUNT else 0):
                     continue
                 raise AssertionError(f"{qid} chip {label!r} → invalid duration {value!r}")
             if kind == AnswerKind.FREE_TEXT:
@@ -1524,6 +1635,14 @@ def is_answered(answers: dict[str, Any], qid: str) -> bool:
     a = answers.get(qid)
     if not a or not isinstance(a, dict):
         return False
+    if qid in DETAIL_QUESTIONS:
+        from .depressive_details import followup_current
+        if not followup_current(answers, qid):
+            return False
+    if qid == "REM02":
+        from .bipolar_remission import duration_current
+        if not duration_current(answers):
+            return False
     return a.get("value") not in _EMPTY_ANSWER_VALUES
 
 
@@ -1562,6 +1681,11 @@ def mvp_route(
         ):
             continue
         route.append(qid)
+        if qid in {"D04", "D10", "D11"} and mood_route_version in MDD_DETAILS_ROUTES:
+            from .depressive_details import detail_question_route
+            route.extend(detail_question_route(answers, qid))
+        if qid == "F07" and mood_route_version in MDD_DISTRESS_ROUTES:
+            route.append("F08")
         if qid == "D18":
             route.extend(mvp_safety_route(answers))
             if mania_screen:
@@ -1581,38 +1705,47 @@ def mvp_route(
             route.extend(scoped_rule_out_route(answers, scope, mood_route_version=mood_route_version))
     else:
         route.extend(rule_out_route(answers))
-    if mood_route_version in EPISODE_TIMING_ROUTES and needs_episode_end_dates(answers):
+    if mood_route_version in EPISODE_TIMING_ROUTES and needs_episode_end_dates(answers, mood_route_version=mood_route_version):
         route.extend(EPISODE_END_QUESTIONS)
     if mood_route_version in MIXED_FEATURES_ROUTES:
         from .mixed_features import mixed_question_route
-        scope = anxious_episode_scope(answers)
+        scope = anxious_episode_scope(answers, mood_route_version=mood_route_version)
         if scope:
             route.extend(mixed_question_route(answers, scope))
     if mood_route_version in ANXIOUS_DISTRESS_ROUTES:
-        scope = anxious_episode_scope(answers)
+        scope = anxious_episode_scope(answers, mood_route_version=mood_route_version)
         if scope:
             route.extend(qid for qid, spec in ANXIOUS_QUESTIONS.items() if spec.metadata["episode_scope"] == scope)
+    if mood_route_version in MDD_COURSE_ROUTES:
+        from .mdd_course import course_question_route
+        route.extend(course_question_route(answers, mood_route_version=mood_route_version))
+    if mood_route_version in MDD_CONTEXT_ROUTES:
+        from .mdd_context_specifiers import question_route
+        route.extend(question_route(answers, mood_route_version=mood_route_version))
+    if mood_route_version == MOOD_EPISODE_ROUTE:
+        from .bipolar_remission import remission_question_route
+        route.extend(remission_question_route(answers))
     return tuple(route)
 
 
-def anxious_episode_scope(answers: dict[str, Any]) -> str | None:
+def anxious_episode_scope(answers: dict[str, Any], *, mood_route_version: str = ANXIOUS_DISTRESS_ROUTE) -> str | None:
     from .episode_timing import derive_episode_classification
     from .mood_rules import _episode_bundle, features_from_answers
     features = features_from_answers(answers)
     episode = derive_episode_classification(
-        features, _episode_bundle(features, mood_route_version=ANXIOUS_DISTRESS_ROUTE),
+        features, _episode_bundle(features, mood_route_version=mood_route_version),
     )
     if episode["temporal_status"] == "unresolved":
         return None
     return "assessed_depression" if episode["type"] == "depressed" else "assessed_activation"
 
 
-def needs_episode_end_dates(answers: dict[str, Any]) -> bool:
+def needs_episode_end_dates(answers: dict[str, Any], *, mood_route_version: str = LEGACY_MOOD_ROUTE) -> bool:
     if _answer_value(answers, "D21") != "PAST" or _answer_value(answers, "B23") != "PAST":
         return False
     from .mood_rules import features_from_answers, mde_gate_criteria, manic_gate_criteria, hypomanic_gate_criteria
     features = features_from_answers(answers)
-    return mde_gate_criteria(features)["symptom_met"] and (
+    return mde_gate_criteria(features, allow_distress=mood_route_version in MDD_DISTRESS_ROUTES)["symptom_met"] and (
         manic_gate_criteria(features)["met"]
         or hypomanic_gate_criteria(features, require_functional_change=True)["met"]
     )
@@ -1636,7 +1769,7 @@ def scoped_rule_out_route(answers: dict[str, Any], scope: str, *, mood_route_ver
         instance = f"{base}_{suffix}"
         route.append(instance)
         if _answer_value(answers, instance) in {"YES", "UNSURE"}:
-            if mood_route_version != CAUSAL_TIMELINE_ROUTE:
+            if mood_route_version not in CAUSAL_TIMELINE_ROUTES:
                 route.extend(f"{qid}_{suffix}" for qid in (*RULE_OUT_FOLLOWUPS[base], *extra[base]))
                 continue
             if base == "SUB01":
@@ -1747,6 +1880,10 @@ def _validate_registry() -> None:
         *EPISODE_END_QUESTIONS,
         *ANXIOUS_QUESTIONS,
         *MIXED_QUESTIONS,
+        *MDD_COURSE_QUESTIONS,
+        "F08",
+        *DETAIL_QUESTIONS,
+        *CONTEXT_SPECIFIER_QUESTIONS,
         *(qid for ids in RULE_OUT_FOLLOWUPS.values() for qid in ids),
     )
 
@@ -1801,6 +1938,7 @@ def _validate_registry() -> None:
                 AnswerKind.EPISODE_TIMING,
                 AnswerKind.CAUSAL_SEQUENCE,
                 AnswerKind.EXPOSURE_RESPONSE,
+                AnswerKind.RECOVERY_INTERVAL,
             }
             and not spec.allowed_values
         ):

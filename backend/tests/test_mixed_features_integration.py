@@ -48,7 +48,7 @@ class MixedFeaturesRulesTests(unittest.TestCase):
 
     def test_existing_episode_evidence_opens_branch_despite_negative_screen(self):
         session = mixed_session()
-        session.answers["D03"]["raw"] = "Unusually high"
+        session.store_normalized_answer("D03", normalized="ABSENT", raw="Unusually high")
         session.store_normalized_answer("MX01_DEP", normalized="NO")
         self.assertEqual(session.next_question_id(), "MX_B05_DEP")
 

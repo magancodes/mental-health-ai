@@ -1,4 +1,4 @@
-"""Bounded episode end dates and deterministic comparison."""
+"""Selected episode timing and bounded comparison when recency is assessed."""
 
 import calendar
 from datetime import date
@@ -56,8 +56,17 @@ def derive_episode_classification(features: dict, bundle: dict) -> dict:
     }
     if depression and dep_timing == "CURRENT" and (not activation or act_timing == "PAST"):
         return {**result, "type": "depressed", "temporal_status": "current", "reason": "qualifying_current_depression"}
+    if depression and dep_timing == "PAST" and not activation:
+        # D21 identifies this assessed episode as historical. It does not
+        # establish recency, current recovery, or remission, and needs no date.
+        return {**result, "type": "depressed", "temporal_status": "historical",
+            "reason": "qualifying_historical_depression", "evidence_question_ids": ["D21"]}
     if activation and act_timing == "CURRENT" and (not depression or dep_timing == "PAST"):
         return {**result, "type": activation_type, "temporal_status": "current", "reason": "qualifying_current_activation"}
+    if activation and act_timing == "PAST" and not depression:
+        # Historical episode evidence is recorded separately. A past period
+        # ending cannot identify the present state, remission, or recency.
+        return {**result, "reason": "historical_activation_current_state_unresolved", "evidence_question_ids": ["B23"]}
     if depression and activation and dep_timing == act_timing == "PAST":
         dep_end = end_date_interval(features.get("depressive_period_end"))
         act_end = end_date_interval(features.get("activation_period_end"))
@@ -74,3 +83,10 @@ def derive_episode_classification(features: dict, bundle: dict) -> dict:
             return {**result, "type": activation_type, "temporal_status": "most_recent", "reason": "activation_ended_later"}
         return {**result, "reason": "overlapping_or_indistinguishable_end_dates"}
     return result
+
+
+def assessed_activation_episode(features: dict, bundle: dict) -> dict:
+    qualifies = bundle["mania"]["met"] or bundle["hypomania"]["met"]
+    return {"type": ("manic" if bundle["mania"]["met"] else "hypomanic") if qualifies else "not_established",
+        "temporal_status": {"PAST":"historical", "CURRENT":"current"}.get(features.get("activation_period_timing"), "unresolved"),
+        "qualifies": bool(qualifies), "episode_scope": "assessed_activation", "evidence_question_ids": ["B23"]}

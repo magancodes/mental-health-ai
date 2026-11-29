@@ -217,9 +217,9 @@ class ChipDesignTests(unittest.TestCase):
     def test_chip_values_match_answer_kind(self):
         for qid, spec in MVP_QUESTIONS.items():
             for label, value in chip_options_for(qid):
-                if spec.answer_kind == AnswerKind.DURATION_DAYS:
+                if spec.answer_kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT}:
                     self.assertTrue(
-                        value == "UNSURE" or (isinstance(value, int) and value >= 0),
+                        value == "UNSURE" or (type(value) is int and value >= (1 if spec.answer_kind == AnswerKind.EPISODE_COUNT else 0)),
                         f"{qid}/{label}",
                     )
                 elif spec.answer_kind == AnswerKind.FREE_TEXT:
@@ -236,7 +236,7 @@ class ChipDesignTests(unittest.TestCase):
 
     def test_json_schema_enum_matches_allowed(self):
         for qid, spec in MVP_QUESTIONS.items():
-            if spec.answer_kind in {AnswerKind.FREE_TEXT, AnswerKind.DURATION_DAYS}:
+            if spec.answer_kind in {AnswerKind.FREE_TEXT, AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT}:
                 continue
             schema = build_normalize_json_schema(spec)
             enum = schema["schema"]["properties"]["normalized"]["enum"]

@@ -164,6 +164,7 @@ class Session:
         feature: str = "",
         asked: str = "",
         source: str = "normalize",
+        details: dict[str, Any] | None = None,
     ) -> None:
         """
         Persist exactly one question's normalized result.
@@ -190,11 +191,26 @@ class Session:
             "feature": feature or spec.feature,
             "asked": asked or spec.text,
         }
+        from .depressive_details import parent_id, chip_details, validate_details, parent_hash
+        from .mood_mvp_questions import chip_normalized_value
+        parent = parent_id(question_id)
+        if parent:
+            if details is None and raw and chip_normalized_value(question_id, raw) == normalized:
+                details = chip_details(question_id, raw)
+            self.answers[question_id]["details"] = validate_details(question_id, details, raw or evidence)
+            if parent != question_id:
+                self.answers[question_id]["detail_parent_hash"] = parent_hash(self.answers, parent)
         if spec.metadata.get("episode_scope"):
             self.answers[question_id]["episode_scope"] = spec.metadata["episode_scope"]
             self.answers[question_id]["base_question_id"] = spec.metadata["base_question_id"]
         if question_id == "SR13":
             self.apply_sr13_disposition()
+        if question_id == "REM02":
+            from .bipolar_remission import residual_hash
+            self.answers[question_id]["remission_parent_hash"] = residual_hash(self.answers)
+        if question_id == "REM01":
+            from .bipolar_remission import validate_duration_detail
+            self.answers[question_id]["details"] = validate_duration_detail(details, raw or evidence)
 
     def apply_sr13_disposition(self) -> str | None:
         """

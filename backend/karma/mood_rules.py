@@ -7,7 +7,7 @@ from typing import Any
 from .causality import SOURCES, evaluate_exclusions, effective_reviews, evidence_hash, scoped_evidence_hash
 from .psychosis import evaluate_psychosis_timing, evaluate_episode_psychosis
 
-ASSESSMENT_VERSION = "activation-question-scope-1"
+ASSESSMENT_VERSION = "mood-episode-core-2"
 
 from .mood_mvp_questions import (
     ACTIVATION_ASSOCIATED_DOMAINS,
@@ -20,7 +20,12 @@ from .mood_mvp_questions import (
     EPISODE_TIMING_ROUTES,
     ANXIOUS_DISTRESS_ROUTES,
     MIXED_FEATURES_ROUTES,
-    CAUSAL_TIMELINE_ROUTE,
+    CAUSAL_TIMELINE_ROUTES,
+    MDD_COURSE_ROUTES,
+    MDD_DISTRESS_ROUTES,
+    MDD_DETAILS_ROUTES,
+    MDD_CONTEXT_ROUTES,
+    MOOD_EPISODE_ROUTE,
     MANIA_SCREEN_ROUTES,
     get_question_spec,
     opens_bipolar_block,
@@ -169,7 +174,7 @@ def exclusion_gate_criteria(features: dict[str, Any], causality_reviews: dict[st
     return evaluate_exclusions(features, causality_reviews)
 
 
-def mde_gate_criteria(features: dict[str, Any], causality_reviews: dict[str, Any] | None = None) -> dict[str, Any]:
+def mde_gate_criteria(features: dict[str, Any], causality_reviews: dict[str, Any] | None = None, *, allow_distress: bool = True) -> dict[str, Any]:
     """Breakdown of Major Depressive Episode criteria (for packet / debug)."""
     domain_count = count_mde_domains(features)
     possible_domains = _possible_domain_count(features, MDE_DOMAINS)
@@ -177,6 +182,13 @@ def mde_gate_criteria(features: dict[str, Any], causality_reviews: dict[str, Any
     depressed = features.get("depressed_mood") == "PRESENT"
     anhedonia = features.get("anhedonia") == "PRESENT"
     core = depressed or anhedonia
+    core_findings = {
+        qid: _symptom_state(features.get(feature))
+        for qid, feature in (("D01", "depressed_mood"), ("D02", "anhedonia"))
+    }
+    core_status = "met" if core else "not_met" if all(
+        state == "absent" for state in core_findings.values()
+    ) else "unresolved"
     same_period_raw = _tri_state(features, "depressive_symptoms_same_period")
     same_period = same_period_raw == "YES"
     two_weeks = features.get("depressive_episode_two_weeks") == "YES"
@@ -187,6 +199,17 @@ def mde_gate_criteria(features: dict[str, Any], causality_reviews: dict[str, Any
     func = features.get("functional_impairment")
     impairment_answered = func in {"NONE_OR_MINIMAL", "CLEAR_BUT_MANAGEABLE", "MAJOR_DISRUPTION"}
     impairment = func in {"CLEAR_BUT_MANAGEABLE", "MAJOR_DISRUPTION"}
+    impairment_finding = impairment if impairment_answered else None
+    distress_raw = _tri_state(features, "depressive_distress")
+    distress = {"YES": True, "NO": False}.get(distress_raw)
+    # Three-valued OR: either positive resolves the criterion; both must be
+    # explicitly negative before it can be considered absent.
+    distress_or_impairment = (
+        True if impairment_finding is True or distress is True
+        else False if impairment_finding is False and distress is False
+        else None
+    )
+    eligibility = distress_or_impairment if allow_distress else impairment_finding
     exclusions = evaluate_exclusions(features, causality_reviews, scope="assessed_depression")
     excluded = exclusions["rule_out_excluded"]
 
@@ -195,7 +218,7 @@ def mde_gate_criteria(features: dict[str, Any], causality_reviews: dict[str, Any
         and core
         and same_period
         and two_weeks
-        and impairment
+        and eligibility is True
     )
     # Backward compatible: evaluate_* still requires exclusions cleared of YES.
     met = symptom_met and not excluded
@@ -208,10 +231,15 @@ def mde_gate_criteria(features: dict[str, Any], causality_reviews: dict[str, Any
     gates_incomplete = (
         same_period_raw not in {"YES", "NO"}
         or not duration_answered
-        or not impairment_answered
+        or eligibility is None
     )
 
-    if symptom_met:
+    if core_status == "not_met":
+        # This mandatory gate is definitively false even if other criteria
+        # remain unknown. Preserve those unknown findings; do not call this
+        # assessed period an unresolved MDE decision.
+        status = "not_met"
+    elif symptom_met:
         status = "met"
     elif count_unresolved or critical_missing:
         status = "unknown_incomplete"
@@ -221,7 +249,7 @@ def mde_gate_criteria(features: dict[str, Any], causality_reviews: dict[str, Any
         core
         and domain_count >= 5
         and not gates_incomplete
-        and (not same_period or not two_weeks or not impairment)
+        and (not same_period or not two_weeks or eligibility is False)
     ):
         # Full symptom count but a answered gate fails.
         status = "subthreshold"
@@ -245,9 +273,19 @@ def mde_gate_criteria(features: dict[str, Any], causality_reviews: dict[str, Any
         "possible_domain_count": possible_domains,
         "count_unresolved": count_unresolved,
         "depressed_mood_or_anhedonia": core,
+        "core_status": core_status,
+        "core_findings": core_findings,
+        "core_explanation": (
+            "The assessed period does not meet major depressive episode criteria because neither depressed mood nor loss of interest was reported."
+            if core_status == "not_met" else None
+        ),
         "same_period": same_period,
         "duration_two_weeks": two_weeks,
         "impairment": impairment,
+        "impairment_finding": impairment_finding,
+        "distress": distress,
+        "distress_or_impairment": distress_or_impairment,
+        "eligibility_policy": "distress_or_impairment" if allow_distress else "legacy_impairment_only",
         "rule_out_excluded": excluded,
         "exclusion_status": exclusions["status"],
         "exclusions": exclusions,
@@ -262,7 +300,7 @@ def evaluate_major_depressive_episode(answers: dict[str, Any]) -> bool:
     - depressed mood and/or anhedonia
     - symptoms in the same period (D19 YES)
     - ≥14 days for the assessed depressive period (D20 YES)
-    - clinically significant functional impairment (F07 not NONE_OR_MINIMAL/UNCERTAIN)
+    - clinically significant distress (F08) or functional impairment (F07)
     - no strong substance / medication / medical exclusion (gate YES)
     """
     features = features_from_answers(answers)
@@ -558,7 +596,7 @@ _ENGINE_RESULTS = {
     ),
     "Criteria not established": "Criteria not established",
     "Evaluate mania": "Hypomania rejected; evaluate mania",
-    "Psychosis review": "Bipolar II held pending psychosis review",
+    "Psychosis review": "Mood formulation held pending psychosis review",
     "Bipolar I longitudinal": "Bipolar I takes longitudinal precedence",
     "Incomplete assessment": "Incomplete assessment; show criteria met/missing",
     "None": "No mood episode established",
@@ -575,9 +613,9 @@ def _episode_bundle(
 ) -> dict[str, Any]:
     if mood_route_version in EPISODE_REVIEW_ROUTES:
         features = {**features, "_scoped_causality": True}
-    if mood_route_version == CAUSAL_TIMELINE_ROUTE:
+    if mood_route_version in CAUSAL_TIMELINE_ROUTES:
         features = {**features, "_causal_timeline": True}
-    mde = mde_gate_criteria(features, causality_reviews)
+    mde = mde_gate_criteria(features, causality_reviews, allow_distress=mood_route_version in MDD_DISTRESS_ROUTES)
     mania = manic_gate_criteria(features)
     hypomania = hypomanic_gate_criteria(
         features, require_functional_change=mood_route_version in HYPOMANIA_ROUTES,
@@ -747,6 +785,8 @@ def _resolve_incomplete_when_route_complete(bundle: dict[str, Any]) -> list[str]
         return ["Bipolar II"]
     if has_hypo:
         return ["Longitudinal review"]
+    if mde.get("core_status") == "not_met" and bipolar_cleared:
+        return ["Criteria not established"]
     if mde_status == "unknown_incomplete":
         return ["Incomplete assessment"]
     if excl_status == "unsure":
@@ -854,7 +894,7 @@ def determine_diagnosis(
     if mood_route_version in MIXED_FEATURES_ROUTES and mde_symptom:
         from .mood_mvp_questions import anxious_episode_scope
         from .mixed_features import derive_mixed_features
-        mixed = derive_mixed_features(answers, anxious_episode_scope(answers))
+        mixed = derive_mixed_features(answers, anxious_episode_scope(answers, mood_route_version=mood_route_version))
         if mixed["episode_scope"] == "assessed_depression" and mixed["branch_open"]:
             pattern = mixed["distinct_activation_history"]
             if has_hypo and pattern in {"NO", "UNSURE"}:
@@ -875,6 +915,11 @@ def determine_diagnosis(
         or hypo_status == "unknown_incomplete"
     )
     bipolar_cleared_negative = bundle["lifetime_mania"] == "not_met" and hypo_status == "not_met"
+
+    if mood_route_version in EPISODE_REVIEW_ROUTES and mde_symptom and bipolar_cleared_negative:
+        psychosis = evaluate_episode_psychosis(features, answers, (causality_reviews or {}).get("psychosis"))
+        if psychosis["blocks_mdd"]:
+            return ["Psychosis review"]
 
     # Row 5 — do not finalize MDD while bipolar assessment incomplete.
     if mde_symptom and bipolar_unknown:
@@ -909,6 +954,11 @@ def determine_diagnosis(
         and bipolar_cleared_negative
         and excl_status in {"cleared", "unsure"}
     ):
+        return ["Criteria not established"]
+
+    # A failed mandatory depressive core is a known negative finding, not an
+    # unanswered assessment. Lifetime bipolar/causal precedence remains above.
+    if mde.get("core_status") == "not_met" and bipolar_cleared_negative:
         return ["Criteria not established"]
 
     # Row 10 — Incomplete assessment only while the route still has unanswered items.
@@ -1057,10 +1107,14 @@ def build_diagnosis_report(
         for qid, feature, known in (
             ("D19", "depressive_symptoms_same_period", {"YES", "NO"}),
             ("D20", "depressive_episode_two_weeks", {"YES", "NO"}),
-            ("F07", "functional_impairment", {"NONE_OR_MINIMAL", "CLEAR_BUT_MANAGEABLE", "MAJOR_DISRUPTION"}),
         ):
             if features.get(feature) not in known:
                 clinical_missing.append(f"Depressive criterion {qid} not assessed or uncertain; further review required")
+        if mde["eligibility_policy"] == "distress_or_impairment":
+            if mde["distress_or_impairment"] is None:
+                clinical_missing.append("Clinically significant distress or impairment remains unresolved; clarify F08 distress and/or F07 functioning for the assessed depressive period")
+        elif mde["impairment_finding"] is None:
+            clinical_missing.append("Depressive criterion F07 not assessed or uncertain; further review required")
     # Pass original answers (not flattened features) so route-completeness
     # can suppress Incomplete assessment after 100% coverage.
     labels = determine_diagnosis(answers, causality_reviews, mood_route_version=mood_route_version)
@@ -1103,6 +1157,8 @@ def build_diagnosis_report(
         if storage_primary == "Bipolar II" and episode_classification["temporal_status"] != "unresolved":
             prefix = "current episode" if episode_classification["temporal_status"] == "current" else "most recent episode"
             diagnosis_label += f", {prefix} {episode_classification['type']}"
+        if storage_primary == "MDD" and episode_classification["temporal_status"] == "historical":
+            diagnosis_label += ", assessed depressive episode historical"
     if mood_route_version in MIXED_FEATURES_ROUTES:
         from .mixed_features import derive_mixed_features
         scope = None
@@ -1140,11 +1196,94 @@ def build_diagnosis_report(
                 + ", ".join(anxious_distress["missing_question_ids"])
             )
         if anxious_distress["status"] == "episode_not_identified":
-            clinical_missing.append("Identify the current or most recent episode before assessing anxious distress")
-    return {
+            clinical_missing.append(
+                "Clarify whether the assessed depressive period is current or historical (D21) before assessing episode-specific specifiers"
+                if mde["symptom_met"] and not mania["met"] and not hypomania["met"]
+                else "Identify the current or most recent episode before assessing anxious distress"
+            )
+    course_assessment = None
+    psychotic_features = None
+    if mood_route_version in EPISODE_REVIEW_ROUTES:
+        from .psychosis import derive_mdd_psychotic_features
+        psychotic_features = derive_mdd_psychotic_features(
+            answers, causality_reviews, psychosis_timing,
+            applicable=mde["symptom_met"] and bundle["lifetime_mania"] == "not_met" and hypomania["status"] == "not_met",
+            held=storage_primary == "Psychosis review",
+        )
+        psychosis_timing["mood_congruence"] = psychotic_features["mood_congruence"]
+        clinical_missing.extend(psychotic_features["missing_information"])
+    depressive_details = None
+    if mood_route_version in MDD_DETAILS_ROUTES:
+        from .depressive_details import collect_details
+        depressive_details = collect_details(answers)
+        for parent, group in depressive_details.items():
+            if group["missing_fields"]:
+                clinical_missing.append(f"{parent} details unresolved for the assessed depressive period: " + ", ".join(group["missing_fields"]))
+            clinical_missing.extend(group["conflicts"])
+    if mood_route_version in MDD_COURSE_ROUTES:
+        from .mdd_course import derive_mdd_course
+        course_assessment = derive_mdd_course(answers, eligible=storage_primary == "MDD")
+        clinical_missing.extend(course_assessment["missing_information"])
+        if storage_primary == "MDD" and course_assessment["course"] != "not_yet_determined":
+            diagnosis_label += ", " + course_assessment["course"].replace("_", " ")
+    if storage_primary == "MDD" and psychotic_features and psychotic_features["status"] == "supported":
+        congruence = psychotic_features["mood_congruence"]["finding"]
+        diagnosis_label += ", " + {
+            "MOOD_CONGRUENT": "with mood-congruent psychotic features",
+            "MOOD_INCONGRUENT": "with mood-incongruent psychotic features",
+        }.get(congruence, "with psychotic features")
+    context_specifiers = None
+    module_routes = _module_routes(episode_exclusions, psychosis_timing, mood_route_version)
+    if mood_route_version in MDD_CONTEXT_ROUTES:
+        from .mdd_context_specifiers import assess_context_specifiers
+        context_specifiers = assess_context_specifiers(answers, causality_reviews,
+            applicable=mde["symptom_met"] and bundle["lifetime_mania"] == "not_met" and hypomania["status"] == "not_met",
+            temporal_status=(episode_classification or {}).get("temporal_status", "unresolved"))
+        for specifier, finding in context_specifiers.items():
+            clinical_missing.extend(finding["missing_information"])
+            if storage_primary == "MDD" and finding["established"] is True:
+                diagnosis_label += ", " + finding["label"]
+            if finding["status"] in {"insufficient_evidence", "requires_clinician_review"}:
+                module_routes.append({"module": "Mood", "route": "CLINICIAN_" + specifier.upper() + "_ASSESSMENT",
+                    "specifier": specifier, "episode_scope": "assessed_depression", "status": finding["status"],
+                    "missing_information": finding["missing_information"]})
+    from .episode_timing import assessed_activation_episode
+    from .bipolar_remission import assess_remission
+    assessed_activation = assessed_activation_episode(features, bundle)
+    remission = assess_remission(answers, causality_reviews, features, bundle,
+        enabled=mood_route_version == MOOD_EPISODE_ROUTE)
+    clinical_missing.extend(remission["missing_information"])
+    if remission["applicable"]:
+        module_routes.append({"module": "Mood", "route": "CLINICIAN_BIPOLAR_REMISSION_ASSESSMENT",
+            "status": remission["status"], "missing_information": remission["missing_information"]})
+    if remission["remission"]:
+        episode_classification = {"type": "remission", "temporal_status": "current",
+            "remission": remission["remission"], "reason": "clinician_confirmed_remission",
+            "evidence_question_ids": [item["question_id"] for item in remission["evidence"] if not item.get("stale")]}
+        if storage_primary == "Bipolar I":
+            # Episode-specific historical findings must not survive as
+            # current specifier labels after selecting present remission.
+            diagnosis_label = "Bipolar I disorder, in " + remission["remission"] + " remission"
+        clinical_missing = [x for x in clinical_missing if x != "Identify the current or most recent episode before assessing anxious distress"]
+        if anxious_distress:
+            anxious_distress.update(status="not_applicable", episode_type="remission", temporal_status="current")
+        if mixed_features:
+            mixed_features.update(status="not_applicable")
+    elif storage_primary == "Bipolar I" and assessed_activation["temporal_status"] == "historical" and (episode_classification or {}).get("temporal_status") == "unresolved":
+        diagnosis_label += ", assessed manic episode historical"
+        clinical_missing.append("Qualifying past mania is established; current episode remains unresolved. Do not infer remission or automatically assess historical specifiers.")
+    report = {
         "primary": storage_primary,
+        "context_specifiers": context_specifiers,
+        "psychotic_features": psychotic_features,
+        "course": course_assessment["course"] if course_assessment else "not_yet_determined",
+        "course_assessment": course_assessment,
+        "depressive_details": depressive_details,
+        "depressive_period_explanation": mde.get("core_explanation"),
         "diagnosis_label": diagnosis_label,
         "episode_classification": episode_classification,
+        "assessed_activation_episode": assessed_activation,
+        "remission_assessment": remission,
         "anxious_distress": anxious_distress,
         "mixed_features": mixed_features,
         "assessment_version": ASSESSMENT_VERSION,
@@ -1157,7 +1296,7 @@ def build_diagnosis_report(
             "PRIMARY_BIPOLAR_DIAGNOSIS_BLOCKED_BY_CAUSAL_ALTERNATIVE": "Primary bipolar diagnosis held — clinician judged a causal alternative likely",
             "CAUSALITY_REVIEW_REQUIRED": "Causality review required",
             "INSUFFICIENT_EVIDENCE": "Insufficient evidence",
-            "PSYCHOSIS_REVIEW_REQUIRED": "Bipolar II conclusion held pending psychosis timing and competing-disorder review",
+            "PSYCHOSIS_REVIEW_REQUIRED": "Mood formulation held pending psychosis timing and competing-disorder review",
         }[assessment_status],
         "missing_information": list(exclusions["missing_information"]) + depression_missing + clinical_missing + psychosis_timing["missing_information"],
         "psychosis_timing": psychosis_timing,
@@ -1165,7 +1304,7 @@ def build_diagnosis_report(
         "contradictory_evidence": psychosis_timing["contradictory_evidence"] + (mania_review["conflicts"] if mania_review else []) + (mixed_features["conflicts"] if mixed_features else []),
         "mania_review": mania_review,
         "episode_exclusions": episode_exclusions,
-        "module_routes": _module_routes(episode_exclusions, psychosis_timing, mood_route_version),
+        "module_routes": module_routes,
         "causality_evidence_hash": evidence_hash(answers),
         "labels": [storage_primary] if storage_primary == "Bipolar I" and primary == "Bipolar I longitudinal" else labels,
         "engine_result": engine_result,
@@ -1195,6 +1334,9 @@ def build_diagnosis_report(
             "psychosis_timing": psychosis_timing,
         },
     }
+    from .mdd_specifiers import build_mdd_specifiers
+    report["specifiers"] = build_mdd_specifiers(report, answers)
+    return report
 
 
 # Human-readable labels for clinician CDS checklist rows.
@@ -1236,7 +1378,7 @@ _DIRECTION_LABELS = {
     ),
     "Criteria not established": "Criteria not established",
     "Evaluate mania": "Hypomania rejected; evaluate mania",
-    "Psychosis review": "Bipolar II held pending psychosis review",
+    "Psychosis review": "Mood formulation held pending psychosis review",
     "Incomplete assessment": "Incomplete assessment; show criteria met/missing",
     "None": "No mood episode established",
     "Safety triggered": "Safety triggered",
@@ -1387,6 +1529,21 @@ def _decisions_for_qid(
 ) -> list[str]:
     """What this answer contributed to routing / criteria (clinician-readable)."""
     decisions: list[str] = []
+    if qid in {"REM01", "REM02"}:
+        decisions.append("Records current residual symptoms/recovery or its duration after the assessed manic episode; remission requires clinician determination and is separate from lifetime Bipolar I")
+    if qid in KNOWN_QUESTIONS and KNOWN_QUESTIONS[qid].metadata.get("context_specifier"):
+        decisions.append("Collects seasonal or pregnancy/delivery onset evidence for clinician determination; screening alone does not establish a specifier")
+    if qid in KNOWN_QUESTIONS and KNOWN_QUESTIONS[qid].metadata.get("detail_parent"):
+        decisions.append("Adds quoted directional or quantitative detail to the same depressive-period finding; does not add a symptom domain")
+    if qid == "F08":
+        decisions.append("Assesses clinically significant distress in the same depressive period; distress OR functional impairment satisfies the MDE impact criterion, without changing the symptom count")
+    if qid in {"E04", "E01", "E02", "E03"}:
+        decisions.append({
+            "E04": "Screens for previous depressive periods; a positive answer alone does not establish a prior major depressive episode",
+            "E01": "Records qualifying depressive episodes including the assessed episode; uncertain prior criteria leave course unresolved",
+            "E02": "Assesses recovery between depressive episodes; no recovery does not establish separate episodes",
+            "E03": "Assesses the shortest recovery interval; recurrence requires at least two consecutive months without a full depressive episode",
+        }[qid])
     if qid in {"D22", "B30"}:
         decisions.append("Records bounds for this episode's end date. Overlapping or uncertain dates leave episode recency unresolved.")
     if qid in KNOWN_QUESTIONS and KNOWN_QUESTIONS[qid].metadata.get("anxious_distress"):
@@ -2028,7 +2185,7 @@ def build_clinician_cds(
 
     Deterministic — no LLM. Built from validated structured answers + mood_rules.
     """
-    from .mood_mvp_questions import mvp_required_ids
+    from .mood_mvp_questions import mvp_required_ids, is_answered
 
     features = features_from_answers(answers)
     # Pass answer payloads (not flattened features) so 100% route completion
@@ -2053,6 +2210,8 @@ def build_clinician_cds(
     # Current state (episode framing, not the lifetime label).
     if primary == "Causality hold":
         current_state = "Mood intake — causality review required"
+    elif primary == "Psychosis review":
+        current_state = "Mood formulation held pending clinician psychosis review"
     elif primary == "Evaluate mania":
         current_state = f"Evaluate mania — {mania_findings or 'psychosis'} reported during activation"
     elif primary == "Complete bipolar assessment":
@@ -2115,8 +2274,7 @@ def build_clinician_cds(
     answered_n = sum(
         1
         for qid in required
-        if isinstance(answers.get(qid), dict)
-        and answers[qid].get("value") not in (None, "", "unknown")
+        if is_answered(answers, qid)
     )
     completeness = answered_n / max(len(required), 1)
     finalized = primary in {"MDD", "Bipolar I", "Bipolar II"}
@@ -2143,7 +2301,15 @@ def build_clinician_cds(
         ),
         _status_row(mde.get("duration_two_weeks"), f"Duration: {duration_text}"),
         _status_row(mde.get("same_period"), "Symptoms clustered in the same period"),
-        _status_row(mde.get("impairment"), f"Functional impact: {func_text}"),
+        *([_status_row(
+            mde["distress_or_impairment"] is True,
+            "Clinically significant distress or impairment (F08 / F07): "
+            + ("distress present" if mde["distress"] is True else "distress denied" if mde["distress"] is False else "distress unresolved")
+            + f"; functional impact: {func_text}",
+            state="present" if mde["distress_or_impairment"] is True else "absent" if mde["distress_or_impairment"] is False else "uncertain",
+        )] if mde["eligibility_policy"] == "distress_or_impairment" else [
+            _status_row(mde.get("impairment"), f"Functional impact: {func_text}")
+        ]),
         _status_row(
             depression_exclusions.get("status") == "cleared",
             {
@@ -2252,10 +2418,7 @@ def build_clinician_cds(
         missing = [
             qid
             for qid in required
-            if not (
-                isinstance(answers.get(qid), dict)
-                and answers[qid].get("value") not in (None, "", "unknown")
-            )
+            if not is_answered(answers, qid)
         ]
         if missing:
             unresolved.append(
@@ -2282,7 +2445,7 @@ def build_clinician_cds(
             unresolved.append("Assessed activation duration may need verification")
         if hypo["met"] or mania["met"]:
             unresolved.append("No direct collateral interview performed")
-        if primary in {"None", "Incomplete assessment", "Criteria not established"} and answered_n:
+        if primary in {"None", "Incomplete assessment", "Criteria not established"} and answered_n and mde.get("core_status") != "not_met":
             unresolved.append("Provisional direction not established — criteria incomplete")
         if primary == "Complete bipolar assessment":
             unresolved.append("Complete bipolar / activation assessment before finalizing MDD")
@@ -2295,6 +2458,9 @@ def build_clinician_cds(
         if mde.get("depressed_mood_or_anhedonia") and periods["depression_timing"] in {"uncertain", "not_assessed"}:
             unresolved.append("Depressive period timing uncertain/not assessed (D21); do not infer current depression")
 
+    if (report.get("remission_assessment") or {}).get("remission"):
+        current_state = "Clinician-confirmed " + report["remission_assessment"]["remission"] + " remission; historical manic episode retained"
+        direction = report["diagnosis_label"]
     mood_now = features.get("presenting_mood_concern") or features.get("current_mood") or "—"
     domain_rows = _domain_rows(answers, features)
     present_n = sum(1 for r in domain_rows if r["status"] == "present")
@@ -2334,9 +2500,18 @@ def build_clinician_cds(
         "contradictory_evidence": report["contradictory_evidence"],
         "episode_context": periods,
         "episode_classification": episode_classification,
+        "assessed_activation_episode": report.get("assessed_activation_episode"),
+        "remission_assessment": report.get("remission_assessment"),
         "anxious_distress": report["anxious_distress"],
         "mixed_features": report["mixed_features"],
         "diagnosis_label": report["diagnosis_label"],
+        "course": report["course"],
+        "course_assessment": report["course_assessment"],
+        "depressive_details": report["depressive_details"],
+        "depressive_period_explanation": report.get("depressive_period_explanation"),
+        "psychotic_features": report["psychotic_features"],
+        "context_specifiers": report["context_specifiers"],
+        "specifiers": report["specifiers"],
         "confidence": confidence,
         "completeness_pct": round(100.0 * completeness, 1),
         "answered_count": answered_n,
@@ -2351,6 +2526,12 @@ def build_clinician_cds(
             "safety": safety_ideation,
         },
         "mde": {
+            "core_status": mde.get("core_status"),
+            "core_findings": mde.get("core_findings"),
+            "distress": mde["distress"],
+            "impairment_finding": mde["impairment_finding"],
+            "distress_or_impairment": mde["distress_or_impairment"],
+            "eligibility_policy": mde["eligibility_policy"],
             "timing": periods["depression_timing"],
             "exclusions": depression_exclusions,
             "met": bool(mde.get("met")),

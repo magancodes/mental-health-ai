@@ -1,7 +1,7 @@
-"""Build a fictional, read-only walkthrough from the current question registry/rules.
+"""Seed fictional router scenarios for verify_mood_demo.py.
 
-Run from backend: .venv/bin/python build_feature_demo.py
-No database, network, session persistence or language-model calls are made.
+The CLI verifies the published artifact through isolated production HTTP handlers.
+The build() helper alone creates an unverified seed for that verification step.
 """
 import json
 from pathlib import Path
@@ -21,7 +21,16 @@ def base_values():
                   B26="NO", B27="YES", B28="The high-energy period in June 2024, when work and relationships were seriously disrupted.",
                   B04="YES", B29="YES", B23="PAST", B25="NO", P01="ABSENT",
                   D22="2025-03", B30="2025-09", MX01_DEP="NO", MX01_ACT="NO",
-                  MX02_DEP="YES", MX03_DEP="YES", MX03_ACT="YES")
+                  MX02_DEP="YES", MX03_DEP="YES", MX03_ACT="YES", E04="NO", F08="NO", SEA01="NO", PP01="NO",
+                  D04_DETAILS="Sleeping less", D10_DIRECTION="Eating less",
+                  D11_DIRECTION="Lost weight", D11_AMOUNT="Not sure", D11_TIMEFRAME="Not sure",
+                  E01=2, E02="YES", E03="AT_LEAST_TWO_MONTHS", SEA02="YES", SEA03="YES",
+                  SEA04="Low periods in winter, with recovery in spring over several years.",
+                  PP02="POSTPARTUM", PP03="Six weeks after delivery",
+                  P02="NO", P03="NO", P05=14, P06="ABSENT",
+                  SR13="PRESENT", REM01="UNSURE", REM02="UNSURE")
+    for qid in ("SR02", "SR03", "SR04", "SR05", "SR06", "SR07", "SR08", "SR10", "SR11", "SR12"):
+        values[qid] = "ABSENT"
     for qid in ("D01", "D02", "D03", "D04", "D10", "D12", "D14", "B05", "B07", "B02", "B06", "B08", "B09"):
         values[qid] = "PRESENT"
     for qid in ("D11", "D16", "D17", "D18", "B16", "B11", "B12", "B13", "B20", "B21", "B22"):
@@ -73,6 +82,18 @@ def explanation(qid):
         if qid.startswith("MEDC11"):
             return "Records whether the illness improved or resolved. Persistence after recovery is asked only after YES; ongoing illness does not become evidence of persistence after recovery."
         return "Stores cause evidence separately for activation (_ACT) and depression (_DEP). Positive or uncertain screens open timeline and independence questions. Follow-ups depend on cessation, treatment and recovery status. Association alone does not establish causation; unresolved evidence remains for clinician review."
+    if qid in {"REM01", "REM02"}:
+        return "Records current residual symptoms/recovery and its duration, separately from the historical manic episode. Answers never automatically establish remission; clinician determination is required. No additional current-state screening branch is introduced."
+    if qid.startswith("SEA"):
+        return "Seasonal screens and longitudinal narrative are collected for the selected depression. A positive screen requires clinician assessment; it never automatically confirms the specifier."
+    if qid.startswith("PP"):
+        return "Collects pregnancy/delivery onset phase and relative timing. A trigger alone never confirms peripartum onset; a clinician must adjudicate the timing evidence."
+    if qid.startswith("E0"):
+        return "Assesses separate qualifying depressive episodes and recovery between them. Uncertain qualification or separation keeps single-versus-recurrent course unresolved."
+    if qid in {"D04_DETAILS", "D10_DIRECTION", "D11_DIRECTION", "D11_AMOUNT", "D11_TIMEFRAME"}:
+        return "Collects missing structured detail alongside the existing MDE presence feature. Explicit existing evidence is reused; uncertainty stays unresolved."
+    if qid == "F08":
+        return "Clinically significant distress OR functional impairment can establish this eligibility finding. Neither is a severity score."
     if qid.startswith("P"):
         return "Separates lifetime psychotic experiences, activation/depression overlap and outside-mood timing. Outside-mood evidence opens Psychosis review. Unresolved or conflicting evidence holds Bipolar II pending assessment."
     if qid in {"B05", "B16", "B07", "B06", "B02", "B12", "B08", "B09", "B11", "B13"}:
@@ -102,7 +123,105 @@ SCENARIOS = [
 ]
 
 
-def build():
+# Finite branch/boundary coverage: these are software fixtures, not clinical vignettes
+# intended to establish medical correctness independently of clinician criteria.
+def add(title, story, overrides, expected=None, review=None):
+    SCENARIOS.append((title, story, overrides, expected, review))
+
+mdd = dict(B01="NO")
+def dep(title, story, **overrides):
+    add("MDD · " + title, story, {**mdd, **overrides})
+
+dep("current single episode", "Qualifying current depression, no activation history, no earlier qualifying depressive episodes.")
+dep("historical episode", "The qualifying depressive period has ended. No end date or remission is inferred.", D21="PAST")
+dep("timing uncertain", "D21 is uncertain; preserve depression eligibility while leaving episode timing unresolved.", D21="UNSURE")
+dep("recurrent", "Two qualifying episodes separated by at least two months of recovery.", E04="YES")
+dep("three episodes", "Three qualifying episodes with sufficient separation.", E04="YES", E01=3)
+dep("earlier lows uncertain", "Previous low spells are uncertain and must not automatically count as MDEs.", E04="UNSURE", E01="UNSURE", E02="UNSURE", E03="UNSURE")
+dep("short recovery", "Recovery was shorter than two months; separate recurrence cannot be assumed.", E04="YES", E03="LESS_THAN_TWO_MONTHS")
+dep("no recovery", "Earlier symptoms did not resolve between reported episodes.", E04="YES", E02="NO")
+dep("uncertain separation", "Recovery occurred but its duration is unknown.", E04="YES", E03="UNSURE")
+dep("one episode after history trigger", "History screen is positive but the total qualifying episode count is one.", E04="YES", E01=1)
+dep("distress only", "Functioning is minimally affected; clinically significant distress is present.", F07="NONE_OR_MINIMAL", F08="YES")
+dep("neither distress nor impairment", "Both episode eligibility alternatives are explicitly negative.", F07="NONE_OR_MINIMAL", F08="NO")
+dep("distress unknown", "No impairment and uncertain distress must remain incomplete.", F07="NONE_OR_MINIMAL", F08="UNSURE")
+dep("no core symptom", "Neither depressed mood nor loss of interest is present.", D01="ABSENT", D02="ABSENT")
+dep("core uncertain", "No confirmed core symptom, with depressed mood uncertain.", D01="UNCERTAIN", D02="ABSENT")
+dep("four domains", "Only four depressive domains are present; appetite and weight must count once.", D04="ABSENT", D12="ABSENT", D14="ABSENT")
+dep("five domains", "Exactly five depressive domains are present.", D12="ABSENT", D14="ABSENT")
+dep("short duration", "The depressive cluster lasted less than two weeks.", M03=3, D20="NO")
+dep("duration uncertain", "Duration remains uncertain rather than silently meeting the threshold.", M03="UNSURE", D20="UNSURE")
+dep("unclustered symptoms", "Symptoms did not occur together in the same depressive period.", D19="NO")
+dep("clustering uncertain", "Same-period evidence is uncertain.", D19="UNSURE")
+dep("weight details", "Weight loss opens direction, amount and timeframe follow-ups; unknown quantities remain unknown.", D11="PRESENT")
+dep("increased sleep and appetite", "Explicit follow-up buttons record increased directions separately from symptom presence.", D04_DETAILS="Sleeping more", D10_DIRECTION="Eating more", __responses={"D04":{"raw":"Sleeping more", "value":"PRESENT"}, "D10":{"raw":"Eating much more", "value":"PRESENT"}})
+dep("early waking and weight gain", "Directional detail is preserved without automatically establishing deferred melancholic/atypical specifiers.", D04_DETAILS="Waking too early", D11="PRESENT", D11_DIRECTION="Gained weight", __responses={"D04":{"raw":"My sleep changed", "value":"PRESENT"}})
+dep("direction unknown", "Presence is known but directional details remain unresolved.", D04_DETAILS="Not sure", D10_DIRECTION="Not sure", D11="PRESENT", D11_DIRECTION="Not sure", __responses={"D04":{"raw":"My sleep changed", "value":"PRESENT"}, "D10":{"raw":"My appetite changed", "value":"PRESENT"}})
+for n in (1,2,5):
+    dep(f"anxiety {n} positive", "Tests the anxious-distress threshold within the assessed depression.", **{f"A0{i}_DEP":"PRESENT" for i in range(1,n+1)})
+dep("anxiety uncertainty", "One confirmed and one uncertain anxiety finding cannot automatically count as two confirmed symptoms.", A01_DEP="PRESENT", A02_DEP="UNCERTAIN")
+for n in (2,3):
+    dep(f"mixed {n} positive", "Tests the same-episode opposite-pole symptom threshold.", MX01_DEP="YES", MX02_DEP="NO", **{f"MX_{q}_DEP":"PRESENT" for q in ("B05","B06","B08")[:n]})
+dep("mixed observability absent", "Three opposite-pole symptoms without the required observable change.", MX01_DEP="YES", MX02_DEP="NO", MX03_DEP="NO", MX_B05_DEP="PRESENT", MX_B06_DEP="PRESENT", MX_B08_DEP="PRESENT")
+dep("mixed observability uncertain", "Three opposite-pole symptoms with uncertain observable change.", MX01_DEP="YES", MX02_DEP="NO", MX03_DEP="UNSURE", MX_B05_DEP="PRESENT", MX_B06_DEP="PRESENT", MX_B08_DEP="PRESENT")
+dep("seasonal trigger", "Positive screens and longitudinal narrative require clinician confirmation.", SEA01="YES")
+dep("seasonal uncertainty", "Uncertain screens open longitudinal clarification without confirmation.", SEA01="UNSURE", SEA02="UNSURE", SEA03="UNSURE", SEA04="UNSURE")
+dep("pregnancy onset", "Collect relative pregnancy-onset timing without applying an invented cutoff.", PP01="YES", PP02="PREGNANCY", PP03="During the second trimester")
+dep("postpartum onset", "Collect postpartum-onset timing; the screen alone cannot confirm the specifier.", PP01="YES")
+dep("peripartum timing unknown", "After-childbirth trigger with missing phase evidence remains unresolved.", PP01="UNSURE", PP02="UNSURE")
+dep("before pregnancy", "Onset before pregnancy must not be silently confirmed as peripartum onset.", PP01="YES", PP02="BEFORE_PREGNANCY")
+dep("depression psychosis", "Psychotic experiences during the selected depression remain linked to psychotic-features assessment.", P01="PRESENT", P02="YES", P03="NO", P06="PRESENT")
+dep("outside mood psychosis", "Outside-mood psychosis activates the existing dedicated review.", P01="PRESENT", P02="YES", P03="YES", P06="PRESENT")
+dep("psychosis timing conflict", "Depression overlap is endorsed at P06 but denied at P02; preserve the conflict for clinician clarification.", P01="PRESENT", P02="NO", P03="NO", P06="PRESENT")
+for days in (1,2,5,6,7,14,90,"UNSURE"):
+    add(f"BP boundary · activation {days} days", "Vary duration with all other hypomanic evidence fixed; no marked impairment, hospitalization or psychosis.", dict(B03=days))
+for qid, value, name in [("B04","NO","change not observed"),("B04","UNSURE","observable change unknown"),("B29","NO","no functional change"),("B25","YES","another activation period"),("B26","UNSURE","lifetime mania screen uncertain"),("B27","NO","period not identified"),("B07","ABSENT","no increased energy/activity")]:
+    add("BP boundary · "+name, "Tests a single independent bipolar gate rather than inferring it from other answers.", {qid:value, **({"B26":"YES"} if qid=="B27" else {})})
+for marker in ("B20","B21","B22"):
+    add("BP I · "+marker+" boundary", "One mania boundary with full mood/energy and associated symptoms. Short duration may qualify only under current exception rules.", {"B26":"YES","B03":2,marker:"PRESENT","P01":"PRESENT" if marker=="B22" else "ABSENT","P02":"YES" if marker=="B22" else "NO"})
+add("BP I · current mania", "Qualifying current mania with a past depressive episode.", dict(B26="YES",B03=14,B20="PRESENT",B23="CURRENT",D21="PAST"))
+add("BP I · past mania without MDE", "Qualifying past mania, but depressive core is negative. Check historical episode selection and specifier routing.", dict(B26="YES",B03=14,B20="PRESENT",D01="ABSENT",D02="ABSENT"))
+add("BP I · both periods current", "Both independently assessed qualifying periods are reported current. Timing ambiguity should remain visible for review.", dict(B26="YES",B03=14,B20="PRESENT",B23="CURRENT"))
+add("BP II · hypomania without MDE", "Qualifying hypomania without a qualifying depressive episode should not automatically establish Bipolar II.", dict(D01="ABSENT",D02="ABSENT",B23="CURRENT"))
+add("BP II · activation mixed and anxious", "Current hypomania with three depressive features and two anxiety features, scoped to activation.", dict(D21="PAST",B23="CURRENT",MX01_ACT="YES",MX_D01_ACT="PRESENT",MX_D02_ACT="PRESENT",MX_D03_ACT="PRESENT",A01_ACT="PRESENT",A02_ACT="PRESENT"))
+for suffix in ("DEP","ACT"):
+    for stopped in ("YES","NO","UNSURE"):
+        add(f"Cause · substance {suffix} stopped {stopped}", "Exercises cessation-dependent substance follow-ups; temporal association does not establish causation.", {f"SUB01_{suffix}":"YES",f"SUB05_{suffix}":"Alcohol use during this period",f"SUB02_{suffix}":"AFTER",f"SUB03_{suffix}":stopped,f"SUB04_{suffix}":"UNCHANGED",f"SUB06_{suffix}":"YES"})
+    for response in ("UNCHANGED","NOT_STOPPED","UNSURE"):
+        add(f"Cause · medication {suffix} {response}", "Exercises medication onset, cessation and independence branches.", {f"MED01_{suffix}":"YES",f"MED05_{suffix}":"Steroid prescription during this period",f"MED07_{suffix}":"AFTER",f"MED03_{suffix}":response,f"MED04_{suffix}":"YES",f"MED06_{suffix}":"YES"})
+    for treated, recovered in (("YES","YES"),("NO","NO"),("UNSURE","UNSURE")):
+        add(f"Cause · medical {suffix} treatment {treated}", "Treatment response and persistence after recovery are asked only when applicable.", {f"MEDC01_{suffix}":"YES",f"MEDC06_{suffix}":"Thyroid illness during this period",f"MEDC02_{suffix}":"YES",f"MEDC03_{suffix}":"NO",f"MEDC10_{suffix}":treated,f"MEDC11_{suffix}":recovered,f"MEDC04_{suffix}":"NO",f"MEDC05_{suffix}":"NO",f"MEDC07_{suffix}":"AFTER",f"MEDC08_{suffix}":"YES",f"MEDC09_{suffix}":"YES"})
+dep("missing sleep and appetite direction", "Generic typed presence replies require directional follow-ups instead of guessing from prose.",
+    __responses={"D04":{"raw":"My sleep changed", "value":"PRESENT"}, "D10":{"raw":"My appetite changed", "value":"PRESENT"}})
+dep("high energy clarification", "An explicit increased-energy answer is retained separately and opens opposite-pole clarification without automatically counting mixed features.",
+    D03="ABSENT", __responses={"D03":{"raw":"Unusually high", "value":"ABSENT"}})
+dep("weight quantity and timeframe", "Explicit quoted numeric details are extracted by a scripted model response, then validated by the real normalizer; unknowns are not fabricated.", D11="PRESENT", D11_AMOUNT="Lost 3 kg", D11_TIMEFRAME="Over 4 weeks", __responses={
+    "D11_AMOUNT":{"raw":"Lost 3 kg", "value":"Lost 3 kg", "details":{"weight_amount":{"value":3,"evidence":"3"}, "weight_unit":{"value":"KG","evidence":"kg"}}},
+    "D11_TIMEFRAME":{"raw":"Over 4 weeks", "value":"Over 4 weeks", "details":{"timeframe_amount":{"value":4,"evidence":"4"}, "timeframe_unit":{"value":"WEEKS","evidence":"weeks"}}}})
+add("Safety · conditional plan and intent", "A positive plan/intent answer opens the two conditional safety questions in the existing protocol.", dict(D18="PRESENT",SR03="PRESENT",SR04="PRESENT"))
+for safe in ("PRESENT","ABSENT","UNCERTAIN"):
+    add("Safety · ability to stay safe "+safe, "Replays the existing safety protocol unchanged; these fixtures validate its current routing, not a new safety policy.", dict(D18="PRESENT",SR13=safe))
+add("Safety · activation mixed trigger", "Current activation with a positive depressive self-harm symptom opens the existing safety branch.", dict(D21="PAST",B23="CURRENT",MX01_ACT="YES",MX_D18_ACT="PRESENT",SR13="ABSENT"))
+
+
+for residual,duration,name in (
+    ("SOME_REMAIN","A few weeks","residual symptoms"),
+    ("MOSTLY_USUAL","A few months","mostly recovered"),
+    ("MOST_REMAIN","UNSURE","most symptoms remain"),
+    ("UNSURE","UNSURE","recovery uncertain"),
+    ("MOSTLY_USUAL","UNSURE","recovery duration uncertain"),
+):
+    add("Remission · "+name, "Historical qualifying mania is preserved. Residual symptoms and duration inform a clinician determination, without adding a current-state screening branch.",
+        dict(B26="YES",B03=14,B20="PRESENT",B23="PAST",D01="ABSENT",D02="ABSENT",REM01=residual,REM02=duration), "Bipolar I")
+add("BP I · activation timing uncertain", "Lifetime Bipolar I can remain supported while current episode timing requires clarification; no remission inference.",dict(B26="YES",B03=14,B20="PRESENT",B23="UNSURE",D01="ABSENT",D02="ABSENT"),"Bipolar I")
+dep("negative core with other criteria unknown", "Both core symptoms are explicitly absent, even though clustering, duration and impact remain uncertain. The failed mandatory core is a known negative.",D01="ABSENT",D02="ABSENT",D19="UNSURE",D20="UNSURE",F07="UNCERTAIN",F08="UNSURE")
+dep("one core absent and other uncertain", "Loss of interest is uncertain while depressed mood is denied; preserve the missing core discriminator.",D01="ABSENT",D02="UNCERTAIN")
+
+add("Remission · recovery duration reused", "The typed recovery answer contains an explicit quoted duration. Reuse its validated structured detail and skip the redundant duration question.",
+    dict(B26="YES",B03=14,B20="PRESENT",B23="PAST",D01="ABSENT",D02="ABSENT",REM01="MOSTLY_USUAL",
+         __responses={"REM01":{"value":"MOSTLY_USUAL", "raw":"Mostly back to normal for three months", "details":{"recovery_duration":{"value":"for three months","evidence":"for three months"}}}}),"Bipolar I")
+
+def build(*, publish_seed=True):
     scenarios = []
     seen = set()
     for index, (title, story, overrides, expected, review) in enumerate(SCENARIOS):
@@ -110,10 +229,11 @@ def build():
         session = Session(id=f"fictional-demo-{index}", mood_route_version=CURRENT_MOOD_ROUTE)
         steps = []
         while qid := session.next_question_id():
-            assert len(steps) < 120 and qid not in [s["id"] for s in steps], qid
+            assert len(steps) < 200 and qid not in [s["id"] for s in steps], qid
             value = values[qid]
+            scripted = values.get("__responses", {}).get(qid)
             options = list(chip_options_for(qid))
-            selected = next((label for label, normalized in options if normalized == value), str(value))
+            selected = scripted["raw"] if scripted else next((label for label, normalized in options if normalized == value), str(value))
             text = patient_facing_text(qid, lifetime_mania_period=values["B26"] != "NO" and values["B27"] == "YES")
             spec = MVP_QUESTIONS[qid]
             module = module_spec_for_qid(qid)
@@ -122,7 +242,7 @@ def build():
                               selected=selected, value=value, feature=spec.feature,
                               scope=spec.metadata.get("episode_scope", ""), processing=explanation(qid)))
             seen.add(qid)
-            session.store_normalized_answer(qid, normalized=value, raw=selected, asked=text, source="fictional_demo")
+            session.store_normalized_answer(qid, normalized=value, raw=selected, asked=text, source="fictional_demo", details=scripted.get("details") if scripted else None)
             session.update_clinical_state()
         report = session.finalize_diagnosis()
         if expected:
@@ -138,7 +258,7 @@ def build():
                 session.causality_reviews["psychosis"] = record
             after = dict(review=record, report=session.mood_assessment())
             assert after["report"]["primary"] == "Bipolar II"
-        scenarios.append(dict(title=title, story=story, steps=steps, report=report, after=after))
+        scenarios.append(dict(title=title, story=story, steps=steps, report=report, after=after, expected_primary=expected, responses=values.get("__responses", {}), inputs=overrides))
     catalog = []
     for qid, spec in MVP_QUESTIONS.items():
         module = module_spec_for_qid(qid)
@@ -150,13 +270,20 @@ def build():
     # intakes use only the episode-scoped instances (and one medication onset).
     from karma.mood_mvp_questions import RULE_OUT_QUESTIONS
     catalog = [q for q in catalog if q["id"] not in {*RULE_OUT_QUESTIONS, "MED02_ACT", "MED02_DEP"}]
-    data = dict(version=CURRENT_MOOD_ROUTE, scenarios=scenarios, catalog=catalog)
+    data = dict(version=CURRENT_MOOD_ROUTE, scenarios=scenarios, catalog=catalog,
+                coverage=dict(scenarios=len(scenarios), demonstrated=len(seen), registered=len(catalog),
+                              unvisited=[q["id"] for q in catalog if q["id"] not in seen]),
+                issues=[])
     root = Path(__file__).resolve().parent.parent
-    template = (root / "docs/qa/bipolar-feature-demo.template.html").read_text()
-    output = root / "public/bipolar-feature-demo.html"
-    output.write_text(template.replace("__DEMO_DATA__", json.dumps(data, ensure_ascii=False, default=str).replace("<", "\\u003c")))
-    print(f"Built {output}: {len(scenarios)} verified scenarios; {len(catalog)} registered questions; {len(seen)} distinct questions demonstrated")
+    template = (root / "docs/qa/mood-module-testing.template.html").read_text()
+    output = root / "public/mood-module-testing.html"
+    if publish_seed:
+        output.write_text(template.replace("__DEMO_DATA__", json.dumps(data, ensure_ascii=False, default=str).replace("<", "\\u003c")))
+    print(f"Seeded {len(scenarios)} router scenarios; {len(catalog)} registered questions; {len(seen)} distinct questions demonstrated", flush=True)
+    return data
 
 
 if __name__ == "__main__":
-    build()
+    import asyncio
+    from verify_mood_demo import verify
+    asyncio.run(verify())

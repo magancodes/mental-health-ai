@@ -114,6 +114,12 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         "patient_narrative": narrative,
         "episode_context": periods,
         "episode_classification": assessment["episode_classification"],
+        "course": assessment["course"],
+        "course_assessment": assessment["course_assessment"],
+        "depressive_details": assessment["depressive_details"],
+        "psychotic_features": assessment["psychotic_features"],
+        "context_specifiers": assessment["context_specifiers"],
+        "specifiers": assessment["specifiers"],
         "anxious_distress": assessment["anxious_distress"],
         "mixed_features": assessment["mixed_features"],
         "diagnosis_label": assessment["diagnosis_label"],
@@ -157,7 +163,11 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
             qid: _yn(_val(session, qid))
             for qid in ("B01", "B02", "B03", "B04", "B05", "B07", "B08", "B09", "B13", "B20", "B21", "B22", "B23", "B25", "MX01")
         },
-        "function": {qid: _yn(_val(session, qid)) for qid in ("F01", "F02", "F07")},
+        "function": {qid: _yn(_val(session, qid)) for qid in ("F01", "F02", "F07", "F08")},
+        "depressive_impact": {
+            key: assessment["criteria"]["major_depressive_episode"][key]
+            for key in ("distress", "impairment_finding", "distress_or_impairment", "eligibility_policy")
+        },
         "rule_outs": {
             "substances": _yn(_val(session, "SUB01")),
             "medications": _yn(_val(session, "MED01")),
@@ -344,6 +354,8 @@ def packet_markdown(packet: dict[str, Any]) -> str:
         hypo = criteria.get("hypomanic_episode") or {}
         lines.append("")
         lines.append(f"- MDE criteria met: {mde.get('met')}")
+        if mde.get("core_explanation"):
+            lines.append(f"- Assessed depressive period: {mde['core_explanation']}")
         lines.append(f"- Manic episode criteria met: {mania.get('met')}")
         lines.append(f"- Hypomanic episode criteria met: {hypo.get('met')}")
     gaps = packet["questionnaire_completion"]["unresolved_gaps"]

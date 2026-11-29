@@ -1062,18 +1062,177 @@ async def clinician_psychosis_review(
         "source": "clinician", "decision": decision, "rationale": rationale.strip(),
         "timing_findings": findings, "clinician_id": user.id, "clinician_name": user.name,
         "reviewed_at": datetime.now(timezone.utc).isoformat(), "evidence_hash": snapshot,
+        "review_id": "PSYCHOSIS_COMPETING_EXPLANATION",
     }
     staged.causality_reviews["psychosis"] = review
-    staged.causality_reviews.setdefault("_psychosis_history", []).append(review)
+    assessment_before = deepcopy(session.diagnosis_report or session.mood_assessment())
     staged.cds_ai_rationale = None
     staged.doctor_packet = None
     staged.patient_summary = ""
     staged.patient_topic = ""
     report = staged.finalize_diagnosis()
+    staged.causality_reviews.setdefault("_psychosis_history", []).append({
+        **deepcopy(review), "assessment_before": assessment_before, "assessment_after": deepcopy(report),
+    })
     try:
         refresh_and_save(staged, require_persistence=True)
     except Exception as exc:
         raise HTTPException(503, "Psychosis review could not be confirmed saved; reload before retrying") from exc
+    session.__dict__.update(staged.__dict__)
+    RECORD_CACHE.pop(session.id, None)
+    return {"ok": True, "assessment": report, "review": review}
+
+
+@app.post("/api/clinician/session/{session_id}/psychosis-congruence")
+async def clinician_psychosis_congruence(
+    session_id: str, payload: dict | None = None,
+    authorization: str | None = Header(default=None), x_karma_token: str | None = Header(default=None),
+):
+    from copy import deepcopy
+    from datetime import datetime, timezone
+    from karma.psychosis import MOOD_CONGRUENCE_VALUES
+    from karma.notes import refresh_and_save
+    user = require_staff(authorization, x_karma_token)
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
+    if user.role != "clinician":
+        raise HTTPException(403, "Mood congruence requires a clinician")
+    payload = payload or {}
+    finding, rationale = payload.get("finding"), payload.get("rationale")
+    if not isinstance(finding, str) or finding not in MOOD_CONGRUENCE_VALUES or not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
+        raise HTTPException(400, "A valid P04 mood-congruence finding and rationale are required")
+    timing = session.mood_assessment()["psychosis_timing"]
+    context = timing.get("mood_congruence")
+    if not context or timing.get("during_depression_state") != "PRESENT":
+        raise HTTPException(409, "Establish psychosis during the assessed depressive episode before recording P04")
+    if payload.get("evidence_hash") != context["evidence_hash"] or payload.get("context_hash") != context["context_hash"]:
+        raise HTTPException(409, "Evidence or psychosis review changed; reload before recording P04")
+    review = {"source": "clinician", "question_id": "P04", "episode_scope": "assessed_depression",
+        "finding": finding, "rationale": rationale.strip(), "clinician_id": user.id, "clinician_name": user.name,
+        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "evidence_hash": context["evidence_hash"], "context_hash": context["context_hash"]}
+    staged = deepcopy(session)
+    staged.causality_reviews["psychosis_congruence"] = review
+    assessment_before = deepcopy(session.diagnosis_report or session.mood_assessment())
+    staged.cds_ai_rationale = None
+    staged.doctor_packet = None
+    staged.patient_summary = ""
+    staged.patient_topic = ""
+    report = staged.finalize_diagnosis()
+    staged.causality_reviews.setdefault("_psychosis_congruence_history", []).append({
+        **deepcopy(review), "assessment_before": assessment_before, "assessment_after": deepcopy(report),
+    })
+    try:
+        refresh_and_save(staged, require_persistence=True)
+    except Exception as exc:
+        raise HTTPException(503, "Mood congruence could not be confirmed saved; reload before retrying") from exc
+    session.__dict__.update(staged.__dict__)
+    RECORD_CACHE.pop(session.id, None)
+    return {"ok": True, "assessment": report, "review": review}
+
+
+@app.post("/api/clinician/session/{session_id}/bipolar-remission-review")
+async def clinician_bipolar_remission_review(
+    session_id: str, payload: dict | None = None,
+    authorization: str | None = Header(default=None), x_karma_token: str | None = Header(default=None),
+):
+    from copy import deepcopy
+    from datetime import datetime, timezone
+    from karma.bipolar_remission import DECISIONS, confirmation_ready
+    from karma.causality import evidence_hash
+    from karma.notes import refresh_and_save
+    user = require_staff(authorization, x_karma_token)
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
+    if user.role != "clinician":
+        raise HTTPException(403, "Remission determination requires a clinician")
+    payload = payload or {}
+    decision, rationale = payload.get("decision"), payload.get("rationale")
+    if not isinstance(decision, str) or decision not in DECISIONS or not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
+        raise HTTPException(400, "A valid remission determination and clinical rationale are required")
+    before = session.mood_assessment()
+    if not (before.get("remission_assessment") or {}).get("applicable"):
+        raise HTTPException(409, "Remission review is not applicable to this assessed episode")
+    snapshot = evidence_hash(session.answers)
+    if payload.get("evidence_hash") != snapshot:
+        raise HTTPException(409, "Evidence changed; reload before reviewing remission")
+    no_episode, no_residual = payload.get("current_full_episode_absent"), payload.get("residual_symptoms_absent")
+    if not confirmation_ready(session.answers, decision, no_episode, no_residual):
+        raise HTTPException(400, "Confirmation requires residual-symptom and duration evidence and clinician confirmation that no current full episode is present; full remission also requires no significant residual symptoms")
+    review = {"source": "clinician", "decision": decision, "rationale": rationale.strip(),
+        "current_full_episode_absent": no_episode is True, "residual_symptoms_absent": no_residual is True,
+        "clinician_id": user.id, "clinician_name": user.name, "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "evidence_hash": snapshot, "basis": "clinician_determination"}
+    staged = deepcopy(session)
+    staged.causality_reviews["bipolar_remission"] = review
+    staged.cds_ai_rationale = None
+    staged.doctor_packet = None
+    staged.patient_summary = ""
+    staged.patient_topic = ""
+    report = staged.finalize_diagnosis()
+    staged.causality_reviews.setdefault("_bipolar_remission_history", []).append({
+        **deepcopy(review), "assessment_before": deepcopy(before), "assessment_after": deepcopy(report)})
+    try:
+        refresh_and_save(staged, require_persistence=True)
+    except Exception as exc:
+        raise HTTPException(503, "Remission review could not be confirmed saved; reload before retrying") from exc
+    session.__dict__.update(staged.__dict__)
+    RECORD_CACHE.pop(session.id, None)
+    return {"ok": True, "assessment": report, "review": review}
+
+
+@app.post("/api/clinician/session/{session_id}/mdd-context-specifier-review")
+async def clinician_mdd_context_specifier_review(
+    session_id: str, payload: dict | None = None,
+    authorization: str | None = Header(default=None), x_karma_token: str | None = Header(default=None),
+):
+    from copy import deepcopy
+    from datetime import datetime, timezone
+    from karma.mdd_context_specifiers import DECISIONS, SPECIFIERS, RULESET, onset_timing_valid
+    from karma.causality import evidence_hash
+    from karma.notes import refresh_and_save
+    user = require_staff(authorization, x_karma_token)
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
+    if user.role != "clinician":
+        raise HTTPException(403, "Specifier determination requires a clinician")
+    payload = payload or {}
+    specifier, decision, rationale = payload.get("specifier"), payload.get("decision"), payload.get("rationale")
+    if not isinstance(specifier, str) or specifier not in SPECIFIERS or not isinstance(decision, str) or decision not in DECISIONS or not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
+        raise HTTPException(400, "A valid seasonal/peripartum specifier, decision and clinical rationale are required")
+    before = session.mood_assessment()
+    finding = (before.get("context_specifiers") or {}).get(specifier)
+    if not finding or finding["status"] == "not_applicable":
+        raise HTTPException(409, "Establish the assessed depressive episode before determining this specifier")
+    snapshot = evidence_hash(session.answers)
+    if payload.get("evidence_hash") != snapshot:
+        raise HTTPException(409, "Evidence changed; reload before reviewing this specifier")
+    phase, interval, unit = payload.get("onset_phase"), payload.get("onset_interval"), payload.get("onset_unit")
+    if specifier == "peripartum_onset" and decision == "CONFIRM":
+        if not onset_timing_valid(phase, interval, unit):
+            raise HTTPException(400, "Peripartum confirmation requires pregnancy/postpartum onset phase and clinical timing evidence")
+    review = {"source": "clinician", "specifier": specifier, "episode_scope": "assessed_depression",
+        "decision": decision, "rationale": rationale.strip(), "ruleset": RULESET,
+        "clinician_id": user.id, "clinician_name": user.name,
+        "reviewed_at": datetime.now(timezone.utc).isoformat(), "evidence_hash": snapshot}
+    if specifier == "peripartum_onset" and decision == "CONFIRM":
+        anchor = "into pregnancy" if phase == "PREGNANCY" else "after delivery"
+        review.update(onset_phase=phase, onset_interval=interval, onset_unit=unit,
+            onset_timing=f"{interval} {unit.lower()} {anchor}")
+    staged = deepcopy(session)
+    staged.causality_reviews.setdefault("mdd_context_specifiers", {})[specifier] = review
+    staged.cds_ai_rationale = None
+    staged.doctor_packet = None
+    staged.patient_summary = ""
+    staged.patient_topic = ""
+    report = staged.finalize_diagnosis()
+    staged.causality_reviews.setdefault("_mdd_context_specifier_history", []).append({
+        **deepcopy(review), "assessment_before": deepcopy(before), "assessment_after": deepcopy(report),
+    })
+    try:
+        refresh_and_save(staged, require_persistence=True)
+    except Exception as exc:
+        raise HTTPException(503, "Specifier review could not be confirmed saved; reload before retrying") from exc
     session.__dict__.update(staged.__dict__)
     RECORD_CACHE.pop(session.id, None)
     return {"ok": True, "assessment": report, "review": review}

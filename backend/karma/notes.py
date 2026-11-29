@@ -77,7 +77,7 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         ),
         "points": 25,
         "size": "square",
-        "qids": ["D03", "D04", "D10", "D11", "D16", "D17"],
+        "qids": ["D03", "D04", "D04_DETAILS", "D10", "D10_DIRECTION", "D11", "D11_DIRECTION", "D11_AMOUNT", "D11_TIMEFRAME", "D16", "D17"],
     },
     {
         "id": "safety",
@@ -120,7 +120,7 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         ),
         "points": 15,
         "size": "square",
-        "qids": ["D19", "D20", "D21", "F07"],
+        "qids": ["D19", "D20", "D21", "F07", "F08", "REM01", "REM02"],
     },
     {
         "id": "past",
@@ -135,7 +135,7 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         ),
         "points": 20,
         "size": "square",
-        "qids": ["B26", "B27", "B28", "B01", "B03", "B23", "B04", "B29", "D22", "B30"],
+        "qids": ["B26", "B27", "B28", "B01", "B03", "B23", "B04", "B29", "D22", "B30", "E04", "E01", "E02", "E03", "SEA01", "SEA02", "SEA03", "SEA04"],
     },
     {
         "id": "energy",
@@ -189,6 +189,7 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
 for _module in _PATIENT_MODULES:
     if _module["id"] == "health":
         _module["qids"].extend(SCOPED_RULE_OUT_QUESTIONS)
+        _module["qids"].extend(("PP01", "PP02", "PP03"))
     if _module["id"] == "mood_thoughts":
         _module["qids"].extend(ANXIOUS_QUESTIONS)
         _module["qids"].extend(MIXED_QUESTIONS)
@@ -447,8 +448,7 @@ def _label(qid: str) -> str:
 
 
 def _answered(session: Session, qid: str) -> bool:
-    a = session.answers.get(qid)
-    return bool(a) and a.get("value") not in _EMPTY
+    return is_answered(session.answers, qid)
 
 
 def _required(session: Session) -> list[str]:
@@ -478,6 +478,9 @@ def _compact_answers(session: Session) -> dict[str, Any]:
             row["raw"] = str(a.get("raw"))[:400]
         if a.get("source"):
             row["source"] = a.get("source")
+        for key in ("details", "detail_parent_hash", "remission_parent_hash"):
+            if key in a:
+                row[key] = a[key]
         for key in ("episode_scope", "base_question_id"):
             if a.get(key):
                 row[key] = a[key]
@@ -714,6 +717,7 @@ _JOURNAL_SPINE = (
     "D20",
     "D21",
     "F07",
+    "F08",
     "B01",
     "B02",
     "B03",
@@ -934,6 +938,14 @@ def _patient_provisional(session: Session) -> dict[str, str]:
     }
     if key in mapping:
         short, sentence = mapping[key]
+        if key == "Criteria not established" and report.get("depressive_period_explanation"):
+            sentence = report["depressive_period_explanation"]
+        if key == "Bipolar I":
+            remission = report.get("remission_assessment") or {}
+            if remission.get("remission"):
+                sentence = f"Your history supports a provisional bipolar I formulation. Your clinician assessed you as being in {remission['remission']} remission."
+            elif (report.get("assessed_activation_episode") or {}).get("temporal_status") == "historical" and (report.get("episode_classification") or {}).get("temporal_status") == "unresolved":
+                sentence = "Your account supports a provisional bipolar I formulation based on the past high-energy period we discussed. Your current episode or recovery status still needs clinician clarification."
         if (
             key == "Bipolar II" and report.get("episode_classification") is not None
             or key in {"MDD", "Bipolar I"} and (
@@ -941,11 +953,35 @@ def _patient_provisional(session: Session) -> dict[str, str]:
                 or (report.get("mixed_features") or {}).get("status") == "supported"
             )
         ):
-            sentence = f"Based on what you shared, our provisional clinical impression is {report['diagnosis_label']}."
+            patient_label = report["diagnosis_label"].replace(", with seasonal pattern", "").replace(", with peripartum onset", "")
+            sentence = f"Based on what you shared, our provisional clinical impression is {patient_label}."
+        historical_mdd = key == "MDD" and (report.get("episode_classification") or {}).get("temporal_status") == "historical"
+        if historical_mdd:
+            sentence = "Your account supports a provisional history of major depressive disorder during the past low-mood period we discussed."
+            if (report.get("anxious_distress") or {}).get("status") == "supported":
+                sentence += " You also described anxiety during that past period."
+            if (report.get("mixed_features") or {}).get("status") == "supported":
+                sentence += " That past period also included unusually activated symptoms."
+        if historical_mdd and (report.get("psychotic_features") or {}).get("status") == "supported":
+            sentence += " The past period assessed included unusual experiences that your clinician should review with you."
+        elif key == "MDD" and (report.get("psychotic_features") or {}).get("status") == "supported":
+            sentence = "Our provisional assessment suggests major depressive disorder, accompanied by unusual experiences during the low-mood period assessed. Your clinician will review these findings with you."
         if (report or {}).get("psychosis_timing", {}).get("outside_mood_state") == "present":
             sentence += " Experiences outside mood changes also need your clinician’s review."
         if (report or {}).get("assessment_status") == "PROVISIONAL_WITH_UNRESOLVED_EXCLUSIONS":
             sentence += " Some possible contributors or unusual-experience timing questions still need your clinician’s review."
+        if key == "MDD" and report.get("course_assessment"):
+            course = report.get("course")
+            sentence += {
+                "single_episode": " Your history suggests one qualifying depressive episode so far, subject to your clinician’s review.",
+                "recurrent": " Your history suggests separate qualifying depressive episodes, subject to your clinician’s review.",
+            }.get(course, " Whether this is one depressive episode or a recurrent pattern still needs clarification.")
+        if key == "MDD":
+            context = report.get("context_specifiers") or {}
+            if (context.get("seasonal_pattern") or {}).get("established") is True:
+                sentence += " Your clinician identified a repeating seasonal pattern in the depressive episodes."
+            if (context.get("peripartum_onset") or {}).get("established") is True:
+                sentence += " Your clinician identified that the assessed low-mood period began during pregnancy or after childbirth."
         return {"key": key, "short_label": short, "impression_sentence": sentence}
 
     # Unknown engine label — use the clinician direction wording gently.
@@ -1095,6 +1131,8 @@ def build_patient_journal_fallback(session: Session, *, opening: str | None = No
     daily = facts.get("F07")
     if daily and daily.get("value"):
         sentences.append(f"Day to day, the impact has felt {daily['value']}.")
+    if _yes(facts.get("F08")):
+        sentences.append("You described significant emotional distress during that same low-mood period.")
 
     if _yes(facts.get("B01")):
         sentences.append(
@@ -1315,12 +1353,28 @@ Hard rules:
 - anxious_distress describes only the identified episode. Use its confirmed_count,
   item states and status. Unknown frequency or anxiety attribution stays unresolved.
   It does not establish an independent anxiety disorder or clinical severity.
+- In the distress_or_impairment eligibility policy, significant depressive distress
+  (F08) OR functional impairment (F07) satisfies the impact criterion. Preserved
+  functioning does not negate distress. Neither finding adds a depressive symptom.
+  Keep unknown findings unresolved; do not infer distress from low mood alone.
 - Causal screens and reviews apply only to their assessed period. Unassessed
   depressive-period contributors stay unresolved even if activation is cleared.
   When episode_exclusions is provided, describe each period using its own findings.
   P06 records psychosis during the depressive period. The effective psychosis_timing
   view includes explicit clinician findings while original patient answers remain
-  available. Psychosis review holds the Bipolar II conclusion until resolved.
+  available. A clinician-confirmed competing psychotic explanation holds the MDD
+  formulation; Bipolar II also requires the existing psychosis review to clear.
+  psychotic_features applies to the assessed depressive episode only. P04 is
+  clinician-rated mood congruence, distinct from PSYCHOSIS_COMPETING_EXPLANATION.
+  Unknown congruence is not an absent psychotic feature. Never infer current
+  depressive psychosis from lifetime or activation-only experiences.
+- context_specifiers contains seasonal/peripartum screens and clinical reviews.
+  Positive screens alone are not established specifiers. Only established=true
+  supports the label; preserve unknown timing and stale/deferred review status.
+  Pregnancy-related worsening is not automatically pregnancy-related onset.
+- specifiers is the consolidated MDD-only view of the existing assessments.
+  Respect its episode_scope, temporal_status and supported/unresolved separation.
+  Do not turn a routing hint or a held formulation into a supported MDD specifier.
 - severity_findings preserve present/absent/uncertain/not_assessed per question.
   Legacy boolean flags mean confirmed presence only. False never proves absence;
   uncertain or unassessed severity cannot establish hypomania or exclude mania.
@@ -1539,7 +1593,10 @@ def _still_missing_items(ctx: dict[str, Any]) -> list[str]:
             _add("Same-period clustering (D19) not established as YES")
         if not mde_c.get("duration_two_weeks"):
             _add("Assessed depressive period duration ≥2 weeks (D20) not established")
-        if not mde_c.get("impairment"):
+        if mde_c.get("eligibility_policy") == "distress_or_impairment":
+            if mde_c.get("distress_or_impairment") is not True:
+                _add("Clinically significant distress or impairment (F08/F07) not established for the assessed depressive period")
+        elif not mde_c.get("impairment"):
             # F07 gap is the concrete blocker; skip a second "subthreshold" paraphrase.
             _add("Clinically significant functional impairment (F07) not established")
         elif mde_status == "subthreshold":
@@ -1683,6 +1740,12 @@ def _cds_rationale_context(session: Session) -> dict[str, Any]:
         "current_state": cds.get("current_state"),
         "episode_context": cds.get("episode_context") or {},
         "episode_classification": cds.get("episode_classification"),
+        "course": cds.get("course"),
+        "course_assessment": cds.get("course_assessment"),
+        "depressive_details": cds.get("depressive_details"),
+        "psychotic_features": cds.get("psychotic_features"),
+        "context_specifiers": cds.get("context_specifiers"),
+        "specifiers": cds.get("specifiers"),
         "anxious_distress": cds.get("anxious_distress"),
         "mixed_features": cds.get("mixed_features"),
         "diagnosis_label": cds.get("diagnosis_label"),

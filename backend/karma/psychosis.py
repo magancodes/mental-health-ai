@@ -9,6 +9,8 @@ from typing import Any
 from .causality import evidence_hash
 
 REVIEW_DECISIONS = {"NO_BETTER_EXPLANATION", "BETTER_EXPLANATION", "UNRESOLVED"}
+COMPETING_REVIEW_ID = "PSYCHOSIS_COMPETING_EXPLANATION"
+MOOD_CONGRUENCE_VALUES = {"MOOD_CONGRUENT", "MOOD_INCONGRUENT", "UNCLEAR"}
 TIMING_FIELDS = {
     "P01": ("lifetime_psychotic_experiences", {"PRESENT", "ABSENT", "UNCERTAIN"}),
     "P02": ("psychosis_during_mood_changes", {"YES", "NO", "UNSURE"}),
@@ -16,6 +18,21 @@ TIMING_FIELDS = {
     "P05": ("psychosis_outside_mood_duration_days", None),
     "P06": ("psychosis_during_assessed_depression", {"PRESENT", "ABSENT", "UNCERTAIN"}),
 }
+
+
+def _timing_findings_valid(findings):
+    if not isinstance(findings, dict):
+        return False
+    for qid, value in findings.items():
+        if qid not in TIMING_FIELDS:
+            return False
+        allowed = TIMING_FIELDS[qid][1]
+        if allowed is None:
+            if type(value) is not int or value < 0:
+                return False
+        elif not isinstance(value, str) or value not in allowed:
+            return False
+    return True
 
 
 def _duration_days(value: Any) -> int | None:
@@ -126,7 +143,9 @@ def evaluate_episode_psychosis(
     valid = bool(
         review.get("source") == "clinician" and review.get("clinician_id")
         and str(review.get("rationale") or "").strip()
+        and isinstance(review.get("decision"), str)
         and review.get("decision") in REVIEW_DECISIONS
+        and _timing_findings_valid(review.get("timing_findings") or {})
         and review.get("evidence_hash") == snapshot
     )
     corrected = dict(features)
@@ -162,16 +181,77 @@ def evaluate_episode_psychosis(
         status = "unresolved"
     else:
         status = "cleared"
-    if explanation_required and decision != "NO_BETTER_EXPLANATION":
-        timing["missing_information"].append("Clinician assessment of competing psychotic disorders is required (P04)")
+    if explanation_required and decision not in {"NO_BETTER_EXPLANATION", "BETTER_EXPLANATION"}:
+        timing["missing_information"].append(f"Clinician assessment of competing psychotic disorders is required ({COMPETING_REVIEW_ID})")
+    if decision == "BETTER_EXPLANATION":
+        timing["missing_information"].append("Clinician identified a better psychotic-disorder explanation; primary mood formulation requires reconsideration")
     timing.update({
         "during_activation_state": corrected.get("activation_psychosis") or "not_assessed",
         "during_depression_state": depression or ("ABSENT" if timing["presence"] == "absent" else "not_assessed"),
         "competing_explanation_status": status,
         "blocks_bipolar_ii": status != "cleared",
+        "blocks_mdd": status == "better_explanation" or bool(review) and status != "cleared",
+        "competing_review_id": COMPETING_REVIEW_ID,
         "review": {**review, "valid": valid, "stale": bool(review) and not valid} if review else None,
         "evidence_hash": snapshot,
         "requires_clinician_review": status != "cleared",
         "policy": "BIPOLAR_II_EPISODE_TIMING_AND_COMPETING_EXPLANATION_REVIEW",
     })
     return timing
+
+
+def congruence_context_hash(answers, psychosis_review):
+    """Bind P04 to both patient evidence and the clinician's effective timing review."""
+    from hashlib import sha256
+    import json
+    return sha256(json.dumps({"evidence_hash": evidence_hash(answers),
+        "psychosis_review": psychosis_review or {}}, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def evaluate_mood_congruence(answers, reviews, timing):
+    review = (reviews or {}).get("psychosis_congruence") or {}
+    context_hash = congruence_context_hash(answers, (reviews or {}).get("psychosis"))
+    valid = bool(review.get("source") == "clinician" and review.get("clinician_id")
+        and str(review.get("rationale") or "").strip()
+        and isinstance(review.get("finding"), str) and review.get("finding") in MOOD_CONGRUENCE_VALUES
+        and review.get("episode_scope") == "assessed_depression"
+        and review.get("evidence_hash") == evidence_hash(answers)
+        and review.get("context_hash") == context_hash)
+    applicable = timing.get("during_depression_state") == "PRESENT"
+    return {"question_id": "P04", "episode_scope": "assessed_depression",
+        "finding": review["finding"] if valid and applicable else "UNCLEAR",
+        "status": "not_applicable" if not applicable else "recorded" if valid else "stale" if review else "not_assessed",
+        "context_hash": context_hash, "evidence_hash": evidence_hash(answers),
+        "review": {**review, "valid": valid, "stale": not valid} if review else None}
+
+
+def derive_mdd_psychotic_features(answers, reviews, timing, *, applicable, held=False):
+    congruence = evaluate_mood_congruence(answers, reviews, timing)
+    state = timing.get("during_depression_state", "not_assessed")
+    missing = []
+    if not applicable:
+        status = "not_applicable"
+    elif held:
+        status = "held_for_competing_explanation_review"
+    elif state == "ABSENT" and not timing.get("contradictory_evidence"):
+        status = "not_supported"
+    elif state == "PRESENT":
+        status = "supported" if timing.get("competing_explanation_status") == "cleared" else "requires_clinician_assessment"
+        if status != "supported":
+            missing.append("Clinician assessment of depressive-episode psychosis and competing explanations remains unresolved")
+        if congruence["status"] != "recorded" or congruence["finding"] == "UNCLEAR":
+            missing.append("Mood congruence during the assessed depressive episode (P04) remains unclear or unrecorded")
+    else:
+        status = "insufficient_evidence"
+        missing.append("Psychosis during the assessed depressive episode (P06) requires clarification")
+    payload = answers.get("P06") or {}
+    timing_review = timing.get("review") or {}
+    sources = (["P06"] if "P06" in answers or timing_review.get("valid") and "P06" in timing_review.get("timing_findings", {})
+        else ["P01"] if state == "ABSENT" and timing.get("presence") == "absent" else [])
+    return {"id": "psychotic_features", "label": "with psychotic features", "status": status,
+        "episode_scope": "assessed_depression", "during_depression_state": state,
+        "psychotic_features": True if status == "supported" else False if status == "not_supported" else None,
+        "mood_congruence": congruence, "requires_clinician_validation": True,
+        "evidence_question_ids": sources,
+        "patient_evidence": payload.get("evidence") or payload.get("raw") or "" if isinstance(payload, dict) else "",
+        "effective_timing_review": timing.get("review"), "missing_information": missing}

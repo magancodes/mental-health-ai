@@ -71,6 +71,9 @@ def evidence_hash(answers: dict[str, Any]) -> str:
                     item[key] = str(payload[key])[:400] if key in {"asked", "evidence", "raw"} else payload[key]
             if payload.get("confidence") is not None:
                 item["confidence"] = payload["confidence"]
+            for key in ("details", "detail_parent_hash", "remission_parent_hash"):
+                if key in payload:
+                    item[key] = payload[key]
         snapshot[qid] = item
     return sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
 

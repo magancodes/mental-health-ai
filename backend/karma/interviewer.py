@@ -1046,6 +1046,7 @@ async def _normalize_current_only(
         raw=line,
         feature=spec.feature,
         asked=asked,
+        details=result.get("details"),
     )
     _record_safety_from_normalized(session, qid, normalized)
     session.update_clinical_state()

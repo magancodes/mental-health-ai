@@ -1,0 +1,38 @@
+[
+  {
+    "id": "MOOD-QA-01",
+    "title": "Historical mania and current episode were conflated",
+    "scenario": "BP I · past mania without MDE",
+    "observed": "Resolved: qualifying historical mania now has its own assessed-episode finding, while the lifetime Bipolar I formulation is retained. Current episode remains explicitly unresolved. REM01 and conditional REM02 collect recovery evidence; clinician-confirmed remission is recorded separately.",
+    "impact": "No new current-state screening branch was added, as requested. Historical anxiety/mixed-feature policy remains unestablished, so those findings are not automatically confirmed or re-routed.",
+    "source": "backend/karma/episode_timing.py; backend/karma/bipolar_remission.py",
+    "status": "resolved"
+  },
+  {
+    "id": "MOOD-QA-02",
+    "title": "Explicitly negative depressive core was marked incomplete",
+    "scenario": "MDD · no core symptom",
+    "observed": "Resolved: both core symptoms explicitly absent produce a failed MDE core finding and a clear assessed-period explanation. A completed unipolar intake shows Criteria not established while retaining the broad INSUFFICIENT_EVIDENCE assessment status. Unknown and unasked core evidence remain distinct.",
+    "impact": "An independently supported bipolar formulation is preserved; no alternative disorder is assigned automatically.",
+    "source": "backend/karma/mood_rules.py",
+    "status": "resolved"
+  },
+  {
+    "id": "MOOD-QA-03",
+    "title": "Two qualifying periods marked current leave episode selection unresolved",
+    "scenario": "BP I · both periods current",
+    "observed": "When both independently assessed full mania and depression are marked CURRENT, the lifetime result remains Bipolar I but episode_classification is not_yet_determined. Episode-specific anxiety/mixed-feature questions are skipped. The client Bipolar I handoff says full current mania takes precedence.",
+    "impact": "The client precedence rule is not implemented for this conflicting/overlapping current-period case. It needs an explicit selection/clarification policy so the appropriate episode and its specifiers can be assessed. Left unchanged outside the two requested fixes.",
+    "source": "backend/karma/episode_timing.py; client Bipolar I docs/iit-handoff.md current episode rules",
+    "status": "open"
+  },
+  {
+    "id": "MOOD-QA-04",
+    "title": "Review validation errors appeared in unrelated forms",
+    "scenario": "Remission review · FULL",
+    "observed": "Resolved during final connection testing: remission validation errors previously appeared both in the remission form and the unrelated rule-out section. Errors are now scoped to remission, seasonal/peripartum, psychosis, congruence or causality review as appropriate.",
+    "impact": "Verified in the actual built clinician page through the API client and Next.js proxy, including backend validation errors, successful saves, record refresh and disk reload. Diagnostic rules are unchanged.",
+    "source": "app/doctor/patient/[id]/page.js",
+    "status": "resolved"
+  }
+]

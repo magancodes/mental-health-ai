@@ -64,8 +64,10 @@ export default function Summary() {
   const [causeDraft, setCauseDraft] = useState({});
   const [causeBusy, setCauseBusy] = useState("");
   const [causeError, setCauseError] = useState("");
+  const [causeErrorScope, setCauseErrorScope] = useState("");
 
   async function saveCausality(source, scope, evidenceHash) {
+    setCauseErrorScope("causality");
     const key = scope ? `${scope}:${source}` : source;
     const draft = causeDraft[key] || {};
     if (!draft.decision || !draft.rationale?.trim()) {
@@ -88,6 +90,7 @@ export default function Summary() {
   }
 
   async function savePsychosis() {
+    setCauseErrorScope("psychosis");
     const draft = causeDraft.psychosis || {};
     if (!draft.decision || !draft.rationale?.trim()) {
       setCauseError("Choose a psychosis review finding and add your clinical rationale.");
@@ -109,6 +112,70 @@ export default function Summary() {
     } catch (error) {
       setCauseError(error.message || "Could not save psychosis review");
     } finally { setCauseBusy(""); }
+  }
+
+  async function saveMoodCongruence() {
+    setCauseErrorScope("congruence");
+    const draft = causeDraft.congruence || {};
+    const context = cds.psychosis_timing?.mood_congruence;
+    if (!draft.finding || !draft.rationale?.trim() || !context) {
+      setCauseError("Choose a mood-congruence finding and add your clinical rationale.");
+      return;
+    }
+    setCauseBusy("congruence");
+    setCauseError("");
+    try {
+      await doctorApi.reviewPsychosisCongruence(sessionId, {
+        finding: draft.finding, rationale: draft.rationale.trim(),
+        evidence_hash: context.evidence_hash, context_hash: context.context_hash,
+      });
+      setCauseDraft({});
+      await reload();
+    } catch (error) {
+      setCauseError(error.message || "Could not save mood congruence");
+    } finally { setCauseBusy(""); }
+  }
+
+  async function saveContextSpecifier(specifier, finding) {
+    setCauseErrorScope(specifier);
+    const draft = causeDraft[specifier] || {};
+    if (!draft.decision || !draft.rationale?.trim()) {
+      setCauseError("Choose a determination and record your clinical evidence and rationale.");
+      return;
+    }
+    setCauseBusy(specifier);
+    setCauseError("");
+    try {
+      await doctorApi.reviewMddContextSpecifier(sessionId, {
+        specifier, decision: draft.decision, rationale: draft.rationale.trim(),
+        onset_phase: draft.onset_phase,
+        onset_interval: draft.onset_interval === "" || draft.onset_interval == null ? null : Number(draft.onset_interval), onset_unit: draft.onset_unit,
+        evidence_hash: finding.evidence_hash,
+      });
+      setCauseDraft({});
+      await reload();
+    } catch (error) {
+      setCauseError(error.message || "Could not save specifier determination");
+    } finally { setCauseBusy(""); }
+  }
+
+  async function saveRemission() {
+    setCauseErrorScope("remission");
+    const draft = causeDraft.remission || {};
+    if (!draft.decision || !draft.rationale?.trim()) {
+      setCauseError("Choose a remission determination and record your clinical rationale.");
+      return;
+    }
+    setCauseBusy("remission");
+    setCauseError("");
+    try {
+      await doctorApi.reviewBipolarRemission(sessionId, {
+        ...draft, evidence_hash: cds.remission_assessment.evidence_hash,
+      });
+      setCauseDraft({});
+      await reload();
+    } catch (error) { setCauseError(error.message || "Could not save remission review"); }
+    finally { setCauseBusy(""); }
   }
 
   useEffect(() => {
@@ -425,6 +492,7 @@ export default function Summary() {
           </span>
           {cds.mde?.domain_count != null ? ` · ${cds.mde.domain_count} / 9 domains` : ""}
         </p>
+        {cds.depressive_period_explanation ? <p className="text-[13px] text-fg mb-4">{cds.depressive_period_explanation}</p> : null}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mb-4">
           {domains.map((d) => (
             <div
@@ -452,6 +520,111 @@ export default function Summary() {
         <StatusList items={cds.mde?.items} />
       </Section>
 
+      {cds.depressive_details && Object.values(cds.depressive_details).some(group => group.presence === "PRESENT" || group.findings.energy_direction?.value || group.conflicts.length) ? (
+        <Section eyebrow="Energy, sleep, appetite and weight details">
+          {Object.entries(cds.depressive_details).filter(([, group]) => group.presence === "PRESENT" || group.findings.energy_direction?.value || group.conflicts.length).map(([qid, group]) => (
+            <div key={qid} className="mb-3">
+              <p className="text-[12px] text-dim">{qid} · Assessed depressive period</p>
+              {Object.entries(group.findings).map(([field, finding]) => (
+                <p key={field} className="text-[12px] text-dim mt-1">
+                  {field.replaceAll("_", " ")}: {finding.conflict ? "Conflicting evidence" : finding.value == null ? "Unresolved" : String(finding.value).replaceAll("_", " ")}
+                  {finding.evidence.map((source, index) => <span key={index}> · {source.question_id}: “{source.evidence}”</span>)}
+                </p>
+              ))}
+            </div>
+          ))}
+        </Section>
+      ) : null}
+
+      {cds.remission_assessment?.applicable ? (
+        <Section eyebrow="Bipolar I · remission assessment">
+          <p className="text-[13px] text-fg">Assessed manic episode: {cds.assessed_activation_episode?.temporal_status}. Remission: {cds.remission_assessment.remission || "not yet determined"}.</p>
+          <p className="text-[12px] text-dim mt-2">A past episode ending does not establish current recovery. Assess current full-episode absence, residual symptoms and duration before determining remission.</p>
+          {(cds.remission_assessment.evidence || []).map(item => <p key={item.question_id} className="text-[12px] text-dim mt-2">{item.question_id}: {item.stale ? "Retained previous answer; clarify current duration" : String(item.value)} · “{item.evidence}”</p>)}
+          {(cds.remission_assessment.missing_information || []).map(text => <p key={text} className="text-[12px] text-dim mt-2">{text}</p>)}
+          {cds.remission_assessment.review ? <p className="text-[12px] mt-2">Clinical determination: {cds.remission_assessment.review.decision} · {cds.remission_assessment.review.rationale}{cds.remission_assessment.review.stale ? " · Evidence changed; re-review required" : ""}</p> : null}
+          {viewRole === "clinician" ? <div className="flex flex-col gap-2 mt-3">
+            <select aria-label="Remission determination" className="input" value={causeDraft.remission?.decision || ""} onChange={e => setCauseDraft(d => ({...d, remission: {...d.remission, decision: e.target.value}}))}>
+              <option value="">Choose a clinical determination</option><option value="PARTIAL">Partial remission</option><option value="FULL">Full remission</option><option value="NOT_IN_REMISSION">Not in remission / assess current episode</option><option value="UNRESOLVED">Unresolved</option>
+            </select>
+            <label className="text-[12px]"><input type="checkbox" checked={!!causeDraft.remission?.current_full_episode_absent} onChange={e => setCauseDraft(d => ({...d, remission: {...d.remission, current_full_episode_absent: e.target.checked}}))} /> I clinically assessed that no current full manic, hypomanic or depressive episode is present.</label>
+            <label className="text-[12px]"><input type="checkbox" checked={!!causeDraft.remission?.residual_symptoms_absent} onChange={e => setCauseDraft(d => ({...d, remission: {...d.remission, residual_symptoms_absent: e.target.checked}}))} /> No significant residual symptoms (required for full remission).</label>
+            <textarea className="input" aria-label="Remission clinical rationale" placeholder="Clinical criteria, duration evidence and rationale" value={causeDraft.remission?.rationale || ""} onChange={e => setCauseDraft(d => ({...d, remission: {...d.remission, rationale: e.target.value}}))} />
+            <button type="button" className="pill pill-ghost pill-sm self-start" disabled={!!causeBusy} onClick={saveRemission}>{causeBusy === "remission" ? "Saving…" : "Save remission determination"}</button>
+            {causeError && causeErrorScope === "remission" ? <p role="alert" className="text-[12px]">{causeError}</p> : null}
+          </div> : null}
+        </Section>
+      ) : null}
+
+      {cds.context_specifiers ? Object.entries(cds.context_specifiers).filter(([, finding]) => finding.status !== "not_applicable").map(([specifier, finding]) => (
+        <Section key={specifier} eyebrow={specifier === "seasonal_pattern" ? "Seasonal pattern" : "Pregnancy / postpartum onset"}>
+          <p className="text-[13px] text-fg">{finding.status.replaceAll("_", " ")} · {finding.temporal_status.replaceAll("_", " ")} assessed depressive episode</p>
+          <p className="text-[12px] text-dim mt-2">Screening answers require clinical assessment before a specifier is established.</p>
+          {[...(finding.evidence || []), ...(finding.episode_history_evidence || [])].map(item => (
+            <p key={item.question_id} className="text-[12px] text-dim mt-2">{item.question_id}: {String(item.value ?? "unresolved").replaceAll("_", " ")}{item.evidence ? ` · “${item.evidence}”` : ""}</p>
+          ))}
+          {finding.review ? <p className="text-[12px] text-dim mt-2">Clinical determination by {finding.review.clinician_name || finding.review.clinician_id}: {finding.review.decision} · {finding.review.rationale}{finding.review.stale ? " · Evidence changed; re-review required" : ""}</p> : null}
+          {finding.effective_onset_timing ? <p className="text-[12px] text-dim mt-2">Recorded onset: {finding.effective_onset_phase?.replaceAll("_", " ")} · {finding.effective_onset_timing}</p> : null}
+          {(finding.missing_information || []).map(text => <p key={text} className="text-[12px] text-dim mt-2">{text}</p>)}
+          {viewRole === "clinician" ? (
+            <div className="flex flex-col gap-2 mt-3">
+              <label className="text-[12px] text-dim">Clinical determination
+                <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={causeDraft[specifier]?.decision || ""}
+                  onChange={e => setCauseDraft(prev => ({ ...prev, [specifier]: { ...prev[specifier], decision: e.target.value } }))}>
+                  <option value="">Select determination</option><option value="CONFIRM">Clinically supported</option><option value="NOT_SUPPORTED">Not supported</option><option value="DEFER">Further assessment needed</option>
+                </select>
+              </label>
+              {specifier === "peripartum_onset" && causeDraft[specifier]?.decision === "CONFIRM" ? (
+                <>
+                  <label className="text-[12px] text-dim">Clinician-established onset phase
+                    <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={causeDraft[specifier]?.onset_phase || ""}
+                      onChange={e => setCauseDraft(prev => ({ ...prev, [specifier]: { ...prev[specifier], onset_phase: e.target.value } }))}>
+                      <option value="">Select phase</option><option value="PREGNANCY">During pregnancy</option><option value="POSTPARTUM">After delivery</option>
+                    </select>
+                  </label>
+                  <label className="text-[12px] text-dim">Pregnancy stage or interval from delivery to onset
+                    <input type="number" min="0" step="any" className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={causeDraft[specifier]?.onset_interval ?? ""}
+                      onChange={e => setCauseDraft(prev => ({ ...prev, [specifier]: { ...prev[specifier], onset_interval: e.target.value } }))} />
+                    <select aria-label="Onset interval unit" className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={causeDraft[specifier]?.onset_unit || ""}
+                      onChange={e => setCauseDraft(prev => ({ ...prev, [specifier]: { ...prev[specifier], onset_unit: e.target.value } }))}>
+                      <option value="">Select unit</option><option value="DAYS">Days</option><option value="WEEKS">Weeks</option><option value="MONTHS">Months</option>
+                      {causeDraft[specifier]?.onset_phase === "PREGNANCY" ? <option value="TRIMESTER">Trimester</option> : null}
+                    </select>
+                  </label>
+                </>
+              ) : null}
+              <label className="text-[12px] text-dim">Clinical evidence and rationale
+                <textarea maxLength={2000} className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={causeDraft[specifier]?.rationale || ""}
+                  onChange={e => setCauseDraft(prev => ({ ...prev, [specifier]: { ...prev[specifier], rationale: e.target.value } }))} />
+              </label>
+              <button type="button" className="pill pill-ghost pill-sm self-start" disabled={!!causeBusy} onClick={() => saveContextSpecifier(specifier, finding)}>{causeBusy === specifier ? "Saving…" : "Save clinical determination"}</button>
+              {causeError && causeErrorScope === specifier ? <p role="alert" className="text-[12px] text-clay">{causeError}</p> : null}
+            </div>
+          ) : null}
+        </Section>
+      )) : null}
+
+      {cds.course_assessment?.applicable ? (
+        <Section eyebrow="Depressive episode course">
+          <p className="text-[12px] text-dim">
+            {cds.course === "single_episode" ? "Single episode" : cds.course === "recurrent" ? "Recurrent episodes" : "Course not yet determined"}
+            {" · "}Provisional history, clinician validation required
+          </p>
+          {cds.course_assessment.reported_qualifying_episode_count != null ? (
+            <p className="text-[12px] text-dim mt-2">Reported qualifying episodes, including the assessed episode: {cds.course_assessment.reported_qualifying_episode_count}</p>
+          ) : null}
+          {(cds.course_assessment.evidence || []).map((item) => (
+            <p key={item.question_id} className="text-[12px] text-dim mt-2">
+              {item.question_id}: {String(item.value ?? "not assessed").replaceAll("_", " ")}
+              {item.quote ? ` — “${item.quote}”` : ""}
+            </p>
+          ))}
+          {(cds.course_assessment.missing_information || []).map((text) => (
+            <p key={text} className="text-[12px] text-dim mt-2">{text}</p>
+          ))}
+        </Section>
+      ) : null}
+
       {cds.activation?.shown ? (
         <Section eyebrow="Assessed activation period">
           <p className="text-[12px] text-dim mb-3">Associated activation symptoms confirmed: {cds.activation.associated_count ?? "not assessed"} / 7.</p>
@@ -468,6 +641,19 @@ export default function Summary() {
         </Section>
       ) : null}
 
+      {cds.specifiers?.applicable ? (
+        <Section eyebrow="MDD specifier summary">
+          <p className="text-[12px] text-dim mb-3">Assessed depressive episode · {cds.specifiers.temporal_status.replaceAll("_", " ")} · Provisional findings for clinician validation</p>
+          {cds.specifiers.assessments.map(finding => (
+            <div key={finding.id} className="mt-3">
+              <p className="text-[13px] text-fg">{finding.label} · {finding.status.replaceAll("_", " ")}</p>
+              {finding.evidence_question_ids.length ? <p className="text-[12px] text-dim">Evidence: {finding.evidence_question_ids.join(", ")}</p> : null}
+              {finding.missing_information.map(text => <p key={text} className="text-[12px] text-dim mt-1">{text}</p>)}
+            </div>
+          ))}
+        </Section>
+      ) : null}
+
       {cds.mixed_features ? (
         <Section eyebrow="Mixed features">
           <p className="text-[13px] text-fg">
@@ -476,6 +662,7 @@ export default function Summary() {
           </p>
           <p className="text-[12px] text-dim mt-1">
             {cds.mixed_features.episode_scope?.replaceAll("_", " ") || "Episode unresolved"}
+            {cds.episode_classification?.temporal_status === "historical" ? " · Assessed episode is historical" : ""}
             {" · "}Observable change: {cds.mixed_features.observable_change || "not assessed"}
           </p>
           {cds.mixed_features.distinct_activation_history ? (
@@ -548,7 +735,7 @@ export default function Summary() {
             {viewRole === "clinician" ? (
               <>
                 <label className="text-[12px] text-dim">
-                  Competing psychotic disorder finding
+                  Competing psychotic disorder finding · {cds.psychosis_timing.competing_review_id}
                   <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
                     value={causeDraft.psychosis?.decision || ""}
                     onChange={(event) => setCauseDraft((prev) => ({ ...prev, psychosis: { ...prev.psychosis, decision: event.target.value } }))}>
@@ -593,6 +780,51 @@ export default function Summary() {
                 </label>
                 <button type="button" className="pill pill-ghost pill-sm self-start" disabled={!!causeBusy}
                   onClick={savePsychosis}>{causeBusy === "psychosis" ? "Saving…" : "Save psychosis review"}</button>
+                {causeError && causeErrorScope === "psychosis" ? <p role="alert" className="text-[12px] text-clay">{causeError}</p> : null}
+              </>
+            ) : null}
+          </div>
+        ) : null}
+        {cds.psychotic_features && cds.psychotic_features.status !== "not_applicable" ? (
+          <p className="text-[12px] text-dim mt-3">
+            Psychotic features during the assessed depressive episode: {cds.psychotic_features.status.replaceAll("_", " ")}.
+            {" "}Clinician validation required. Lifetime or activation-only experiences do not establish this finding.
+          </p>
+        ) : null}
+        {cds.psychosis_timing?.during_depression_state === "PRESENT" && cds.psychosis_timing?.mood_congruence ? (
+          <div className="mt-3 pt-3 border-t border-line flex flex-col gap-2">
+            <p className="text-[13px] text-fg">P04 · Mood congruence during the assessed depressive episode</p>
+            <p className="text-[12px] text-dim">
+              {cds.psychosis_timing.mood_congruence.finding.replaceAll("_", " ")}
+              {" · "}{cds.psychosis_timing.mood_congruence.status.replaceAll("_", " ")}
+            </p>
+            {cds.psychosis_timing.mood_congruence.review ? (
+              <p className="text-[12px] text-dim">
+                Recorded by {cds.psychosis_timing.mood_congruence.review.clinician_name || cds.psychosis_timing.mood_congruence.review.clinician_id}
+                {" · "}{cds.psychosis_timing.mood_congruence.review.rationale}
+                {cds.psychosis_timing.mood_congruence.review.stale ? " · Evidence or timing review changed; re-review required" : ""}
+              </p>
+            ) : null}
+            {viewRole === "clinician" ? (
+              <>
+                <label className="text-[12px] text-dim">Mood congruence
+                  <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
+                    value={causeDraft.congruence?.finding || ""}
+                    onChange={event => setCauseDraft(prev => ({ ...prev, congruence: { ...prev.congruence, finding: event.target.value } }))}>
+                    <option value="">Select finding</option>
+                    <option value="MOOD_CONGRUENT">Mood-congruent</option>
+                    <option value="MOOD_INCONGRUENT">Mood-incongruent</option>
+                    <option value="UNCLEAR">Unclear</option>
+                  </select>
+                </label>
+                <label className="text-[12px] text-dim">Clinical rationale for P04
+                  <textarea maxLength={2000} className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
+                    value={causeDraft.congruence?.rationale || ""}
+                    onChange={event => setCauseDraft(prev => ({ ...prev, congruence: { ...prev.congruence, rationale: event.target.value } }))} />
+                </label>
+                <button type="button" className="pill pill-ghost pill-sm self-start" disabled={!!causeBusy}
+                  onClick={saveMoodCongruence}>{causeBusy === "congruence" ? "Saving…" : "Save P04 mood congruence"}</button>
+                {causeError && causeErrorScope === "congruence" ? <p role="alert" className="text-[12px] text-clay">{causeError}</p> : null}
               </>
             ) : null}
           </div>
@@ -740,7 +972,7 @@ export default function Summary() {
             })}
           </div>
         ))}
-        {causeError ? <p role="alert" className="text-[12px] text-clay mt-3">{causeError}</p> : null}
+        {causeError && causeErrorScope === "causality" ? <p role="alert" className="text-[12px] text-clay mt-3">{causeError}</p> : null}
         {!!cds.missing_information?.length ? (
           <ul className="mt-3 text-[12px] text-dim list-disc pl-4">
             {cds.missing_information.map((text, index) => <li key={index}>{text}</li>)}

@@ -254,6 +254,21 @@ INVENTORY: list[Item] = [
         scale="QIDS",
         scale_domain="Weight",
     ),
+    Item(id="D04_DETAILS", section="sleep",
+        text="During that same low-mood period, were you sleeping more, sleeping less, having trouble falling asleep, waking during the night, waking too early, or experiencing a mixture?",
+        criterion="Clarify unresolved sleep direction or pattern for the assessed depressive period"),
+    Item(id="D10_DIRECTION", section="depression",
+        text="During that same low-mood period, was your appetite lower, higher, or changing in both directions?",
+        criterion="Clarify unresolved appetite direction without adding an MDE domain"),
+    Item(id="D11_DIRECTION", section="depression",
+        text="During that same low-mood period, did you lose weight, gain weight, or experience both?",
+        criterion="Clarify unresolved weight direction"),
+    Item(id="D11_AMOUNT", section="depression",
+        text="Roughly how much did your weight change during that period? Please include kilograms, pounds, or a percentage if you know it.",
+        criterion="Reported weight change amount and unit; unknown amounts remain unresolved"),
+    Item(id="D11_TIMEFRAME", section="depression",
+        text="Over how many days, weeks, or months did that weight change happen during the low-mood period?",
+        criterion="Reported weight change timeframe; do not substitute episode duration"),
     # -- SECTION E - Thinking and Self-View -----------------------------
     Item(
         id="D12",
@@ -931,6 +946,16 @@ INVENTORY: list[Item] = [
             "major disruption needing help",
         ),
     ),
+    Item(
+        id="F08",
+        text=(
+            "During the same low-mood period we discussed, did these symptoms cause you "
+            "significant emotional distress, even if you were still managing your daily responsibilities?"
+        ),
+        section="function",
+        criterion="Clinically significant distress during the assessed depressive period; alternative to functional impairment",
+        options=("yes", "no", "unsure"),
+    ),
     # -- SECTION Q - Psychosis Within the Mood Pathway ------------------
     Item(
         id="P01",
@@ -1134,6 +1159,9 @@ INVENTORY: list[Item] = [
             "episode"
         ),
     ),
+    Item(id="SEA04", section="seasonal",
+        text="Without needing exact dates, describe which seasons the depressive periods start and improve in, how many years this has repeated, and whether similar periods occur at other times or follow repeating life events.",
+        criterion="Longitudinal seasonal context for clinician assessment; does not independently establish a seasonal pattern"),
     # -- SECTION V - Peripartum Timing ----------------------------------
     Item(
         id="PP01",
@@ -1145,6 +1173,12 @@ INVENTORY: list[Item] = [
             "Peripartum-onset specifier; if yes, capture exact timing in the backend"
         ),
     ),
+    Item(id="PP02", section="peripartum",
+        text="Did that same low-mood period begin during pregnancy, after you gave birth, before pregnancy, or are you unsure?",
+        criterion="Relative onset phase for the assessed depressive period"),
+    Item(id="PP03", section="peripartum",
+        text="About how far into pregnancy, or how long after giving birth, did that low-mood period begin? Weeks or months are fine; no calendar date is needed.",
+        criterion="Pregnancy stage or postpartum onset interval for clinician determination; do not assume a timing window"),
     # -- SECTION W - Menstrual / PMDD Pathway ---------------------------
     Item(
         id="PM01",
@@ -1842,6 +1876,12 @@ INVENTORY: list[Item] = [
             "some remaining symptoms",
             "mostly back to normal",
         ),
+    ),
+    Item(
+        id="REM02",
+        text="How long have you been feeling this way, with those remaining symptoms or feeling mostly back to your usual self? An approximate duration is fine.",
+        section="remission",
+        criterion="Duration of the reported residual-symptom or recovery state; does not establish remission independently",
     ),
     # -- SECTION AN - Contradictory Answer Rule -------------------------
     Item(

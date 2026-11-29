@@ -196,16 +196,18 @@ def _normalized_schema_for(spec: QuestionSpec) -> dict[str, Any]:
     kind = spec.answer_kind
     allowed = list(spec.allowed_values or ())
 
-    if kind == AnswerKind.DURATION_DAYS:
+    if kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT}:
         # Integer day count OR the sentinel "UNSURE".
         return {
             "anyOf": [
-                {"type": "integer", "minimum": 0},
+                {"type": "integer", "minimum": 1 if kind == AnswerKind.EPISODE_COUNT else 0},
                 {"type": "string", "enum": ["UNSURE"]},
             ],
-            "description": "Whole days as an integer, or UNSURE if they cannot estimate.",
+            "description": "Exact qualifying episode count including the assessed episode, or UNSURE." if kind == AnswerKind.EPISODE_COUNT else "Whole days as an integer, or UNSURE if they cannot estimate.",
         }
 
+    if spec.id == "REM01":
+        return {"type": "string", "enum": ["MOST_REMAIN", "SOME_REMAIN", "MOSTLY_USUAL", "UNSURE"]}
     if kind == AnswerKind.FREE_TEXT:
         return {
             "type": "string",
@@ -226,7 +228,7 @@ def build_normalize_json_schema(spec: QuestionSpec) -> dict[str, Any]:
     """
     OpenAI-compatible json_schema wrapper so the model can only emit allowed values.
     """
-    return {
+    schema = {
         "name": f"normalize_{spec.id}",
         "schema": {
             "type": "object",
@@ -244,9 +246,53 @@ def build_normalize_json_schema(spec: QuestionSpec) -> dict[str, Any]:
             },
         },
     }
+    from .depressive_details import parent_id, details_schema
+    if parent_id(spec.id):
+        schema["schema"]["properties"]["details"] = details_schema(spec.id)
+        schema["schema"]["required"].append("details")
+    if spec.id == "REM01":
+        schema["schema"]["properties"]["details"] = {"type":"object", "additionalProperties":False,
+            "required":["recovery_duration"], "properties":{"recovery_duration":{"type":"object", "additionalProperties":False,
+            "required":["value","evidence"], "properties":{"value":{"type":"string"},"evidence":{"type":"string"}}}}}
+        schema["schema"]["required"].append("details")
+    return schema
 
 
 def _kind_instructions(spec: QuestionSpec) -> str:
+    if spec.id == "REM01":
+        return "Return MOST_REMAIN, SOME_REMAIN, MOSTLY_USUAL or UNSURE for current residual symptoms relative to the assessed mood episode. Capture only explicit current symptoms/recovery; a past episode ending alone does not establish recovery. In details.recovery_duration, copy an explicit duration of this CURRENT residual/recovery state into both value and evidence, or empty strings when unaddressed. Do not substitute the original episode's duration or end date. Do not diagnose remission or a current episode. Retain verbatim evidence."
+    if spec.id == "REM02":
+        return "Capture the explicit duration of the currently reported residual-symptom/recovery state, not the duration or end date of the original mood episode. Return UNSURE if unknown. Do not infer partial/full remission or apply a duration threshold. Retain verbatim evidence."
+    if spec.metadata.get("context_specifier"):
+        if spec.id == "PP02":
+            return "Return PREGNANCY, POSTPARTUM, BEFORE_PREGNANCY or UNSURE for onset of THIS depressive period. Do not confuse onset with worsening or delivery timing. A bare yes is insufficient. Retain verbatim evidence."
+        if spec.id in {"SEA04", "PP03"}:
+            return "Capture the patient's explicit history for this question, without inventing dates, calculating a clinical threshold, or declaring a specifier established. Return UNSURE when they cannot provide the history or timing. PP03 concerns symptom onset, not the end of an episode or the current time since childbirth. Retain verbatim evidence."
+        return "Return YES, NO or UNSURE for this screen. Keep the seasonal history or pregnancy/delivery onset linked to the depressive period being assessed. A screen does not establish a diagnosis or specifier. For PP01, an explicit not-applicable answer is NO; onset versus later worsening must remain distinct. Retain verbatim evidence."
+    if spec.metadata.get("depressive_distress"):
+        return (
+            "Return YES, NO or UNSURE for clinically significant emotional distress caused by the symptoms "
+            "during the SAME depressive period discussed. A bare yes/no answers this scoped question. "
+            "Preserved work or daily functioning does not deny distress. Low mood or a symptom count alone "
+            "does not establish significant distress. If the reply only describes functioning, mild discomfort, "
+            "another episode, or unclear timing/significance, return UNSURE rather than inferring an answer. "
+            "An explicit denial of significant distress is NO. Retain the patient's verbatim evidence."
+        )
+    if spec.answer_kind == AnswerKind.EPISODE_COUNT:
+        return (
+            "Return an exact positive integer count of qualifying depressive episodes INCLUDING the assessed episode, or UNSURE. "
+            "A bare number answers the full scoped question. Do not count activated episodes or assume that a vague earlier low spell "
+            "met the definition. If the patient questions whether prior periods met the symptom, two-week, or distress/impairment "
+            "requirements stated in the question, return UNSURE. Do not round, estimate a range or add one to an ambiguous count."
+        )
+    if spec.answer_kind == AnswerKind.RECOVERY_INTERVAL:
+        return (
+            "Assess the SHORTEST consecutive better stretch between qualifying depressive episodes. Return "
+            "LESS_THAN_TWO_MONTHS, AT_LEAST_TWO_MONTHS, or UNSURE. Two months exactly meets the boundary. "
+            "Do not convert a vague 'few weeks' or a range crossing two months into an established interval. "
+            "Do not add separate better stretches together or use the duration of a depressive episode. "
+            "Mixed intervals require the shortest; unclear units or conflicting answers mean UNSURE."
+        )
     if spec.metadata.get("mixed_features"):
         if spec.metadata.get("base_question_id") == "MX02":
             return (
@@ -422,6 +468,26 @@ def _build_user_prompt(spec: QuestionSpec, answer_text: str) -> str:
     else:
         allowed_line = "allowed_values: (free text string)\n"
 
+    from .depressive_details import parent_id
+    detail_instructions = ""
+    if parent_id(spec.id):
+        detail_instructions = (
+            "Also return details using the schema. Extract ONLY explicit details of THIS finding during the SAME "
+            "depressive period. Each detail requires its own verbatim evidence quote. Do not infer direction from "
+            "a positive presence flag, infer appetite direction from weight, or substitute episode duration for the "
+            "weight-change timeframe. Preserve multiple sleep patterns; mixed means explicitly both directions. "
+            "Early waking alone does not prove a reduced total sleep duration. Use UNKNOWN, null, or [] and an "
+            "empty evidence string for unaddressed, conflicting, ambiguous or other-period details. "
+            "Do not guess amounts, units, or timeframes or interpret a range as an exact amount. "
+            "Numeric weight amounts and timeframe amounts must be positive and explicitly stated.\n"
+            "weight_amount is the amount of CHANGE, not current, starting, or target body weight. "
+            "Do not calculate an unstated change amount from two body weights.\n"
+            "For D03, energy_direction records the reported energy level relative to usual in this assessed "
+            "depressive period: INCREASED, DECREASED, UNCHANGED or UNKNOWN. A high report means the low-energy "
+            "symptom is ABSENT; normal energy also means ABSENT. An explicit low report means PRESENT. "
+            "Mixed low/high reports or unclear episode scope leave direction UNKNOWN. This detail is not a "
+            "manic/hypomanic episode or a confirmed mixed-feature criterion.\n"
+        )
     return (
         "Decide normalized + evidence for THIS question only.\n\n"
         f"question_id: {spec.id}\n"
@@ -431,6 +497,7 @@ def _build_user_prompt(spec: QuestionSpec, answer_text: str) -> str:
         f"answer_kind: {spec.answer_kind.value}\n"
         f"{allowed_line}\n"
         f"{_kind_instructions(spec)}\n\n"
+        f"{detail_instructions}"
         "Return JSON only matching the schema:\n"
         '{"normalized": <one allowed value>, "evidence": "<verbatim substring>"}\n\n'
         "patient_reply:\n"
@@ -446,7 +513,7 @@ def _fallback_normalized(spec: QuestionSpec) -> Any:
         return "UNSURE"
     if kind == AnswerKind.FUNCTION:
         return "UNCERTAIN"
-    if kind == AnswerKind.DURATION_DAYS:
+    if kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT, AnswerKind.RECOVERY_INTERVAL}:
         return "UNSURE"
     return ""
 
@@ -454,6 +521,12 @@ def _fallback_normalized(spec: QuestionSpec) -> Any:
 def _coerce_normalized(spec: QuestionSpec, raw: Any) -> Any:
     """Validate / coerce the model value into the QuestionSpec allowed set only."""
     kind = spec.answer_kind
+    if kind == AnswerKind.EPISODE_COUNT:
+        if type(raw) is int:
+            return raw if raw >= 1 else "UNSURE"
+        if isinstance(raw, str) and re.fullmatch(r"[1-9][0-9]*", raw.strip()):
+            return int(raw.strip())
+        return "UNSURE"
     if spec.metadata.get("value_type") == "episode_end_date":
         from .episode_timing import canonical_end_date
         return canonical_end_date(raw, _end_date_reference(spec))
@@ -471,6 +544,8 @@ def _coerce_normalized(spec: QuestionSpec, raw: Any) -> Any:
             return "UNSURE"
         return max(0, days)
 
+    if spec.id == "REM01":
+        return raw if isinstance(raw, str) and raw in {"MOST_REMAIN", "SOME_REMAIN", "MOSTLY_USUAL", "UNSURE"} else "UNSURE"
     if kind == AnswerKind.FREE_TEXT:
         return "" if raw is None else str(raw).strip()
 
@@ -621,13 +696,15 @@ def _coerce_evidence(answer_text: str, evidence: Any) -> str:
 def _requires_evidence(spec: QuestionSpec, normalized: Any) -> bool:
     """Confident answers should be backed by a quote from this reply."""
     kind = spec.answer_kind
+    if spec.id == "PP02":
+        return normalized in {"PREGNANCY", "POSTPARTUM", "BEFORE_PREGNANCY"}
     if kind == AnswerKind.SYMPTOM:
         return normalized in {"PRESENT", "ABSENT"}
     if kind == AnswerKind.TRI_STATE:
         return normalized in {"YES", "NO"}
     if kind == AnswerKind.EPISODE_TIMING:
         return normalized in {"CURRENT", "PAST"}
-    if kind in {AnswerKind.CAUSAL_SEQUENCE, AnswerKind.EXPOSURE_RESPONSE}:
+    if kind in {AnswerKind.CAUSAL_SEQUENCE, AnswerKind.EXPOSURE_RESPONSE, AnswerKind.RECOVERY_INTERVAL, AnswerKind.EPISODE_COUNT}:
         return normalized != "UNSURE"
     if kind == AnswerKind.FUNCTION:
         return normalized in {
@@ -748,11 +825,25 @@ def parse_normalize_payload(spec: QuestionSpec, data: Any, reply: str) -> dict[s
     if allowed and isinstance(normalized, str) and normalized not in allowed:
         normalized = _fallback_normalized(spec)
 
-    return {
+    result = {
         "question_id": spec.id,
         "normalized": normalized,
         "evidence": evidence,
     }
+    from .depressive_details import parent_id, validate_details
+    if spec.id == "REM01":
+        from .bipolar_remission import validate_duration_detail
+        result["details"] = validate_duration_detail(payload.get("details"), reply)
+    if parent_id(spec.id):
+        result["details"] = validate_details(spec.id, payload.get("details"), reply)
+        if spec.id == "D03":
+            direction = (result["details"].get("energy_direction") or {}).get("value")
+            expected = "PRESENT" if direction == "DECREASED" else "ABSENT" if direction in {"INCREASED", "UNCHANGED"} else None
+            if expected and normalized in {"PRESENT", "ABSENT"} and normalized != expected:
+                # A contradictory model response must not add a confirmed MDE
+                # symptom. Retain the quoted direction as a clarification hint.
+                result["normalized"] = "UNCERTAIN"
+    return result
 
 
 def _end_date_reference(spec: QuestionSpec):
@@ -778,6 +869,8 @@ async def normalize_answer(
         }
     """
     reply = (answer_text or "").strip()
+    if question_spec.answer_kind == AnswerKind.EPISODE_COUNT and re.fullmatch(r"[1-9][0-9]*", reply):
+        return {"question_id": question_spec.id, "normalized": int(reply), "evidence": reply}
     end_date = question_spec.metadata.get("value_type") == "episode_end_date"
     if end_date:
         from .episode_timing import canonical_end_date
@@ -800,11 +893,15 @@ async def normalize_answer(
     if chip_value is not None:
         if end_date:
             chip_value = canonical_end_date(chip_value, reference)
-        return {
+        result = {
             "question_id": question_spec.id,
             "normalized": chip_value,
             "evidence": reply[:320],
         }
+        from .depressive_details import parent_id, chip_details
+        if parent_id(question_spec.id):
+            result["details"] = chip_details(question_spec.id, reply)
+        return result
 
     schema = build_normalize_json_schema(question_spec)
     try:
@@ -819,6 +916,8 @@ async def normalize_answer(
         )
     except Exception as exc:  # noqa: BLE001
         print(f"normalize_answer llm failed: {exc}")
+        if question_spec.id == "REM01":
+            return {"question_id": question_spec.id, "normalized": "UNSURE", "evidence": reply[:320]}
         if end_date:
             return {"question_id": question_spec.id, "normalized": "UNSURE", "evidence": reply[:320]}
         if question_spec.answer_kind == AnswerKind.FREE_TEXT:

@@ -101,7 +101,7 @@ class IntakeEvidenceAlignmentTests(unittest.TestCase):
         report = build_diagnosis_report(answers)
         features = features_from_answers(answers)
         for qid, spec in MVP_QUESTIONS.items():
-            value = {AnswerKind.SYMPTOM: "UNCERTAIN", AnswerKind.TRI_STATE: "UNSURE", AnswerKind.EPISODE_TIMING: "UNSURE", AnswerKind.DURATION_DAYS: 14, AnswerKind.FUNCTION: "CLEAR_BUT_MANAGEABLE", AnswerKind.CAUSAL_SEQUENCE: "AFTER", AnswerKind.EXPOSURE_RESPONSE: "UNCHANGED", AnswerKind.FREE_TEXT: "Patient details"}[spec.answer_kind]
+            value = {AnswerKind.SYMPTOM: "UNCERTAIN", AnswerKind.TRI_STATE: "UNSURE", AnswerKind.EPISODE_TIMING: "UNSURE", AnswerKind.DURATION_DAYS: 14, AnswerKind.FUNCTION: "CLEAR_BUT_MANAGEABLE", AnswerKind.CAUSAL_SEQUENCE: "AFTER", AnswerKind.EXPOSURE_RESPONSE: "UNCHANGED", AnswerKind.FREE_TEXT: "Patient details", AnswerKind.EPISODE_COUNT: "UNSURE", AnswerKind.RECOVERY_INTERVAL: "UNSURE"}[spec.answer_kind]
             self.assertTrue(_decisions_for_qid(qid, value, features=features, report=report), qid)
 
 

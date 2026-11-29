@@ -12,7 +12,7 @@ from unittest.mock import patch
 import httpx
 
 from karma.app import app, RECORD_CACHE
-from karma.mood_mvp_questions import CURRENT_MOOD_ROUTE, MIXED_SYMPTOMS, MVP_QUESTIONS, AnswerKind, chip_options_for
+from karma.mood_mvp_questions import CURRENT_MOOD_ROUTE, MIXED_SYMPTOMS, MVP_QUESTIONS, AnswerKind, chip_options_for, patient_facing_text
 from karma.normalizer import SYSTEM_PROMPT as NORMALIZER_SYSTEM
 from karma.safety_scan import SYSTEM as SAFETY_SYSTEM
 from karma.session import SESSIONS
@@ -34,6 +34,11 @@ class OfflineLanguageClient:
             self.safety_calls += 1
             return {"triggered": False, "evidence": "", "reason": "synthetic test"}
         if system == NORMALIZER_SYSTEM:
+            prompt = messages[-1]["content"]
+            qid = re.search(r"question_id: (\S+)", prompt)[1]
+            if qid in getattr(self, "scripted", {}):
+                item = self.scripted[qid]
+                return {"normalized": item["value"], "evidence": item["raw"], "details": item.get("details", {})}
             if "answer_kind: free_text\n" in messages[-1]["content"]:
                 reply = messages[-1]["content"].split("patient_reply:\n", 1)[1]
                 self.free_text_normalizations += 1
@@ -52,6 +57,9 @@ def interview_values(**overrides):
         "D22": "2025-03", "B30": "2025-09",
         "MX01_DEP": "NO", "MX01_ACT": "NO",
         "MX02_DEP": "YES", "MX03_DEP": "YES", "MX03_ACT": "YES",
+        "E04": "NO",
+        "F08": "NO",
+        "SEA01": "NO", "PP01": "NO", "REM01": "UNSURE", "REM02": "UNSURE",
     })
     for suffix in ("DEP", "ACT"):
         for base in ("A01", "A02", "A03", "A04", "A05"):
@@ -71,26 +79,37 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     "route_complete", "statuses", "missing_information", "differential"):
             self.assertEqual(actual.get(key), expected.get(key), key)
         for feature in ("anxious_distress", "mixed_features"):
-            for key, value in expected[feature].items():
-                if key != "items":  # Raw/evidence wording differs from the offline replay.
+            for key, value in expected.get(feature, {}).items():
+                if key != "items":  # Item evidence is also checked in consolidated specifiers.
                     self.assertEqual(actual[feature].get(key), value, f"{feature}.{key}")
         for key, criterion in expected["criteria"].items():
             for finding, value in criterion.items():
                 if finding == "evidence_hash":
-                    # Hashes intentionally include raw/source audit details, which
-                    # differ between direct normalized replay and an HTTP answer.
+                    # Audit hashes are request-specific; compare the clinical findings.
                     continue
                 if isinstance(value, (str, bool, int, float)) or value is None:
                     self.assertEqual(actual["criteria"][key].get(finding), value, f"{key}.{finding}")
         for key in ("presence", "during_activation_state", "during_depression_state", "outside_mood_state",
                     "competing_explanation_status", "blocks_bipolar_ii", "missing_information",
                     "contradictory_evidence"):
-            self.assertEqual(actual["psychosis_timing"].get(key), expected["psychosis_timing"].get(key), key)
+            self.assertEqual(actual.get("psychosis_timing", {}).get(key), expected.get("psychosis_timing", {}).get(key), key)
 
-    async def run_interview(self, values, expected_primary, expected_suffix="", review=None, expected_demo=None):
+        # Published traces now come from HTTP, so also compare the complete
+        # feature projections, excluding request-specific audit hashes/times.
+        def stable(value):
+            if isinstance(value, dict):
+                return {k: stable(v) for k,v in value.items() if k not in {"evidence_hash", "context_hash", "reviewed_at", "causality_evidence_hash"}}
+            if isinstance(value, list):
+                return [stable(v) for v in value]
+            return value
+        for key in ("course_assessment", "depressive_details", "specifiers", "context_specifiers", "psychotic_features", "module_routes", "assessed_activation_episode", "remission_assessment", "depressive_period_explanation"):
+            self.assertEqual(stable(actual.get(key)), stable(expected.get(key)), key)
+
+    async def run_interview(self, values, expected_primary, expected_suffix="", review=None, expected_demo=None, expected_patient_suffix=None):
         patient = SimpleNamespace(id="synthetic-patient", role="patient", name="Synthetic Patient")
         doctor = SimpleNamespace(id="synthetic-doctor", role="clinician", name="Synthetic Doctor")
         language = OfflineLanguageClient()
+        language.scripted = values.get("__responses", {})
         sid = None
         with (
             TemporaryDirectory() as directory,
@@ -112,6 +131,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(SESSIONS[sid].mood_route_version, CURRENT_MOOD_ROUTE)
                     self.assertEqual(SESSIONS[sid].current_qid, "M00")
                     seen = []
+                    trace = []
                     resumed = False
                     while not body["done"]:
                         session = SESSIONS[sid]
@@ -120,23 +140,33 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                             demo_step = expected_demo["steps"][len(seen)]
                             self.assertEqual(qid, demo_step["id"], "Demo question order")
                             self.assertIn(demo_step["text"], body["assistant"], qid)
+                            if demo_step.get("prompt"):
+                                self.assertEqual(demo_step["prompt"], body["assistant"], qid)
                             self.assertEqual(body["chips"], [label for label, _ in demo_step["options"]], qid)
                             self.assertEqual(body["module"]["title"], demo_step["category"], qid)
+                        self.assertEqual(body["chips"], [label for label, _ in chip_options_for(qid)], qid)
                         module = module_spec_for_qid(qid)
                         active_count = sum(item in session.required_ids() for item in (module or {}).get("qids", []))
                         self.assertEqual(body["module"]["question_count"], active_count, f"Module count at {qid}")
                         self.assertNotIn(qid, seen, f"Question repeated in HTTP flow: {qid}")
                         seen.append(qid)
-                        self.assertLess(len(seen), 120, "Interview did not terminate")
+                        self.assertLess(len(seen), 200, "Interview did not terminate")
                         self.assertIn(qid, values, f"Unexpected question {qid}")
                         desired = values[qid]
-                        if MVP_QUESTIONS[qid].answer_kind == AnswerKind.FREE_TEXT:
+                        if qid in values.get("__responses", {}):
+                            reply = values["__responses"][qid]["raw"]
+                        elif MVP_QUESTIONS[qid].answer_kind == AnswerKind.FREE_TEXT:
                             reply = desired
                         else:
                             options = [label for label, value in chip_options_for(qid) if value == desired]
                             self.assertTrue(options, f"No button mapping for {qid}={desired}")
                             reply = options[0]
                             self.assertIn(reply, body["chips"])
+                        trace.append(dict(id=qid, text=patient_facing_text(qid, lifetime_mania_period=session.answers.get("B27", {}).get("value") == "YES"),
+                                          prompt=body["assistant"], category=module["title"],
+                                          options=list(chip_options_for(qid)), selected=reply, value=desired,
+                                          feature=MVP_QUESTIONS[qid].feature,
+                                          scope=MVP_QUESTIONS[qid].metadata.get("episode_scope", "")))
                         response = await client.post("/api/session/message", json={
                             "session_id": sid, "text": reply, "want_chips": True,
                         })
@@ -144,6 +174,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                         body = response.json()
                         self.assertEqual(body["session"]["id"], sid)
                         session = SESSIONS[sid]
+                        trace[-1]["stored"] = deepcopy(session.answers[qid])
                         if qid not in {"D22", "B30"}:
                             self.assertEqual(session.answers[qid]["value"], desired, qid)
                         if qid == "MEDC01_ACT" and not resumed and not body["done"]:
@@ -158,6 +189,8 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(len(SESSIONS[sid].turns), turn_count)
                             resumed = True
                     self.assertTrue(body["session"]["complete"])
+                    if expected_primary is None:
+                        expected_primary = body["session"]["diagnosis"]
                     self.assertEqual(body["session"]["diagnosis"], expected_primary)
                     session = SESSIONS[sid]
                     self.assertEqual(session.diagnosis_report["primary"], expected_primary)
@@ -166,7 +199,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                         self.assert_demo_report(session.diagnosis_report, expected_demo["report"])
                     if expected_suffix:
                         self.assertIn(expected_suffix, session.diagnosis_report["diagnosis_label"])
-                        self.assertIn(expected_suffix, body["session"]["patient_summary"])
+                        self.assertIn(expected_patient_suffix or expected_suffix, body["session"]["patient_summary"])
                     progress = await client.get("/api/patient/progress", params={"session_id": sid})
                     self.assertEqual(progress.status_code, 200, progress.text)
                     self.assertTrue(progress.json()["complete"])
@@ -176,6 +209,8 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(record.json()["record"]["mvp_cds"]["primary"], expected_primary)
                     packet = await client.get(f"/api/clinician/session/{sid}/packet.json")
                     self.assertEqual(packet.status_code, 200, packet.text)
+                    before_review = deepcopy(session.diagnosis_report)
+                    patient_summary = body["session"].get("patient_summary")
                     if review:
                         await review(client, session)
                         updated = await client.get(f"/api/clinician/session/{sid}/record")
@@ -197,38 +232,47 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     saved = json.loads((Path(directory) / "notes.json").read_text())
                     self.assertIn(sid, saved["by_session"])
                     self.assertEqual(len(saved["by_session"][sid]["transcript"]), len(session.turns))
-                    return {"questions": len(seen), "resumed": resumed}
+                    return {"questions": len(seen), "resumed": resumed, "steps": trace, "report": before_review, "reviewed_report": deepcopy(session.diagnosis_report), "patient_summary": patient_summary}
             finally:
                 if sid:
                     SESSIONS.pop(sid, None)
                     RECORD_CACHE.pop(sid, None)
 
     async def test_all_published_demo_scenarios_match_live_http_pathway(self):
-        page = (Path(__file__).resolve().parents[2] / "public/bipolar-feature-demo.html").read_text()
+        page = (Path(__file__).resolve().parents[2] / "public/mood-module-testing.html").read_text()
         data = json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', page, re.S).group(1))
-        self.assertEqual(len(data["scenarios"]), 16)
+        self.assertGreaterEqual(len(data["scenarios"]), 100)
         for scenario in data["scenarios"]:
             with self.subTest(scenario=scenario["title"]):
                 values = {step["id"]: step["value"] for step in scenario["steps"]}
+                values["__responses"] = scenario.get("responses", {})
                 async def review(client, session):
                     if not scenario["after"]:
                         return
-                    demo_review = scenario["after"]["review"]
-                    payload = {key: demo_review[key] for key in ("decision", "rationale")}
-                    if demo_review.get("episode_scope"):
-                        payload.update(episode_scope=demo_review["episode_scope"], source="substance",
-                                       evidence_hash=session.mood_assessment()["episode_exclusions"]["assessed_depression"]["evidence_hash"])
-                        endpoint = "causality-review"
-                    else:
-                        payload.update(timing_findings={}, evidence_hash=session.mood_assessment()["psychosis_timing"]["evidence_hash"])
-                        endpoint = "psychosis-review"
-                    response = await client.post(f"/api/clinician/session/{session.id}/{endpoint}", json=payload)
-                    self.assertEqual(response.status_code, 200, response.text)
+                    from mood_demo_reviews import apply_actions
+                    await apply_actions(client, session, scenario["actions"])
                     self.assert_demo_report(session.diagnosis_report, scenario["after"]["report"])
                 await self.run_interview(values, scenario["report"]["primary"], review=review, expected_demo=scenario)
 
     async def test_clear_bipolar_ii(self):
         await self.run_interview(interview_values(), "Bipolar II", "current episode depressed")
+
+    async def test_recurrent_mdd_course_through_live_questions(self):
+        await self.run_interview(interview_values(
+            B01="NO", E04="YES", E01=2, E02="YES", E03="AT_LEAST_TWO_MONTHS",
+        ), "MDD", "recurrent", expected_patient_suffix="separate qualifying depressive episodes")
+
+    async def test_distress_without_functional_impairment_supports_mdd(self):
+        await self.run_interview(interview_values(
+            B01="NO", F07="NONE_OR_MINIMAL", F08="YES",
+        ), "MDD", "single episode", expected_patient_suffix="significant emotional distress")
+
+    async def test_seasonal_and_peripartum_positive_screens_complete_without_auto_confirmation(self):
+        await self.run_interview(interview_values(
+            B01="NO", SEA01="YES", SEA02="YES", SEA03="YES",
+            SEA04="Low periods in winter, improving in spring across several years",
+            PP01="YES", PP02="POSTPARTUM", PP03="Six weeks after delivery",
+        ), "MDD", "single episode", expected_patient_suffix="one qualifying depressive episode")
 
     async def test_bipolar_ii_with_mixed_features_and_anxious_distress(self):
         values = interview_values(MX01_DEP="YES", MX_B05_DEP="PRESENT", MX_B06_DEP="PRESENT",

@@ -10,8 +10,9 @@ def _value(answers: dict, qid: str):
 
 def _existing_overlap_hint(answers: dict, scope: str) -> bool:
     if scope == "assessed_depression":
-        energy = answers.get("D03") or {}
-        return isinstance(energy, dict) and str(energy.get("raw") or energy.get("evidence") or "").strip().lower() == "unusually high"
+        from .depressive_details import collect_details
+        energy = collect_details(answers)["D03"]["findings"]["energy_direction"]
+        return energy["value"] == "INCREASED" and not energy["conflict"]
     if _value(answers, "B23") == "CURRENT" and _value(answers, "D21") == "CURRENT":
         return any(_value(answers, qid) == "PRESENT" for qid in MIXED_SYMPTOMS["ACT"])
     return False
