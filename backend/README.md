@@ -4,6 +4,237 @@ FastAPI service for the mood pre-consult. The live interview is the Mood MVP in 
 
 Nothing here diagnoses. Outputs are provisional and keep the question ids they came from.
 
+New interviews use `pdd_chronic_impact_v1`. PDD01 separately asks whether
+mood was low, sad or empty for most of
+the day, more days than not throughout a sustained period. Known ages under 18
+receive wording that also permits persistent irritability; adult and unknown-age
+wording assesses depressed mood only. Both frequency dimensions must be
+established; duration alone such as “depressed for years” remains uncertain.
+The normalizer records only the current question's answer and quoted evidence.
+
+`chronic_mood` in the report, clinician CDS and packet exposes supported,
+absent, uncertain or not-assessed frequency, the question/evidence and age scope
+at assessment. These survive save/reload. This finding does not change MDE
+counts, establish chronic duration, or diagnose PDD. Existing saved interviews retain their original route;
+safety interruptions and urgent stops retain precedence. No QIDS intake is added.
+
+Supported PDD01 frequency
+opens one conditional PDD02 duration question unless its own quoted reply
+already resolves the timeline. Negative/uncertain frequency skips PDD02.
+The duration answer stays verbatim; the model does not turn vague history into
+an estimated day count. Explicit durations, numeric ranges, years-and-months
+durations and ISO date intervals are interpreted conservatively. Approximate,
+conflicting, other-period or unsupported date wording remains unresolved for
+clinician review. A supplied range crossing the cutoff remains unresolved.
+
+`chronic_mood.duration` records the original timeline, bounded interpretation,
+source question, age, required years and met/below-threshold/unresolved status.
+Adults require two years and known ages under 18 one year; missing age never
+defaults to adult. Dated intervals use calendar anniversaries. M03 and D20
+remain separate and never establish this duration. A reference date in Indian
+local time is saved for “since” timelines, so reloading does not change their
+duration. Explicit duration in PDD01 is reused; PDD02 becomes stale if the
+parent answer changes. UNSURE remains answered, without repeated questioning.
+Frequency-only and duration-only saved interviews keep their original routes. These two findings
+do not establish the remaining PDD criteria or change episode diagnoses.
+
+Safety (D18 and any indicated
+ladder) and the existing lifetime-mania priority run before chronic anchors.
+PDD01/PDD02 move ahead of the depressive symptom questions; no question ID is
+added for associated chronic features. When chronic frequency and age-adjusted
+duration are supported, D03/D04/D10/D12/D14 receive an `answer_form` in the
+patient session payload. Otherwise their original episode-focused wording and
+chips remain. Existing saved routes retain their original sequence and controls.
+
+The paired controls record the particular depressive period separately from
+the chronic low-mood pattern. Episode positives retain nearly-every-day wording;
+chronic choices refer to symptoms while feeling low. The D14 turn separately
+records episode worthlessness/guilt, chronic low self-esteem and chronic
+hopelessness. Neither chronic self-view item supplies the episode symptom.
+Sleep/appetite/energy direction details remain episode-specific and use the
+existing details machinery. Insomnia patterns do not imply reduced total sleep.
+The shared controls include uncertainty; unresolved details stay in clinician
+review without another symptom turn. No second PDD symptom interview is introduced.
+
+Exact form replies are deterministic readable labels, with independently quoted
+`chronic_features` in each existing question payload. Typed answers use a scoped
+schema; ambiguous period attribution remains unknown. `chronic_mood.associated_features`
+counts only the six PDD domains, with two required and explicit unknown bounds.
+Original single-period answers never become chronic evidence. Changed chronic
+anchors invalidate the chronic sidecar while retaining episode findings for
+review. Full form evidence, scope hashes and current controls survive reload.
+Both patient intake screens render the controls; the clinician view and packet
+show the six findings separately.
+
+After the shared symptom turns, supported chronic mood and duration open one
+PDD03 question about the LONGEST interval entirely free of the chronic mood
+and associated symptoms within the assessed span. Negative/uncertain chronic
+mood, insufficient/uncertain duration and older saved routes skip this branch.
+Explicit longest fully symptom-free evidence in PDD01/PDD02 is reused with its
+original source instead of inventing an answer to PDD03. A labeled gap clause
+is separated from total chronic duration while the complete original timeline
+is preserved. E03 keeps its shortest-MDE-recovery wording, scope and boundary.
+
+`chronic_mood.persistence` exposes the reported interval, bounded interpretation,
+evidence, conflicts and met/not-met/unresolved state. Exactly two months is
+allowed; a longer interval does not meet persistence for that assessed span.
+This calls for clinician timeline review rather than automatically excluding
+all lifetime PDD or rerouting to MDD. Improvement, residual symptoms and lack
+of a full MDE do not establish a fully symptom-free interval. Near-cutoff day
+counts without dates remain unresolved because two calendar months vary in
+length. ISO date intervals use calendar month boundaries. Ranges, open bounds
+and uncertainty are retained; a valid narrower range can clarify earlier
+uncertainty, while conflicting evidence stays visible for review.
+
+PDD03 uses verbatim text and approved chip labels without a model estimating
+its duration. Its reference date and evidence hash survive reload. Changed
+chronic anchors or associated findings invalidate the interval; changes to an
+unrelated episode-only answer do not. An uncertain gap answer is not repeatedly
+asked. The clinician view and packet display persistence alongside the earlier
+criteria.
+
+F07/F08 reuse the paired controls to collect impact in both periods when chronic
+mood and age-adjusted duration are established. Without that context, their
+original episode wording and chips remain. No extra question ID or interview
+turn is added. F07 retains minimal/clear-but-manageable/major/uncertain function
+levels; F08 retains significant-distress yes/no/unsure. Each row explicitly ties
+impact to that period's mood and related symptoms. These impact findings have
+no nearly-every-day frequency requirement and never increase symptom counts.
+
+`chronic_mood.impact` exposes separate, quoted chronic functioning and distress
+findings plus the three-valued OR shared with the existing MDE impact gate.
+Either positive resolves the criterion; both explicit negatives are required
+for a negative result. Unknown or unasked findings stay distinct. Episode
+answers never fill the chronic sidecar, nor does chronic impact satisfy an MDE
+gate. Typed replies require period-specific mood/symptom attribution; generic
+or unrelated problems alone remain unresolved. Exact form labels are handled
+deterministically through the existing normalizer and patient controls.
+
+Impact is stored in `chronic_impact` sidecars with their own context hash, kept
+separate from the six associated domains. Chronic-anchor or associated-symptom
+changes invalidate these sidecars while retaining episode answers for review.
+Changing impact alone does not invalidate the earlier gap finding. Full quotes,
+scope, current controls and criterion state survive save/reload. Older saved
+routes retain their original F07/F08 controls. The clinician view and packet
+show chronic impact separately.
+
+The `pdd_mde_course_v1` route adds one conditional PDD04 course question
+after existing episode-history questions, when chronic mood and age-adjusted
+duration are established. It also runs when no full MDE qualifies and alongside
+an established MDE. Earlier saved routes retain their original questions.
+Existing current-period MDE criteria constrain the choices; lifetime episode
+counts and recovery answers are preserved as supporting history without being
+mistaken for evidence about the course window.
+
+`chronic_mood.course_assessment` distinguishes pure dysthymic, persistent full
+MDE, and intermittent MDE with or without a current episode. The review window
+is the preceding two years, separate from the age-adjusted minimum chronic
+duration. Intermittent course with a current episode requires a reported stretch
+of at least eight weeks below full MDE threshold; residual chronic symptoms can
+remain. This is different from PDD03's completely symptom-free intervals.
+Historical windows, short or unclear breaks and uncertainty stay unresolved.
+The definitions follow the [government-hosted SCID instrument](https://www.reginfo.gov/public/do/DownloadDocument?objectID=163084301).
+
+The existing MDE evaluator independently establishes current status only when
+the assessed period is current. A past episode never establishes current absence
+or presence. Without that independent finding, course remains patient-reported
+and requires targeted clinician validation. Contradictions retain both findings
+and leave course unresolved. Exact form choices use readable labels without a
+model; vague chronic-duration language cannot establish a course pattern.
+The complete question, evidence, saved review window and context hash survive
+reload; changed episode or chronic anchors reopen the course assessment.
+Clinician CDS, the doctor view and packet expose the course separately from
+single/recurrent MDD. This overlay does not assign a PDD diagnosis/code or alter
+the primary episode diagnosis. Bipolar/psychosis/causality exclusions and
+clinician validation remain required before a PDD conclusion.
+
+The `pdd_result_adjustment_v1` route adds a consolidated
+`pdd_assessment` with criterion states, original timeline evidence, course,
+missing information, alternative pathways and explicit pending clinician review.
+Core support produces a PDD candidate, not a confirmed diagnosis/code. Failure
+of an assessed core criterion is separate from missing or uncertain evidence.
+Lifetime mania/hypomania, psychosis outside mood and causal alternatives retain
+their existing pathways. Episode-specific negative exclusions cannot clear the
+full chronic period. `diagnostic_completion` distinguishes finished interview
+answers from diagnostic validation. Onset, severity, remission and PDD-specific
+specifiers remain explicitly deferred/not assessed (point 7).
+
+ST01 asks whether the low-mood symptoms developed in response to an identifiable
+stressor. No/unsure skips follow-ups, with uncertainty preserved. Yes opens ST02
+(event, onset dates/wording, prior symptoms and explicit attribution to previously
+assessed periods/impact) and ST03 (whether the stressor OR its consequences
+continue). ST04 appears only if both have ended, collecting the end timeline and
+post-stressor symptom persistence. This adds one gate and at most three
+follow-up turns, with no repeated depression symptom inventory. Earlier saved
+routes keep their original question set.
+
+Stressor forms use readable text/select fields in the existing patient control.
+Exact form replies normalize deterministically; natural replies retain quoted
+evidence without invented dates or timing categories. Explicit dates are checked
+against selected onset/persistence categories using calendar boundaries; conflicts,
+future dates, approximate wording and uncertainty stay visible. Full form text,
+typed fields, reference dates and dependency hashes survive reload. Changed
+stressor/period anchors reopen dependent turns and retain earlier evidence.
+
+`adjustment_assessment` checks DSM-based reported onset within three months and
+the six-month boundary after BOTH stressor and consequences end. Ongoing
+consequences are handled separately. These boundaries follow the
+[Veterans Affairs Canada DSM-based guideline](https://www.veterans.gc.ca/en/mental-and-physical-health/mental-health-and-wellness/compensation-illness-or-injury/disability-benefits/entitlement-eligibility-guidelines/az-index/adjustment-disorder).
+Existing functional impairment is reused only after explicit same-reaction
+attribution. Generic significant distress is not automatically disproportionate
+distress. A stressor alone never creates an adjustment diagnosis/differential;
+supported timing, continuing/ended course and attributed impairment can produce
+a consideration for clinician review. Current mood criteria, exacerbation of
+pre-existing symptoms, culturally/contextually disproportionate distress,
+normal bereavement/prolonged grief and relevant trauma explanations still need
+clinician adjudication. A chronic reaction is recorded separately; an adjustment
+route is never marked ready before competing explanations are resolved. No
+automatic adjustment diagnosis/code or replacement of MDD/PDD evidence occurs.
+Clinician CDS, doctor view and packet expose both assessments; patient completion
+text makes pending review clear and does not expose a PDD/adjustment code.
+
+The current `pdd_chronic_review_v1` route completes the requested age, chronic
+exclusion and adjustment review integration. Existing saved route versions keep
+their earlier questions and controls. AGE01 collects completed age only when it
+is unavailable; the start endpoint also accepts validated demographic age and
+can derive it from a recorded profile birth date. Invalid ages are rejected,
+unknown ages never default to adult, and the recorded age survives reload before
+PDD01 so adolescent wording remains correct.
+
+SUB01_DEP/MED01_DEP/MEDC01_DEP reuse their existing interview turns with separate
+episode and chronic exposure rows plus a verbatim chronic timing field. Each
+episode value continues to drive only its own causal follow-ups. Chronic-only
+exposure never becomes an episode exposure or a causal conclusion. P03 clarifies
+that outside-mood experiences means outside the longer-term mood pattern too.
+Clinicians use the existing causality-review controls with `chronic_pattern`
+scope for substance, medication, medical and competing psychotic explanations.
+Those findings resolve the corresponding PDD exclusion states. Episode-only
+causality cannot automatically exclude the entire chronic pattern, and episode
+reviews cannot clear it. Reviews require a clinician, ownership, a rationale,
+matching evidence hash and confirmed persistence; changed evidence invalidates
+them. Patient evidence and clinician findings remain separate in CDS and packets.
+
+The adjustment panel supports SUPPORTED/NOT_SUPPORTED/DEFER determinations.
+Supporting adjustment requires explicit onset/continuation findings, identified
+stressor, reaction duration, clinical significance, no better explanation,
+non-exacerbation and grief/trauma review. Existing full mood criteria attributed
+to the same reaction must be reconciled first. Clinician timing corrections are
+kept alongside original patient findings. The reaction's own duration and
+clinician chronicity determination are separate from PDD's age-adjusted minimum.
+A supported chronic reaction enables the adjustment alternative route. Reviews
+survive reload and go stale after changes in patient evidence or relevant
+competing-explanation reviews. This does not confirm PDD or alter the existing
+primary episode diagnosis; the separate PDD confirmation workflow remains out
+of scope by request.
+
+PDD04 typed interval checking compares bounded durations with the existing
+eight-week requirement: twelve weeks, 56 days and clearly sufficient ranges can
+support the interval, while short, negated, approximate, crossing-cutoff or
+unattributed durations remain unresolved. Separate shorter intervals are never
+summed. Chronic symptom and impact labels for children/adolescents explicitly
+include persistent irritability, with episode rows remaining separately scoped.
+Safety-policy changes, point 7 and QIDS intake remain outside this update.
+
 The Bipolar I mania duration gate follows the supplied reference: at least seven
 days **or** hospitalization **or** psychosis during the assessed activation period.
 The severity exceptions can satisfy duration when it is short or unknown; mood

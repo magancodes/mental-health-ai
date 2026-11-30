@@ -52,6 +52,7 @@ def cds_from_session(
     """Build CDS with trail ordered as questions were shown to the patient."""
     return build_clinician_cds(
         session.answers,
+        patient_age=session.patient_age,
         mood_route_version=session.mood_route_version,
         causality_reviews=session.causality_reviews,
         safety_trigger=safety_trigger

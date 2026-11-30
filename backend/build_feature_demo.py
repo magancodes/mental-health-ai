@@ -17,8 +17,8 @@ from karma.causality import evidence_hash, scoped_evidence_hash
 
 def base_values():
     values = dict(M00="I've been feeling low", M03=14, D19="YES", D20="YES",
-                  D21="CURRENT", F07="CLEAR_BUT_MANAGEABLE", B01="YES", B03=4,
-                  B26="NO", B27="YES", B28="The high-energy period in June 2024, when work and relationships were seriously disrupted.",
+                  D21="CURRENT", F07="CLEAR_BUT_MANAGEABLE", B01="YES", B03=4, PDD01="NO", PDD02="UNSURE", PDD03="UNSURE", PDD04="UNSURE", ST01="NO",
+                  AGE01="UNSURE", ST02="UNSURE",ST03="UNSURE",ST04="UNSURE", B26="NO", B27="YES", B28="The high-energy period in June 2024, when work and relationships were seriously disrupted.",
                   B04="YES", B29="YES", B23="PAST", B25="NO", P01="ABSENT",
                   D22="2025-03", B30="2025-09", MX01_DEP="NO", MX01_ACT="NO",
                   MX02_DEP="YES", MX03_DEP="YES", MX03_ACT="YES", E04="NO", F08="NO", SEA01="NO", PP01="NO",
@@ -46,6 +46,22 @@ def base_values():
 
 
 def explanation(qid):
+    if qid=="AGE01":
+        return "Collects completed age only when demographics are unavailable. Age changes both chronic duration requirements and child/adolescent wording; uncertainty never defaults to adult."
+    if qid in {"SUB01_DEP","MED01_DEP","MEDC01_DEP"}:
+        return "When chronic mood and duration are established, this same turn captures episode exposure and chronic exposure separately, with timing evidence. Chronic-only exposure never becomes episode exposure or proves causation. Clinicians review the whole chronic period separately."
+    if qid in {"D03","D04","D10","D12","D14","F07","F08"}:
+        return "With an established chronic pattern, existing controls collect episode and chronic findings separately in one turn. Otherwise the original episode-only question remains. The six PDD symptom domains and attributable impact never substitute for MDE counts."
+    if qid in {"ST01","ST02","ST03","ST04"}:
+        return "Checks stressor-related onset and continuation only when indicated; competing explanations and any adjustment diagnosis require clinician review."
+    if qid == "PDD04":
+        return "Separates pure dysthymic, persistent MDE and intermittent MDE courses, with explicit two-year timing. Reuses current MDE evaluation without requiring an MDD primary label."
+    if qid == "PDD03":
+        return "Records the longest interval entirely free of chronic mood and associated symptoms. Exactly two months is allowed; E03's shortest MDE recovery interval is separate."
+    if qid == "PDD02":
+        return "Asks for chronic duration only after supported frequency and unresolved timeline; preserves uncertainty and applies an age-adjusted threshold without diagnosing PDD."
+    if qid == "PDD01":
+        return "Records most-of-day, more-days-than-not mood frequency across a sustained period; does not establish chronic duration or diagnose PDD."
     if qid == "B26":
         return "Immediately follows the existing safety sequence. YES or UNSURE opens period identification. A positive screen alone does not establish mania."
     if qid in {"B27", "B28"}:
@@ -221,6 +237,38 @@ add("Remission · recovery duration reused", "The typed recovery answer contains
     dict(B26="YES",B03=14,B20="PRESENT",B23="PAST",D01="ABSENT",D02="ABSENT",REM01="MOSTLY_USUAL",
          __responses={"REM01":{"value":"MOSTLY_USUAL", "raw":"Mostly back to normal for three months", "details":{"recovery_duration":{"value":"for three months","evidence":"for three months"}}}}),"Bipolar I")
 
+from mood_demo_chronic_cases import add_chronic_cases
+add_chronic_cases(add)
+
+
+def demo_reply(session,qid,values):
+    from karma.chronic_features import period_answer_form,serialize_form,parse_form_reply
+    value=values[qid]
+    scripted=values.get("__responses",{}).get(qid)
+    form=period_answer_form(qid,session.answers,session.mood_route_version,session.patient_age)
+    if scripted:
+        return scripted["raw"],value,{"details":scripted.get("details")},form
+    if form:
+        selections={}
+        for field in form["fields"]:
+            key=field["id"]
+            if form.get("kind")=="adjustment":
+                selections[key]=values["__stressor"][qid][key]
+            elif form.get("kind")=="exposure":
+                selections[key]=value if key=="episode" else values.get("__chronic_exposure",{}).get(qid,{}).get(key,"None" if key=="timeline" else "NO")
+            elif form.get("kind")=="course":
+                selections[key]=value
+            elif key=="episode":
+                selections[key]=next(o["value"] for o in field["options"] if o.get("episode_value")==value)
+            else:
+                selections[key]=values.get("__chronic_impact",{}).get(key,"NONE_OR_MINIMAL" if key=="functioning" else "NO") if form.get("kind")=="impact" else values.get("__chronic",{}).get(key,"ABSENT")
+        reply=serialize_form(form,selections)
+        result=parse_form_reply(form,reply)
+        return reply,result["normalized"],result,form
+    options=list(chip_options_for(qid))
+    return next((label for label,normalized in options if normalized==value),str(value)),value,{},None
+
+
 def build(*, publish_seed=True):
     scenarios = []
     seen = set()
@@ -230,19 +278,19 @@ def build(*, publish_seed=True):
         steps = []
         while qid := session.next_question_id():
             assert len(steps) < 200 and qid not in [s["id"] for s in steps], qid
-            value = values[qid]
-            scripted = values.get("__responses", {}).get(qid)
-            options = list(chip_options_for(qid))
-            selected = scripted["raw"] if scripted else next((label for label, normalized in options if normalized == value), str(value))
-            text = patient_facing_text(qid, lifetime_mania_period=values["B26"] != "NO" and values["B27"] == "YES")
+            selected,value,extra,form=demo_reply(session,qid,values)
+            options = [] if form else list(chip_options_for(qid))
+            text = patient_facing_text(qid, lifetime_mania_period=values["B26"] != "NO" and values["B27"] == "YES",patient_age=session.patient_age,answers=session.answers,mood_route_version=session.mood_route_version)
             spec = MVP_QUESTIONS[qid]
             module = module_spec_for_qid(qid)
             assert module, qid
             steps.append(dict(id=qid, text=text, category=module["title"], options=options,
                               selected=selected, value=value, feature=spec.feature,
+                              answer_form=form,
                               scope=spec.metadata.get("episode_scope", ""), processing=explanation(qid)))
             seen.add(qid)
-            session.store_normalized_answer(qid, normalized=value, raw=selected, asked=text, source="fictional_demo", details=scripted.get("details") if scripted else None)
+            session.store_normalized_answer(qid,normalized=value,raw=selected,evidence=extra.get("evidence",selected),asked=text,source="fictional_demo",
+                **{key:extra.get(key) for key in ("details","chronic_features","chronic_impact","chronic_exposure","adjustment_details")})
             session.update_clinical_state()
         report = session.finalize_diagnosis()
         if expected:

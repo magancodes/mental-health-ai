@@ -44,6 +44,7 @@ class AnswerKind(str, Enum):
     EXPOSURE_RESPONSE = "exposure_response"
     EPISODE_COUNT = "episode_count"
     RECOVERY_INTERVAL = "recovery_interval"
+    PDD_COURSE = "pdd_course"
 
     # Integer number of days where possible
     DURATION_DAYS = "duration_days"
@@ -493,8 +494,24 @@ MDD_DISTRESS_ROUTE = "mdd_distress_v1"
 MDD_DETAILS_ROUTE = "mdd_details_v1"
 MDD_CONTEXT_ROUTE = "mdd_context_specifiers_v1"
 MOOD_EPISODE_ROUTE = "mood_episode_state_v1"
-CURRENT_MOOD_ROUTE = MOOD_EPISODE_ROUTE
-MDD_CONTEXT_ROUTES = {MDD_CONTEXT_ROUTE, MOOD_EPISODE_ROUTE}
+PDD_FREQUENCY_ROUTE = "pdd_mood_frequency_v1"
+PDD_DURATION_ROUTE = "pdd_chronic_duration_v1"
+PDD_FEATURES_ROUTE = "pdd_shared_symptoms_v1"
+PDD_GAPS_ROUTE = "pdd_longest_gap_v1"
+PDD_IMPACT_ROUTE = "pdd_chronic_impact_v1"
+PDD_COURSE_ROUTE = "pdd_mde_course_v1"
+PDD_RESULT_ROUTE = "pdd_result_adjustment_v1"
+PDD_REVIEW_ROUTE = "pdd_chronic_review_v1"
+PDD_RESULT_ROUTES = {PDD_RESULT_ROUTE, PDD_REVIEW_ROUTE}
+PDD_COURSE_ROUTES = {PDD_COURSE_ROUTE, *PDD_RESULT_ROUTES}
+PDD_IMPACT_ROUTES = {PDD_IMPACT_ROUTE, *PDD_COURSE_ROUTES}
+PDD_GAPS_ROUTES = {PDD_GAPS_ROUTE, *PDD_IMPACT_ROUTES}
+PDD_FEATURES_ROUTES = {PDD_FEATURES_ROUTE, *PDD_GAPS_ROUTES}
+PDD_DURATION_ROUTES = {PDD_DURATION_ROUTE, *PDD_FEATURES_ROUTES}
+PDD_FREQUENCY_ROUTES = {PDD_FREQUENCY_ROUTE, *PDD_DURATION_ROUTES}
+MOOD_EPISODE_ROUTES = {MOOD_EPISODE_ROUTE, *PDD_FREQUENCY_ROUTES}
+CURRENT_MOOD_ROUTE = PDD_REVIEW_ROUTE
+MDD_CONTEXT_ROUTES = {MDD_CONTEXT_ROUTE, *MOOD_EPISODE_ROUTES}
 MDD_DETAILS_ROUTES = {MDD_DETAILS_ROUTE, *MDD_CONTEXT_ROUTES}
 MDD_DISTRESS_ROUTES = {MDD_DISTRESS_ROUTE, *MDD_DETAILS_ROUTES}
 MDD_COURSE_ROUTES = {MDD_COURSE_ROUTE, *MDD_DISTRESS_ROUTES}
@@ -957,6 +974,32 @@ REMISSION_QUESTIONS["REM01"] = REMISSION_QUESTIONS["REM01"].model_copy(update={"
     + REMISSION_QUESTIONS["REM01"].text})
 
 MVP_QUESTIONS: dict[str, QuestionSpec] = {
+    "AGE01": _make_spec("AGE01",block=QuestionBlock.ENTRY,answer_kind=AnswerKind.FREE_TEXT,
+        feature="assessment_age_years",metadata={"value_type":"age_years"}),
+    **{qid: _make_spec(qid, block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.TRI_STATE if qid in {"ST01","ST03"} else AnswerKind.FREE_TEXT,
+        allowed_values=TRI_STATE_VALUES if qid in {"ST01","ST03"} else (),
+        feature={"ST01":"stressor_reaction_screen","ST02":"stressor_onset_evidence","ST03":"stressor_consequences_ongoing","ST04":"post_stressor_persistence"}[qid],
+        metadata={"stressor_assessment":True}) for qid in ("ST01","ST02","ST03","ST04")},
+    "PDD04": _make_spec(
+        "PDD04", block=QuestionBlock.DEPRESSION, answer_kind=AnswerKind.PDD_COURSE,
+        feature="chronic_mde_course_pattern",
+        allowed_values=("PURE_DYSTHYMIC", "PERSISTENT_MDE", "INTERMITTENT_CURRENT", "INTERMITTENT_NO_CURRENT", "SHORT_OR_UNCLEAR_BREAKS", "EARLIER_WINDOW", "UNSURE"),
+        metadata={"pdd_course": True},
+    ),
+    "PDD03": _make_spec(
+        "PDD03", block=QuestionBlock.DEPRESSION, answer_kind=AnswerKind.FREE_TEXT,
+        feature="longest_chronic_symptom_free_interval", metadata={"pdd_longest_gap": True},
+    ),
+    "PDD02": _make_spec(
+        "PDD02", block=QuestionBlock.DEPRESSION, answer_kind=AnswerKind.FREE_TEXT,
+        feature="chronic_mood_duration", metadata={"pdd_duration": True},
+    ),
+    "PDD01": _make_spec(
+        "PDD01", block=QuestionBlock.DEPRESSION,
+        answer_kind=AnswerKind.TRI_STATE, allowed_values=TRI_STATE_VALUES,
+        feature="chronic_mood_frequency", metadata={"pdd_frequency_only": True},
+    ),
     **REMISSION_QUESTIONS,
     **CONTEXT_SPECIFIER_QUESTIONS,
     **DETAIL_QUESTIONS,
@@ -1159,8 +1202,26 @@ SOFT_PATIENT_ASK: dict[str, str] = {
 }
 
 
-def patient_facing_text(qid: str, *, lifetime_mania_period: bool = False) -> str:
+def patient_facing_text(qid: str, *, lifetime_mania_period: bool = False, patient_age: int | None = None, answers=None, mood_route_version=None) -> str:
     """What the patient hears for an MVP question id."""
+    if qid=="P03" and mood_route_version==PDD_REVIEW_ROUTE and answers is not None:
+        from .chronic_features import chronic_established
+        if chronic_established(answers,patient_age):
+            return get_question_text(qid)+" Count experiences outside all mood symptoms, including the longer-term mood pattern, rather than only outside the worst depressive episode."
+    if answers is not None and mood_route_version in PDD_FEATURES_ROUTES:
+        from .chronic_features import period_answer_form
+        form = period_answer_form(qid, answers, mood_route_version, patient_age)
+        if form:
+            return form["question"]
+        from .chronic_features import chronic_established
+        if qid in {"D01", "D02", "D11", "D16", "D17"} and chronic_established(answers, patient_age):
+            prefix = ("Now focus on one particular low-mood period, which may overlap with the longer-term pattern. "
+                if qid == "D01" else "For this question, focus only on that particular low-mood period. ")
+            return prefix + (SOFT_PATIENT_ASK.get(qid) or get_question_text(qid))
+    if qid == "PDD01" and type(patient_age) is int and 0 <= patient_age < 18:
+        return get_question_text(qid).replace("low, sad or empty", "low, sad, empty or persistently irritable")
+    if qid == "PDD03" and type(patient_age) is int and 0 <= patient_age < 18:
+        return get_question_text(qid).replace("low mood", "low or persistently irritable mood")
     if qid == "B03" and lifetime_mania_period:
         return (
             "Keep the same period you just identified in mind for the next questions. "
@@ -1443,6 +1504,18 @@ _QUESTION_CHIPS: dict[str, tuple[ChipOption, ...]] = {
 
 def chip_options_for(qid: str | None) -> tuple[ChipOption, ...]:
     """Chip (label, normalized) pairs for a question, aligned to answer_kind."""
+    if qid=="AGE01":
+        return (("Not sure","UNSURE"),)
+    if qid == "PDD04":
+        from .chronic_course import COURSE_OPTIONS
+        return tuple((item["label"],item["value"]) for item in COURSE_OPTIONS)
+    if qid == "PDD03":
+        return (("No symptom-free stretch", "NO_GAP"), ("Two months or less", "UP_TO_TWO_MONTHS"),
+                ("Longer than two months", "OVER_TWO_MONTHS"), ("Not sure", "UNSURE"))
+    if qid == "PDD02":
+        return (("Not sure", "UNSURE"),)
+    if qid == "PDD01":
+        return (("Yes, most of the day on most days", "YES"), ("No, that was not the pattern", "NO"), ("Not sure", "UNSURE"))
     if not qid or qid not in MVP_QUESTIONS:
         return ()
     if qid == "REM01":
@@ -1635,9 +1708,25 @@ def is_answered(answers: dict[str, Any], qid: str) -> bool:
     a = answers.get(qid)
     if not a or not isinstance(a, dict):
         return False
+    if qid in {"ST02","ST03","ST04"}:
+        from .adjustment import current
+        if not current(answers,qid):
+            return False
     if qid in DETAIL_QUESTIONS:
         from .depressive_details import followup_current
         if not followup_current(answers, qid):
+            return False
+    if qid == "PDD04":
+        from .chronic_course import course_current
+        if not course_current(answers):
+            return False
+    if qid == "PDD03":
+        from .chronic_gaps import gap_current
+        if not gap_current(answers):
+            return False
+    if qid == "PDD02":
+        from .chronic_duration import duration_current
+        if not duration_current(answers):
             return False
     if qid == "REM02":
         from .bipolar_remission import duration_current
@@ -1672,7 +1761,11 @@ def mvp_route(
     mania_followup = mania_screen and opens_bipolar_block(_answer_value(answers, "B26"))
     early_activation = mania_followup and _answer_value(answers, "B27") == "YES"
     route: list[str] = []
-    for qid in DEPRESSION_ORDER:
+    order = DEPRESSION_ORDER
+    if mood_route_version in PDD_FEATURES_ROUTES:
+        # Establish safety and the chronic period before sharing symptom turns.
+        order = (*DEPRESSION_ORDER[:2], "D18", *(q for q in DEPRESSION_ORDER[2:] if q != "D18"))
+    for qid in order:
         if qid == "B01" and early_activation:
             continue
         if qid == "D21" and not any(
@@ -1683,7 +1776,14 @@ def mvp_route(
         route.append(qid)
         if qid in {"D04", "D10", "D11"} and mood_route_version in MDD_DETAILS_ROUTES:
             from .depressive_details import detail_question_route
-            route.extend(detail_question_route(answers, qid))
+            from .chronic_features import symptom_form
+            # Shared controls already offer direction/pattern and uncertainty.
+            # Keep unresolved details for review rather than another symptom turn.
+            if not symptom_form(qid, answers, mood_route_version):
+                route.extend(detail_question_route(answers, qid))
+        if qid == "D10" and mood_route_version in PDD_GAPS_ROUTES:
+            from .chronic_gaps import gap_question_route
+            route.extend(gap_question_route(answers))
         if qid == "F07" and mood_route_version in MDD_DISTRESS_ROUTES:
             route.append("F08")
         if qid == "D18":
@@ -1694,11 +1794,24 @@ def mvp_route(
                     route.append("B27")
                 if early_activation:
                     route.extend(("B28", *activation_order))
+            if mood_route_version in PDD_FEATURES_ROUTES:
+                from .chronic_duration import duration_question_route
+                if mood_route_version == PDD_REVIEW_ROUTE:
+                    from .demographics import known_age
+                    if known_age(answers) is None:
+                        route.append("AGE01")
+                route.append("PDD01")
+                route.extend(duration_question_route(answers))
 
     b01 = _answer_value(answers, "B01")
     b01_value = str(b01).strip().upper() if b01 is not None else None
     if not early_activation and opens_bipolar_block(b01_value):
         route.extend(activation_order)
+    if mood_route_version in PDD_FREQUENCY_ROUTES and mood_route_version not in PDD_FEATURES_ROUTES:
+        route.append("PDD01")
+    if mood_route_version == PDD_DURATION_ROUTE:
+        from .chronic_duration import duration_question_route
+        route.extend(duration_question_route(answers))
     route.extend(psychosis_route(answers, episode_review=mood_route_version in EPISODE_REVIEW_ROUTES))
     if mood_route_version in EPISODE_REVIEW_ROUTES:
         for scope in causal_scopes_for_answers(answers):
@@ -1719,10 +1832,16 @@ def mvp_route(
     if mood_route_version in MDD_COURSE_ROUTES:
         from .mdd_course import course_question_route
         route.extend(course_question_route(answers, mood_route_version=mood_route_version))
+    if mood_route_version in PDD_COURSE_ROUTES:
+        from .chronic_course import pdd_course_question_route
+        route.extend(pdd_course_question_route(answers))
+    if mood_route_version in PDD_RESULT_ROUTES:
+        from .adjustment import question_route
+        route.extend(question_route(answers))
     if mood_route_version in MDD_CONTEXT_ROUTES:
         from .mdd_context_specifiers import question_route
         route.extend(question_route(answers, mood_route_version=mood_route_version))
-    if mood_route_version == MOOD_EPISODE_ROUTE:
+    if mood_route_version in MOOD_EPISODE_ROUTES:
         from .bipolar_remission import remission_question_route
         route.extend(remission_question_route(answers))
     return tuple(route)
@@ -1884,6 +2003,12 @@ def _validate_registry() -> None:
         "F08",
         *DETAIL_QUESTIONS,
         *CONTEXT_SPECIFIER_QUESTIONS,
+        "PDD01",
+        "PDD02",
+        "PDD03",
+        "PDD04",
+        "AGE01",
+        "ST01", "ST02", "ST03", "ST04",
         *(qid for ids in RULE_OUT_FOLLOWUPS.values() for qid in ids),
     )
 
@@ -1939,6 +2064,7 @@ def _validate_registry() -> None:
                 AnswerKind.CAUSAL_SEQUENCE,
                 AnswerKind.EXPOSURE_RESPONSE,
                 AnswerKind.RECOVERY_INTERVAL,
+                AnswerKind.PDD_COURSE,
             }
             and not spec.allowed_values
         ):

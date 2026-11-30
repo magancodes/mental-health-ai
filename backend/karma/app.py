@@ -501,12 +501,21 @@ async def session_start(
         except Exception:
             pass
 
+    from karma.demographics import age_years, age_from_profile
+    if payload.get("age") is not None and age_years(payload["age"]) is None:
+        raise HTTPException(422,"Age must be a whole number between 0 and 130")
     session = get_or_create(None)
     assigned = (payload.get("assigned_to") or "").strip() or None
     assigned_name = (payload.get("clinician_name") or payload.get("assigned_name") or "").strip() or None
 
     if user and user.role == "patient":
         session.patient_user_id = user.id
+        try:
+            from karma.db import get_profile, db_available
+            profile = get_profile(user.id) if db_available() else None
+            session.patient_age = age_from_profile(profile)
+        except Exception:
+            pass
         if not payload.get("name"):
             session.patient_name = user.name
         if not assigned:
@@ -533,10 +542,10 @@ async def session_start(
     if payload.get("name"):
         session.patient_name = str(payload["name"])[:80]
     if payload.get("age") is not None:
-        try:
-            session.patient_age = int(payload["age"])
-        except (TypeError, ValueError):
-            pass
+        session.patient_age = age_years(payload["age"])
+    if session.patient_age is not None:
+        session.store_normalized_answer("AGE01",normalized=str(session.patient_age),source="demographic",
+            evidence="Age supplied in intake demographics",asked="Age at assessment (completed years)")
     if payload.get("sex"):
         session.patient_sex = str(payload["sex"])[:1].upper()
     if payload.get("appointment"):
@@ -974,12 +983,21 @@ async def clinician_causality_review(
     _clinician_owns(user, session)
     payload = payload or {}
     source, decision = payload.get("source"), payload.get("decision")
+    scope = payload.get("episode_scope")
+    chronic_scope=scope=="chronic_pattern"
+    from karma.chronic_exclusions import REVIEW_SOURCES,review_hash
+    allowed_sources=REVIEW_SOURCES if chronic_scope else SOURCES
+    allowed_decisions={"BETTER_EXPLANATION","NO_BETTER_EXPLANATION","UNRESOLVED"} if chronic_scope and source=="psychosis" else DECISIONS
     rationale = payload.get("rationale")
     rationale = rationale.strip() if isinstance(rationale, str) else ""
-    if not isinstance(source, str) or not isinstance(decision, str) or source not in SOURCES or decision not in DECISIONS or not rationale or len(rationale) > 2000:
+    if not isinstance(source, str) or not isinstance(decision, str) or source not in allowed_sources or decision not in allowed_decisions or not rationale or len(rationale) > 2000:
         raise HTTPException(400, "valid source, LIKELY/UNLIKELY/UNRESOLVED decision and rationale (1–2000 characters) required")
-    scope = payload.get("episode_scope")
-    if session.mood_route_version in EPISODE_REVIEW_ROUTES:
+    if chronic_scope:
+        view=session.mood_assessment().get("chronic_exclusions") or {}
+        if not view.get("applicable"):
+            raise HTTPException(409,"Establish the chronic pattern and duration before whole-period exclusion review")
+        snapshot=review_hash(session.answers)
+    elif session.mood_route_version in EPISODE_REVIEW_ROUTES:
         if scope not in causal_scopes_for_answers(session.answers):
             raise HTTPException(400, "A valid assessed episode_scope is required")
         snapshot = scoped_evidence_hash(session.answers, scope)
@@ -1236,6 +1254,62 @@ async def clinician_mdd_context_specifier_review(
     session.__dict__.update(staged.__dict__)
     RECORD_CACHE.pop(session.id, None)
     return {"ok": True, "assessment": report, "review": review}
+
+
+@app.post("/api/clinician/session/{session_id}/adjustment-review")
+async def clinician_adjustment_review(session_id:str,payload:dict|None=None,
+    authorization:str|None=Header(default=None),x_karma_token:str|None=Header(default=None)):
+    from copy import deepcopy
+    from datetime import datetime,timezone
+    from karma.mood_mvp_questions import PDD_REVIEW_ROUTE
+    from karma.adjustment import adjustment_review_hash,supported_review_ready
+    from karma.notes import refresh_and_save
+    user=require_staff(authorization,x_karma_token)
+    session=_load_session(session_id)
+    _clinician_owns(user,session)
+    if user.role!="clinician":
+        raise HTTPException(403,"Adjustment determinations require a clinician")
+    if session.mood_route_version!=PDD_REVIEW_ROUTE or (session.answers.get("ST01") or {}).get("value")!="YES":
+        raise HTTPException(409,"A reported stressor reaction in the current pathway is required")
+    payload=payload or {}
+    decision,rationale=payload.get("decision"),payload.get("rationale")
+    if not isinstance(decision,str) or decision not in {"SUPPORTED","NOT_SUPPORTED","DEFER"} or not isinstance(rationale,str) or not rationale.strip() or len(rationale)>2000:
+        raise HTTPException(400,"Choose a valid determination and provide a clinical rationale")
+    snapshot=adjustment_review_hash(session.answers,session.causality_reviews)
+    if payload.get("evidence_hash")!=snapshot:
+        raise HTTPException(409,"Clinical evidence or competing-disorder review changed; reload before reviewing")
+    report=session.mood_assessment()
+    if decision=="SUPPORTED":
+        if not supported_review_ready(payload):
+            raise HTTPException(400,"Resolve clinical significance, stressor timing, duration, competing disorders, exacerbation and grief/trauma before supporting adjustment")
+        required=("no_better_explanation","not_exacerbation","grief_trauma_reviewed","clinically_significant_reaction")
+        if any(payload.get(key) is not True for key in required):
+            raise HTTPException(400,"Explicit clinical significance, competing-disorder, exacerbation and grief/trauma determinations are required")
+        if payload.get("onset")!="met" or payload.get("continuation")!="met" or type(payload.get("chronic_reaction")) is not bool:
+            raise HTTPException(400,"Resolve onset and continuation and explicitly record whether the reaction is chronic")
+        for key in ("stressor_description","reaction_duration"):
+            if not isinstance(payload.get(key),str) or not payload[key].strip() or len(payload[key])>2000:
+                raise HTTPException(400,"Record the identifiable stressor and the reaction's own duration")
+        if report["adjustment_assessment"]["competing_mood_evidence"]:
+            raise HTTPException(409,"Existing full mood criteria concern the same reaction; reconcile them before confirming adjustment")
+        if any(view.get("blocks_primary_mood_diagnosis") for view in report["episode_exclusions"].values()) or report["chronic_exclusions"]["causal_state"]=="not_met" or report["chronic_exclusions"]["psychosis_state"]=="not_met":
+            raise HTTPException(409,"A supported causal/psychotic explanation needs reconciliation before confirming adjustment")
+    staged=deepcopy(session)
+    allowed=("onset","continuation","chronic_reaction","reaction_duration","stressor_description","no_better_explanation","not_exacerbation","grief_trauma_reviewed","clinically_significant_reaction")
+    review={"source":"clinician","clinician_id":user.id,"clinician_name":user.name,"decision":decision,
+        "rationale":rationale.strip(),"reviewed_at":datetime.now(timezone.utc).isoformat(),"evidence_hash":snapshot,
+        **{key:payload.get(key) for key in allowed}}
+    staged.causality_reviews["adjustment"]=review
+    staged.causality_reviews.setdefault("_adjustment_history",[]).append(deepcopy(review))
+    staged.cds_ai_rationale=None; staged.doctor_packet=None; staged.patient_summary=""; staged.patient_topic=""
+    assessment=staged.finalize_diagnosis()
+    try:
+        refresh_and_save(staged,require_persistence=True)
+    except Exception as exc:
+        raise HTTPException(503,"Adjustment review could not be confirmed saved; reload before retrying") from exc
+    session.__dict__.update(staged.__dict__)
+    RECORD_CACHE.pop(session.id,None)
+    return {"ok":True,"assessment":assessment,"review":review}
 
 
 @app.post("/api/clinician/session/{session_id}/sign-off")

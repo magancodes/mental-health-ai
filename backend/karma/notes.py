@@ -193,6 +193,9 @@ for _module in _PATIENT_MODULES:
     if _module["id"] == "mood_thoughts":
         _module["qids"].extend(ANXIOUS_QUESTIONS)
         _module["qids"].extend(MIXED_QUESTIONS)
+    if _module["id"] == "past":
+        _module["qids"].extend(("AGE01","PDD01", "PDD02", "PDD03", "PDD04"))
+        _module["qids"].extend(("ST01", "ST02", "ST03", "ST04"))
 
 
 def module_spec_for_qid(qid: str | None) -> dict[str, Any] | None:
@@ -471,19 +474,23 @@ def _compact_answers(session: Session) -> dict[str, Any]:
         if a.get("feature"):
             row["feature"] = a.get("feature")
         if a.get("asked"):
-            row["asked"] = str(a.get("asked"))[:400]
+            row["asked"] = str(a.get("asked")) if qid in {"PDD04","ST01","ST02","ST03","ST04"} else str(a.get("asked"))[:400]
         if a.get("evidence"):
             row["evidence"] = str(a.get("evidence"))[:400]
         if a.get("raw"):
             row["raw"] = str(a.get("raw"))[:400]
         if a.get("source"):
             row["source"] = a.get("source")
-        for key in ("details", "detail_parent_hash", "remission_parent_hash"):
+        for key in ("details", "detail_parent_hash", "remission_parent_hash", "chronic_features", "chronic_context_hash", "chronic_impact", "chronic_impact_context_hash", "period_answer_text", "course_parent_hash", "course_reference_date", "adjustment_details", "stressor_parent_hash", "stressor_reference_date", "chronic_exposure", "chronic_exposure_context_hash"):
             if key in a:
                 row[key] = a[key]
         for key in ("episode_scope", "base_question_id"):
             if a.get(key):
                 row[key] = a[key]
+        if qid in {"PDD01", "PDD02", "PDD03"}:
+            for key in ("mood_scope", "age_at_assessment", "duration_reference_date", "frequency_parent_hash", "gap_parent_hash", "timeline_text"):
+                if key in a:
+                    row[key] = a[key]
         if isinstance(a.get("prior_safety_answers"), dict):
             row["prior_safety_answers"] = a["prior_safety_answers"]
         out[qid] = row
@@ -982,6 +989,14 @@ def _patient_provisional(session: Session) -> dict[str, str]:
                 sentence += " Your clinician identified a repeating seasonal pattern in the depressive episodes."
             if (context.get("peripartum_onset") or {}).get("established") is True:
                 sentence += " Your clinician identified that the assessed low-mood period began during pregnancy or after childbirth."
+        if (report.get("pdd_assessment") or {}).get("status") == "candidate_requires_clinician_review":
+            if key in {"None","Criteria not established","Incomplete assessment"}:
+                short = "Longer-term mood review"
+                sentence = "Your longer-term mood pattern needs clinician review. This screening has not established a diagnosis."
+            else:
+                sentence += " Your longer-term mood pattern also needs clinician review."
+        if (report.get("adjustment_assessment") or {}).get("status") == "possible_adjustment_requires_clinician_review":
+            sentence += " Your clinician will also review how these symptoms relate to the stressful circumstances you described."
         return {"key": key, "short_label": short, "impression_sentence": sentence}
 
     # Unknown engine label — use the clinician direction wording gently.
@@ -1344,6 +1359,11 @@ Hard rules:
   evidence remains a clinician timeline-review gap. Uncertain individual
   period-specific findings remain unknown; do not combine different periods.
 - Preserve assessment_status and missing_information. Exposure is not likely causation.
+- PDD and adjustment_assessment are separate evidence/review blocks. A PDD
+  candidate is not a confirmed diagnosis; interview completion is not diagnostic
+  validation. Point 7 fields remain not assessed. An adjustment consideration
+  never overrides an established episode diagnosis or resolves competing
+  explanations, grief or trauma without clinician review. Do not invent codes.
   PROVISIONAL_WITH_UNRESOLVED_EXCLUSIONS must be explicitly described as unresolved.
 - Psychosis outside mood episodes raises a CONSIDERATION_ONLY alternative, not a
   schizophrenia-spectrum diagnosis. Preserve psychosis_timing and its uncertainty.
@@ -1678,6 +1698,7 @@ def _cds_rationale_context(session: Session) -> dict[str, Any]:
     report = session.finalize_diagnosis() if session.answers else (session.diagnosis_report or {})
     cds = build_clinician_cds(
         session.answers,
+        patient_age=session.patient_age,
         mood_route_version=session.mood_route_version,
         causality_reviews=session.causality_reviews,
         safety_trigger={
@@ -1742,6 +1763,10 @@ def _cds_rationale_context(session: Session) -> dict[str, Any]:
         "episode_classification": cds.get("episode_classification"),
         "course": cds.get("course"),
         "course_assessment": cds.get("course_assessment"),
+        "pdd_assessment": cds.get("pdd_assessment"),
+        "adjustment_assessment": cds.get("adjustment_assessment"),
+        "chronic_exclusions": cds.get("chronic_exclusions"),
+        "diagnostic_completion": cds.get("diagnostic_completion"),
         "depressive_details": cds.get("depressive_details"),
         "psychotic_features": cds.get("psychotic_features"),
         "context_specifiers": cds.get("context_specifiers"),
@@ -3077,6 +3102,8 @@ def session_from_record(row: dict[str, Any]) -> Session:
     s.created_at = float(row.get("created_at") or time.time())
     raw = row.get("answers") or {}
     s.answers = {k: (v if isinstance(v, dict) else {"value": v}) for k, v in raw.items()}
+    from karma.demographics import known_age
+    s.patient_age=known_age(s.answers)
     s.safety_flags = list(row.get("safety_flags") or [])
     s.note = row.get("note") or ""
     s.patient_topic = str(row.get("patient_topic") or "")

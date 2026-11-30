@@ -131,6 +131,7 @@ class Session:
     def mood_assessment(self) -> dict[str, Any]:
         return build_diagnosis_report(
             self.answers, self.causality_reviews, mood_route_version=self.mood_route_version,
+            patient_age=self.patient_age,
         )
 
     def safety_open(self) -> bool:
@@ -165,6 +166,10 @@ class Session:
         asked: str = "",
         source: str = "normalize",
         details: dict[str, Any] | None = None,
+        chronic_features: dict[str, Any] | None = None,
+        chronic_impact: dict[str, Any] | None = None,
+        adjustment_details: dict[str, Any] | None = None,
+        chronic_exposure: dict[str, Any] | None = None,
     ) -> None:
         """
         Persist exactly one question's normalized result.
@@ -174,6 +179,9 @@ class Session:
         if question_id not in MVP_QUESTIONS:
             raise KeyError(f"Unknown Mood MVP question: {question_id}")
         spec = MVP_QUESTIONS[question_id]
+        if question_id == "AGE01":
+            from .demographics import age_years
+            self.patient_age = age_years(normalized)
         # A prior diagnosis or narrative must not conceal changed exposure or
         # timeline evidence. Clinician reviews remain stored but hashes go stale.
         self.diagnosis = None
@@ -191,6 +199,52 @@ class Session:
             "feature": feature or spec.feature,
             "asked": asked or spec.text,
         }
+        if question_id == "PDD01":
+            from .mood_mvp_questions import patient_facing_text
+            self.answers[question_id]["asked"] = asked or patient_facing_text(question_id, patient_age=self.patient_age)
+            self.answers[question_id]["mood_scope"] = (
+                "depressed_or_irritable" if type(self.patient_age) is int and 0 <= self.patient_age < 18
+                else "depressed_only"
+            )
+            self.answers[question_id]["age_at_assessment"] = self.patient_age
+        if question_id in {"PDD01", "PDD02", "PDD03"}:
+            from .chronic_duration import frequency_hash, reference_date
+            self.answers[question_id]["duration_reference_date"] = reference_date()
+            self.answers[question_id]["timeline_text"] = raw or evidence or ""
+            if question_id == "PDD02":
+                self.answers[question_id]["age_at_assessment"] = self.patient_age
+                self.answers[question_id]["frequency_parent_hash"] = frequency_hash(self.answers)
+            if question_id == "PDD03":
+                from .chronic_gaps import gap_parent_hash
+                self.answers[question_id]["gap_parent_hash"] = gap_parent_hash(self.answers)
+        if question_id == "PDD04":
+            from .chronic_course import course_parent_hash
+            from .chronic_duration import reference_date
+            self.answers[question_id]["course_parent_hash"] = course_parent_hash(self.answers)
+            self.answers[question_id]["course_reference_date"] = reference_date()
+        if question_id in {"ST02","ST03","ST04"}:
+            from .adjustment import parent_hash
+            from .chronic_duration import reference_date
+            self.answers[question_id]["stressor_parent_hash"] = parent_hash(self.answers,question_id)
+            self.answers[question_id]["stressor_reference_date"] = reference_date()
+        from .chronic_features import period_answer_form, validate_features, context_hash
+        form = period_answer_form(question_id, self.answers, self.mood_route_version, self.patient_age)
+        if form:
+            self.answers[question_id]["period_answer_text"] = raw or evidence
+            if form.get("kind") == "exposure":
+                from .chronic_exclusions import validate_exposure
+                self.answers[question_id]["chronic_exposure"]=validate_exposure(form,chronic_exposure,raw or evidence)
+                self.answers[question_id]["chronic_exposure_context_hash"]=context_hash(self.answers)
+            elif form.get("kind") == "adjustment":
+                from .adjustment import validate_details
+                self.answers[question_id]["adjustment_details"] = validate_details(form,adjustment_details,raw or evidence)
+            elif form.get("kind") == "impact":
+                from .chronic_impact import validate_impact
+                self.answers[question_id]["chronic_impact"] = validate_impact(form, chronic_impact, raw or evidence)
+                self.answers[question_id]["chronic_impact_context_hash"] = form["context_hash"]
+            elif form.get("kind") != "course":
+                self.answers[question_id]["chronic_features"] = validate_features(form, chronic_features, raw or evidence)
+                self.answers[question_id]["chronic_context_hash"] = context_hash(self.answers)
         from .depressive_details import parent_id, chip_details, validate_details, parent_hash
         from .mood_mvp_questions import chip_normalized_value
         parent = parent_id(question_id)
@@ -378,7 +432,10 @@ class Session:
     def to_patient(self) -> dict[str, Any]:
         """Public payload for the call UI — no clinician packet / raw bank."""
         last_assistant = next((t.text for t in reversed(self.turns) if t.role == "assistant"), "")
+        from .chronic_features import period_answer_form
         return {
+            "answer_form": None if self.complete else period_answer_form(self.current_qid, self.answers, self.mood_route_version, self.patient_age),
+            "clinical_review_message": "Interview completion records your answers. Your clinician will review the findings and remaining uncertainties.",
             "id": self.id,
             "complete": self.complete,
             "coverage_pct": self.coverage_pct(),

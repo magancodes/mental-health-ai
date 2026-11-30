@@ -114,6 +114,23 @@ export default function Summary() {
     } finally { setCauseBusy(""); }
   }
 
+  async function saveAdjustment() {
+    const draft=causeDraft.adjustment || {};
+    setCauseErrorScope("adjustment"); setCauseError(""); setCauseBusy("adjustment");
+    try {
+      await doctorApi.reviewAdjustment(sessionId,{
+        ...draft,
+        onset:draft.onset ?? cds.adjustment_assessment.onset,
+        continuation:draft.continuation ?? cds.adjustment_assessment.continuation,
+        stressor_description:draft.stressor_description ?? cds.adjustment_assessment.stressor_description,
+        chronic_reaction:draft.chronic_choice === "YES" ? true : draft.chronic_choice === "NO" ? false : null,
+        evidence_hash:cds.adjustment_assessment.evidence_hash,
+      });
+      setCauseDraft({}); await reload();
+    } catch(error) {setCauseError(error.message || "Could not save adjustment review");}
+    finally {setCauseBusy("");}
+  }
+
   async function saveMoodCongruence() {
     setCauseErrorScope("congruence");
     const draft = causeDraft.congruence || {};
@@ -478,6 +495,102 @@ export default function Summary() {
               : "AI paraphrase checked against structured rule-engine findings."}
             {" "}Provisional screening result; clinician verification required.
           </p>
+        </Section>
+      ) : null}
+
+      {cds.pdd_assessment && cds.pdd_assessment.status !== "not_assessed" ? (
+        <Section eyebrow="PDD assessment and review">
+          <p className="text-[13px] text-fg">{cds.pdd_assessment.status.replaceAll("_", " ")}</p>
+          <p className="text-[12px] text-dim mt-2">Interview {cds.pdd_assessment.interview_complete ? "complete" : "in progress"} · clinician review pending. Interview completion does not establish a diagnosis.</p>
+          <ul className="space-y-2 mt-3">{cds.pdd_assessment.criteria.map(row => <li key={row.id} className="text-[12px] text-dim"><span className="text-fg">{row.label}: {row.state.replaceAll("_", " ")}</span>{row.review_note ? <p>{row.review_note}</p> : null}</li>)}</ul>
+          <p className="text-[12px] text-dim mt-3">Deferred and not assessed: onset, severity, remission and PDD-specific specifiers.</p>
+          {cds.pdd_assessment.missing_information.map(text => <p key={text} className="text-[12px] text-dim mt-2">Review needed: {text}</p>)}
+          {cds.pdd_assessment.alternative_routes.map(row => <p key={row.pathway} className="text-[12px] text-dim mt-2">{row.pathway}: {row.reason}</p>)}
+        </Section>
+      ) : null}
+      {cds.adjustment_assessment && cds.adjustment_assessment.status !== "not_assessed" ? (
+        <Section eyebrow="Stressor-related explanation">
+          <p className="text-[13px] text-fg">{cds.adjustment_assessment.status.replaceAll("_", " ")}</p>
+          <p className="text-[12px] text-dim mt-2">Onset: {cds.adjustment_assessment.onset.replaceAll("_", " ")} · continuation: {cds.adjustment_assessment.continuation.replaceAll("_", " ")}. {cds.adjustment_assessment.route_ready ? "Clinician determination saved." : "Competing explanations and grief/trauma context require clinical review."}</p>
+          {cds.adjustment_assessment.evidence.map(row => <p key={row.question_id} className="text-[12px] text-dim mt-2">{row.question_id}{row.stale ? " · earlier evidence; review required" : ""}: “{row.quote}”</p>)}
+          {cds.adjustment_assessment.missing_information.map(text => <p key={text} className="text-[12px] text-dim mt-2">{text}</p>)}
+          {cds.adjustment_assessment.review ? <p className="text-[12px] text-dim mt-2">{cds.adjustment_assessment.review.decision} · {cds.adjustment_assessment.review.clinician_name || cds.adjustment_assessment.review.clinician_id}{cds.adjustment_assessment.review.stale ? " · evidence changed; review required" : ""} · {cds.adjustment_assessment.review.rationale}</p> : null}
+          {viewRole === "clinician" && cds.adjustment_assessment.evidence_hash && cds.adjustment_assessment.no_better_explanation !== "not_assessed" ? (
+            <div className="mt-3 space-y-3">
+              <label className="block text-[12px]">Adjustment determination<select aria-label="Adjustment determination" className="input w-full" value={causeDraft.adjustment?.decision || ""} onChange={e=>setCauseDraft(d=>({...d,adjustment:{...d.adjustment,decision:e.target.value}}))}>
+                <option value="">Select determination</option><option value="SUPPORTED">Clinically supported</option><option value="NOT_SUPPORTED">Not supported</option><option value="DEFER">Further assessment needed</option>
+              </select></label>
+              {causeDraft.adjustment?.decision === "SUPPORTED" ? <>
+                <label className="block text-[12px]">Identifiable stressor<input className="input w-full" maxLength={2000} value={causeDraft.adjustment?.stressor_description ?? cds.adjustment_assessment.stressor_description ?? ""} onChange={e=>setCauseDraft(d=>({...d,adjustment:{...d.adjustment,stressor_description:e.target.value}}))} /></label>
+                {[['onset','Symptoms began within three months of stressor onset'],['continuation','Ongoing consequences or post-stressor persistence are compatible']].map(([key,label])=><label className="block text-[12px]" key={key}>{label}<select className="input w-full" value={causeDraft.adjustment?.[key] ?? cds.adjustment_assessment[key]} onChange={e=>setCauseDraft(d=>({...d,adjustment:{...d.adjustment,[key]:e.target.value}}))}><option value="unresolved">Unresolved</option><option value="met">Clinically established</option><option value="not_met">Not supported</option></select></label>)}
+                <label className="block text-[12px]">Duration of this stress-related reaction<input className="input w-full" maxLength={2000} placeholder="Timeline established during your review" value={causeDraft.adjustment?.reaction_duration || ""} onChange={e=>setCauseDraft(d=>({...d,adjustment:{...d.adjustment,reaction_duration:e.target.value}}))} /></label>
+                <label className="block text-[12px]">Does this represent a chronic reaction?<select className="input w-full" value={causeDraft.adjustment?.chronic_choice || ""} onChange={e=>setCauseDraft(d=>({...d,adjustment:{...d.adjustment,chronic_choice:e.target.value}}))}><option value="">Select finding</option><option value="YES">Yes</option><option value="NO">No</option></select></label>
+                {[['clinically_significant_reaction','I assessed significant impairment or disproportionate distress in its cultural and situational context.'],['no_better_explanation','No other disorder better explains this reaction.'],['not_exacerbation','This is not merely worsening of a pre-existing disorder.'],['grief_trauma_reviewed','I reviewed normal bereavement, prolonged grief and relevant trauma-related explanations.']].map(([key,label])=><label key={key} className="block text-[12px]"><input type="checkbox" checked={!!causeDraft.adjustment?.[key]} onChange={e=>setCauseDraft(d=>({...d,adjustment:{...d.adjustment,[key]:e.target.checked}}))} /> {label}</label>)}
+              </> : null}
+              <textarea aria-label="Adjustment clinical rationale" className="input w-full" maxLength={2000} placeholder="Clinical rationale, clarified dates and any corrections to reported timing" value={causeDraft.adjustment?.rationale || ""} onChange={e=>setCauseDraft(d=>({...d,adjustment:{...d.adjustment,rationale:e.target.value}}))} />
+              <button className="pill pill-ghost pill-sm" type="button" disabled={!!causeBusy} onClick={saveAdjustment}>{causeBusy === "adjustment" ? "Saving…" : "Save adjustment review"}</button>
+              {causeErrorScope === "adjustment" && causeError ? <p role="alert" className="text-[12px] text-clay">{causeError}</p> : null}
+            </div>
+          ) : null}
+        </Section>
+      ) : null}
+      {cds.chronic_mood && (cds.chronic_mood.evidence?.length > 0 || cds.chronic_mood.missing_information?.length > 0) ? (
+        <Section eyebrow="Chronic mood pattern">
+          <p className="text-[13px] text-fg">
+            Most of the day, more days than not: {cds.chronic_mood.status.replaceAll("_", " ")}
+          </p>
+          <p className="text-[12px] text-dim mt-2">
+            Mood assessed: {cds.chronic_mood.mood_scope === "depressed_or_irritable" ? "depressed or persistently irritable (child/adolescent)" : "depressed mood"}.
+          </p>
+          {cds.chronic_mood.evidence?.map(item => item.quote ? (
+            <p key={item.question_id} className="text-[13px] text-fg mt-2">Patient evidence: “{item.quote}”</p>
+          ) : null)}
+          {cds.chronic_mood.duration && cds.chronic_mood.duration.status !== "not_assessed" ? (
+            <div className="mt-3 border-t border-line pt-3">
+              <p className="text-[13px] text-fg">Chronic duration: {cds.chronic_mood.duration.status.replaceAll("_", " ")}</p>
+              {cds.chronic_mood.duration.required_years ? <p className="text-[12px] text-dim mt-1">Required duration at age {cds.chronic_mood.duration.age_years}: at least {cds.chronic_mood.duration.required_years} {cds.chronic_mood.duration.required_years === 1 ? "year" : "years"}.</p> : null}
+              {cds.chronic_mood.duration.reported_timeline ? <p className="text-[13px] text-fg mt-1">Reported timeline ({cds.chronic_mood.duration.source_question_id}): “{cds.chronic_mood.duration.reported_timeline}”</p> : null}
+            </div>
+          ) : null}
+          {cds.chronic_mood.associated_features?.applicable ? (
+            <div className="mt-3 border-t border-line pt-3">
+              <p className="text-[13px] text-fg">Chronic associated features: {cds.chronic_mood.associated_features.confirmed_count} / 6 confirmed · at least 2 required · {cds.chronic_mood.associated_features.status.replaceAll("_", " ")}</p>
+              <ul className="mt-2 space-y-2">
+                {cds.chronic_mood.associated_features.domains.map(item => <li key={item.id} className="text-[12px] text-dim"><span className="text-fg">{item.label}: {item.state.replaceAll("_", " ")}</span>{item.stale ? " · earlier chronic period changed; review required" : ""}{item.evidence ? <p>“{item.evidence}” · {item.question_id}</p> : null}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {cds.chronic_mood.persistence?.applicable ? (
+            <div className="mt-3 border-t border-line pt-3">
+              <p className="text-[13px] text-fg">Longest fully symptom-free interval: {cds.chronic_mood.persistence.status.replaceAll("_", " ")}</p>
+              <p className="text-[12px] text-dim mt-1">Requirement: no interval longer than two months during the assessed chronic span. Exactly two months is allowed.</p>
+              {cds.chronic_mood.persistence.evidence.map((item, index) => <p key={`${item.question_id}-${index}`} className="text-[12px] text-dim mt-2">“{item.gap_quote}” · {item.question_id}</p>)}
+              {cds.chronic_mood.persistence.stale_followup ? <p className="text-[12px] text-dim mt-2">Earlier chronic evidence changed; the previous interval answer needs reassessment.</p> : null}
+              {cds.chronic_mood.persistence.review_note ? <p className="text-[12px] text-fg mt-2">{cds.chronic_mood.persistence.review_note}</p> : null}
+            </div>
+          ) : null}
+          {cds.chronic_mood.impact?.applicable ? (
+            <div className="mt-3 border-t border-line pt-3">
+              <p className="text-[13px] text-fg">Distress or impairment from the chronic pattern: {cds.chronic_mood.impact.status.replaceAll("_", " ")}</p>
+              <p className="text-[12px] text-dim mt-1">Significant distress or impaired daily functioning attributable to the longer-term mood symptoms supports this criterion.</p>
+              <ul className="mt-2 space-y-2">
+                {cds.chronic_mood.impact.findings.map(item => <li key={item.id} className="text-[12px] text-dim"><span className="text-fg">{item.id === "functioning" ? "Functional impairment" : "Significant emotional distress"}: {item.state.replaceAll("_", " ")}</span>{item.value ? ` · ${item.value.toLowerCase().replaceAll("_", " ")}` : ""}{item.stale ? " · earlier chronic evidence changed; review required" : ""}{item.evidence ? <p>“{item.evidence}” · {item.question_id}</p> : null}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {cds.chronic_mood.course_assessment?.applicable ? (
+            <div className="mt-3 border-t border-line pt-3">
+              <p className="text-[13px] text-fg">Chronic-pattern MDE course: {cds.chronic_mood.course_assessment.label}</p>
+              <p className="text-[12px] text-dim mt-1">Status: {cds.chronic_mood.course_assessment.status.replaceAll("_", " ")} · review window {cds.chronic_mood.course_assessment.review_window.start || "unclear"} to {cds.chronic_mood.course_assessment.review_window.end || "unclear"}</p>
+              <p className="text-[12px] text-dim mt-1">Existing current-MDE assessment: {cds.chronic_mood.course_assessment.current_mde.state.replaceAll("_", " ")}. A historical assessed episode does not establish a current episode.</p>
+              {cds.chronic_mood.course_assessment.evidence.map(item => <p key={item.question_id} className="text-[12px] text-dim mt-2">“{item.quote}” · {item.question_id}</p>)}
+              {cds.chronic_mood.course_assessment.history_evidence.length ? <p className="text-[12px] text-dim mt-2">Existing episode history: {cds.chronic_mood.course_assessment.history_evidence.map(item => `${item.question_id}: ${item.value}`).join("; ")}. Lifetime counts and shortest recovery intervals do not establish timing within this two-year window.</p> : null}
+              {cds.chronic_mood.course_assessment.stale ? <p className="text-[12px] text-dim mt-2">Course evidence changed; re-review is required.</p> : null}
+              <p className="text-[12px] text-dim mt-2">Course history remains provisional and does not establish a PDD diagnosis or change the primary mood assessment.</p>
+            </div>
+          ) : null}
+          {cds.chronic_mood.missing_information?.map(item => <p key={item} className="text-[12px] text-dim mt-2">{item}</p>)}
+          <p className="text-[12px] text-dim mt-2">{cds.chronic_mood.scope} Clinician validation required.</p>
         </Section>
       ) : null}
 
@@ -917,8 +1030,8 @@ export default function Summary() {
       </Section>
 
       <Section eyebrow="Rule-out review">
-        {Object.entries(cds.episode_exclusions && Object.keys(cds.episode_exclusions).length
-          ? cds.episode_exclusions : { legacy: cds.exclusions || {} }).map(([episode, exclusion]) => (
+        {Object.entries({...(cds.episode_exclusions && Object.keys(cds.episode_exclusions).length
+          ? cds.episode_exclusions : { legacy: cds.exclusions || {} }),...(cds.chronic_exclusions?.applicable ? {chronic_pattern:cds.chronic_exclusions} : {})}).map(([episode, exclusion]) => (
           <div key={episode} className="mb-5">
             <p className="text-[13px] text-fg mb-2">
               {episode === "legacy" ? exclusion.scope?.replaceAll("_", " ") : episode.replaceAll("_", " ")}
@@ -945,13 +1058,13 @@ export default function Summary() {
                   {viewRole === "clinician" ? (
                     <div className="mt-2 flex flex-col gap-2">
                       <label className="text-[12px] text-dim">
-                        Causation finding for {source}
+                        {source === "psychosis" ? "Competing psychotic explanation of the whole chronic pattern" : `Causation finding for ${source}`}
                         <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
                           value={causeDraft[draftKey]?.decision || ""}
                           onChange={(event) => setCauseDraft((prev) => ({ ...prev, [draftKey]: { ...prev[draftKey], decision: event.target.value } }))}>
                           <option value="">Select finding</option>
-                          <option value="LIKELY">Likely causal — hold primary mood diagnosis</option>
-                          <option value="UNLIKELY">Primary causal attribution unlikely</option>
+                          <option value={source === "psychosis" ? "BETTER_EXPLANATION" : "LIKELY"}>{source === "psychosis" ? "A competing psychotic disorder better explains the whole chronic pattern" : "Likely causal for this period"}</option>
+                          <option value={source === "psychosis" ? "NO_BETTER_EXPLANATION" : "UNLIKELY"}>{source === "psychosis" ? "No better psychotic-disorder explanation of the whole chronic pattern" : "Primary causal attribution unlikely for this period"}</option>
                           <option value="UNRESOLVED">Causation remains unresolved</option>
                         </select>
                       </label>
@@ -963,7 +1076,7 @@ export default function Summary() {
                       </label>
                       <button type="button" className="pill pill-ghost pill-sm self-start" disabled={!!causeBusy}
                         onClick={() => saveCausality(source, scope, exclusion.evidence_hash)}>
-                        {causeBusy === draftKey ? "Saving…" : "Save causality review"}
+                        {causeBusy === draftKey ? "Saving…" : source === "psychosis" ? "Save chronic psychosis review" : "Save causality review"}
                       </button>
                     </div>
                   ) : null}

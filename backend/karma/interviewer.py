@@ -870,11 +870,11 @@ async def suggest_chips(client: AzureClient, question: str, language_code: str) 
     return out[:6]
 
 
-def _mvp_ask_text(qid: str | None, *, lifetime_mania_period: bool = False) -> str:
+def _mvp_ask_text(qid: str | None, *, lifetime_mania_period: bool = False, patient_age: int | None = None, answers=None, mood_route_version=None) -> str:
     if not qid:
         return ""
     try:
-        return patient_facing_text(qid, lifetime_mania_period=lifetime_mania_period)
+        return patient_facing_text(qid, lifetime_mania_period=lifetime_mania_period, patient_age=patient_age, answers=answers, mood_route_version=mood_route_version)
     except KeyError:
         return ""
 
@@ -916,6 +916,8 @@ def _fixed_assistant_reply(session: Session, *, just_interrupted: bool = False) 
     qid = session.current_qid
     ask = _mvp_ask_text(
         qid, lifetime_mania_period=(session.answers.get("B27") or {}).get("value") == "YES",
+        patient_age=session.patient_age,
+        answers=session.answers, mood_route_version=session.mood_route_version,
     )
     if qid == "SUB01":
         period = "the particular high-energy or irritable period you described" if session.bipolar_block_open else "the low-mood period we discussed"
@@ -1032,9 +1034,16 @@ async def _normalize_current_only(
         (turn.text for turn in reversed(session.turns) if turn.role == "assistant" and turn.qid == qid),
         patient_facing_text(
             qid, lifetime_mania_period=(session.answers.get("B27") or {}).get("value") == "YES",
+            patient_age=session.patient_age,
+            answers=session.answers, mood_route_version=session.mood_route_version,
         ),
     )
-    result = await normalize_answer(spec.model_copy(update={"text": asked}), line, client)
+    from .chronic_features import period_answer_form
+    form = period_answer_form(qid, session.answers, session.mood_route_version, session.patient_age)
+    result = await normalize_answer(spec.model_copy(update={
+        "text": asked,
+        "metadata": {**spec.metadata, "allow_irritability": type(session.patient_age) is int and 0 <= session.patient_age < 18, "period_form": form},
+    }), line, client)
     normalized = result.get("normalized")
     if normalized in (None, ""):
         return result
@@ -1047,6 +1056,10 @@ async def _normalize_current_only(
         feature=spec.feature,
         asked=asked,
         details=result.get("details"),
+        chronic_features=result.get("chronic_features"),
+        chronic_impact=result.get("chronic_impact"),
+        adjustment_details=result.get("adjustment_details"),
+        chronic_exposure=result.get("chronic_exposure"),
     )
     _record_safety_from_normalized(session, qid, normalized)
     session.update_clinical_state()
@@ -1124,7 +1137,7 @@ async def stream_voice_turn(
 
     chips: list[str] = []
     if not session.complete:
-        chips = mvp_reply_chips(session.current_qid)
+        chips = [] if session.to_patient().get("answer_form") else mvp_reply_chips(session.current_qid)
 
     safety_flags = set(session.safety_flags) & {"suicidality", "violence", "psychosis"}
     from karma.notes import module_intro_text, module_spec_for_qid
@@ -1225,7 +1238,7 @@ def resume_session(session: Session) -> dict[str, Any]:
     return {
         "session": session.to_patient(),
         "assistant": last,
-        "chips": mvp_reply_chips(session.current_qid),
+        "chips": [] if session.to_patient().get("answer_form") else mvp_reply_chips(session.current_qid),
         "done": session.complete,
         "resumed": True,
         "module": {

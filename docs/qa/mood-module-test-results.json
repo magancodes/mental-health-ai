@@ -1,27 +1,20 @@
 {
-  "version": "mood_episode_state_v1",
+  "version": "pdd_chronic_review_v1",
   "coverage": {
-    "scenarios": 133,
-    "demonstrated": 150,
-    "registered": 150,
+    "scenarios": 186,
+    "demonstrated": 159,
+    "registered": 159,
     "unvisited": [],
     "http_verified": true,
-    "answers": 5829,
-    "resumed_sessions": 70,
-    "matrix_combinations": 64744,
-    "unittest_total": 461,
-    "unittest_passed": 460,
-    "known_expected_failures": 1,
-    "browser_steps_verified": 5829,
-    "browser_console_errors": 0,
-    "prepush_clinician_ui_connected": true,
-    "prepush_disk_restore_verified": true
+    "answers": 7850,
+    "resumed_sessions": 114,
+    "clinician_actions": 37
   },
   "issues": [
     {
       "id": "MOOD-QA-01",
       "title": "Historical mania and current episode were conflated",
-      "scenario": "BP I · past mania without MDE",
+      "scenario": "BP I \u00b7 past mania without MDE",
       "observed": "Resolved: qualifying historical mania now has its own assessed-episode finding, while the lifetime Bipolar I formulation is retained. Current episode remains explicitly unresolved. REM01 and conditional REM02 collect recovery evidence; clinician-confirmed remission is recorded separately.",
       "impact": "No new current-state screening branch was added, as requested. Historical anxiety/mixed-feature policy remains unestablished, so those findings are not automatically confirmed or re-routed.",
       "source": "backend/karma/episode_timing.py; backend/karma/bipolar_remission.py",
@@ -30,7 +23,7 @@
     {
       "id": "MOOD-QA-02",
       "title": "Explicitly negative depressive core was marked incomplete",
-      "scenario": "MDD · no core symptom",
+      "scenario": "MDD \u00b7 no core symptom",
       "observed": "Resolved: both core symptoms explicitly absent produce a failed MDE core finding and a clear assessed-period explanation. A completed unipolar intake shows Criteria not established while retaining the broad INSUFFICIENT_EVIDENCE assessment status. Unknown and unasked core evidence remain distinct.",
       "impact": "An independently supported bipolar formulation is preserved; no alternative disorder is assigned automatically.",
       "source": "backend/karma/mood_rules.py",
@@ -39,7 +32,7 @@
     {
       "id": "MOOD-QA-03",
       "title": "Two qualifying periods marked current leave episode selection unresolved",
-      "scenario": "BP I · both periods current",
+      "scenario": "BP I \u00b7 both periods current",
       "observed": "When both independently assessed full mania and depression are marked CURRENT, the lifetime result remains Bipolar I but episode_classification is not_yet_determined. Episode-specific anxiety/mixed-feature questions are skipped. The client Bipolar I handoff says full current mania takes precedence.",
       "impact": "The client precedence rule is not implemented for this conflicting/overlapping current-period case. It needs an explicit selection/clarification policy so the appropriate episode and its specifiers can be assessed. Left unchanged outside the two requested fixes.",
       "source": "backend/karma/episode_timing.py; client Bipolar I docs/iit-handoff.md current episode rules",
@@ -48,10 +41,55 @@
     {
       "id": "MOOD-QA-04",
       "title": "Review validation errors appeared in unrelated forms",
-      "scenario": "Remission review · FULL",
+      "scenario": "Remission review \u00b7 FULL",
       "observed": "Resolved during final connection testing: remission validation errors previously appeared both in the remission form and the unrelated rule-out section. Errors are now scoped to remission, seasonal/peripartum, psychosis, congruence or causality review as appropriate.",
       "impact": "Verified in the actual built clinician page through the API client and Next.js proxy, including backend validation errors, successful saves, record refresh and disk reload. Diagnostic rules are unchanged.",
       "source": "app/doctor/patient/[id]/page.js",
+      "status": "resolved"
+    },
+    {
+      "id": "PDD-QA-01",
+      "title": "Age collected in the standard patient flow",
+      "scenario": "PDD \u00b7 adolescent duration boundary",
+      "observed": "Completed age is collected when missing; adolescents use the one-year threshold and age-appropriate chronic wording.",
+      "impact": "Verified using synthetic production HTTP intake and clinical-review handlers.",
+      "source": "backend/verify_mood_demo.py",
+      "status": "resolved"
+    },
+    {
+      "id": "PDD-QA-02",
+      "title": "Whole-period exclusions can be resolved",
+      "scenario": "PDD review \u00b7 whole-period exclusions cleared",
+      "observed": "Existing exposure turns separate episode and chronic evidence. Saved clinician determinations resolve the whole-period exclusion states.",
+      "impact": "Verified using synthetic production HTTP intake and clinical-review handlers.",
+      "source": "backend/verify_mood_demo.py",
+      "status": "resolved"
+    },
+    {
+      "id": "PDD-QA-03",
+      "title": "Equivalent typed intervals are accepted",
+      "scenario": "PDD \u00b7 typed twelve-week interval",
+      "observed": "Twelve weeks below full MDE threshold is accepted by the same live normalizer and course assessment.",
+      "impact": "Verified using synthetic production HTTP intake and clinical-review handlers.",
+      "source": "backend/verify_mood_demo.py",
+      "status": "resolved"
+    },
+    {
+      "id": "ADJ-QA-01",
+      "title": "Adjustment determination can be completed",
+      "scenario": "Adjustment review \u00b7 SUPPORTED",
+      "observed": "A supported clinician determination requires timing, significance, duration and competing-explanation findings. Changed relevant reviews invalidate it.",
+      "impact": "Verified using synthetic production HTTP intake and clinical-review handlers.",
+      "source": "backend/verify_mood_demo.py",
+      "status": "resolved"
+    },
+    {
+      "id": "DEMO-QA-01",
+      "title": "Synthetic review timelines and exposure sources aligned",
+      "scenario": "Adjustment review and PDD causal alternatives",
+      "observed": "Resolved: adjustment dates are relative to the assessment date and agree with the eight-month review duration. Medication, substance and medical causal-review cases record their own exposure source and a preceding timeline.",
+      "impact": "Verification rejects conflicting stressor timelines and causal alternatives without a matching recorded exposure source.",
+      "source": "backend/mood_demo_chronic_cases.py; backend/verify_mood_demo.py",
       "status": "resolved"
     }
   ],
@@ -59,7 +97,7 @@
     {
       "title": "Clear Bipolar II",
       "primary": "Bipolar II",
-      "questions": 51,
+      "questions": 54,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -69,13 +107,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
       "title": "Mixed features + anxious distress",
       "primary": "Bipolar II",
-      "questions": 60,
+      "questions": 63,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -85,13 +122,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
       "title": "Current hypomania",
       "primary": "Bipolar II",
-      "questions": 51,
+      "questions": 54,
       "episode": {
         "type": "hypomanic",
         "temporal_status": "current",
@@ -101,13 +137,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
       "title": "Both ended: clear chronology",
       "primary": "Bipolar II",
-      "questions": 53,
+      "questions": 56,
       "episode": {
         "type": "hypomanic",
         "temporal_status": "most_recent",
@@ -129,13 +164,12 @@
           ]
         }
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
       "title": "Both ended: uncertain chronology",
       "primary": "Bipolar II",
-      "questions": 47,
+      "questions": 50,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -157,13 +191,12 @@
           ]
         }
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
       "title": "Lifetime mania",
       "primary": "Bipolar I",
-      "questions": 52,
+      "questions": 55,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -173,92 +206,11 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
       "title": "Psychosis during activation",
       "primary": "Bipolar I",
-      "questions": 53,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Short activated period",
-      "primary": "MDD",
-      "questions": 54,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Missing functional change",
-      "primary": "Complete bipolar assessment",
-      "questions": 51,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Irritable only: three features",
-      "primary": "MDD",
-      "questions": 54,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Irritable only: four features",
-      "primary": "Bipolar II",
-      "questions": 51,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause review and correction",
-      "primary": "Causality hold",
       "questions": 56,
       "episode": {
         "type": "depressed",
@@ -269,13 +221,87 @@
           "B23"
         ]
       },
-      "after": "UNLIKELY",
-      "after_primary": "Bipolar II"
+      "after": null
+    },
+    {
+      "title": "Short activated period",
+      "primary": "MDD",
+      "questions": 57,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Missing functional change",
+      "primary": "Complete bipolar assessment",
+      "questions": 54,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Irritable only: three features",
+      "primary": "MDD",
+      "questions": 57,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Irritable only: four features",
+      "primary": "Bipolar II",
+      "questions": 54,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause review and correction",
+      "primary": "Causality hold",
+      "questions": 59,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "UNLIKELY"
     },
     {
       "title": "Medication timeline",
       "primary": "Causality hold",
-      "questions": 55,
+      "questions": 58,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -285,13 +311,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
       "title": "Medical illness timeline",
       "primary": "Causality hold",
-      "questions": 61,
+      "questions": 64,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -301,13 +326,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
       "title": "Outside-mood psychosis review",
       "primary": "Psychosis review",
-      "questions": 55,
+      "questions": 58,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -317,13 +341,12 @@
           "B23"
         ]
       },
-      "after": "NO_BETTER_EXPLANATION",
-      "after_primary": "Bipolar II"
+      "after": "NO_BETTER_EXPLANATION"
     },
     {
       "title": "MDD with mixed features",
       "primary": "MDD",
-      "questions": 42,
+      "questions": 45,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -333,13 +356,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · current single episode",
+      "title": "MDD \u00b7 current single episode",
       "primary": "MDD",
-      "questions": 33,
+      "questions": 36,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -349,13 +371,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · historical episode",
+      "title": "MDD \u00b7 historical episode",
       "primary": "MDD",
-      "questions": 33,
+      "questions": 36,
       "episode": {
         "type": "depressed",
         "temporal_status": "historical",
@@ -364,13 +385,12 @@
           "D21"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · timing uncertain",
+      "title": "MDD \u00b7 timing uncertain",
       "primary": "MDD",
-      "questions": 27,
+      "questions": 30,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -380,13 +400,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · recurrent",
+      "title": "MDD \u00b7 recurrent",
       "primary": "MDD",
-      "questions": 36,
+      "questions": 39,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -396,13 +415,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · three episodes",
+      "title": "MDD \u00b7 three episodes",
       "primary": "MDD",
-      "questions": 36,
+      "questions": 39,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -412,299 +430,10 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · earlier lows uncertain",
-      "primary": "MDD",
-      "questions": 34,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · short recovery",
-      "primary": "MDD",
-      "questions": 36,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · no recovery",
-      "primary": "MDD",
-      "questions": 35,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · uncertain separation",
-      "primary": "MDD",
-      "questions": 36,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · one episode after history trigger",
-      "primary": "MDD",
-      "questions": 34,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · distress only",
-      "primary": "MDD",
-      "questions": 33,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · neither distress nor impairment",
-      "primary": "Criteria not established",
-      "questions": 24,
-      "episode": {
-        "type": "not_yet_determined",
-        "temporal_status": "unresolved",
-        "reason": "insufficient_episode_timing",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · distress unknown",
-      "primary": "Incomplete assessment",
-      "questions": 24,
-      "episode": {
-        "type": "not_yet_determined",
-        "temporal_status": "unresolved",
-        "reason": "insufficient_episode_timing",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · no core symptom",
-      "primary": "Criteria not established",
-      "questions": 24,
-      "episode": {
-        "type": "not_yet_determined",
-        "temporal_status": "unresolved",
-        "reason": "insufficient_episode_timing",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · core uncertain",
-      "primary": "Incomplete assessment",
-      "questions": 24,
-      "episode": {
-        "type": "not_yet_determined",
-        "temporal_status": "unresolved",
-        "reason": "insufficient_episode_timing",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · four domains",
-      "primary": "Criteria not established",
-      "questions": 24,
-      "episode": {
-        "type": "not_yet_determined",
-        "temporal_status": "unresolved",
-        "reason": "insufficient_episode_timing",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · five domains",
-      "primary": "MDD",
-      "questions": 33,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · short duration",
-      "primary": "Criteria not established",
-      "questions": 24,
-      "episode": {
-        "type": "not_yet_determined",
-        "temporal_status": "unresolved",
-        "reason": "insufficient_episode_timing",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · duration uncertain",
-      "primary": "Incomplete assessment",
-      "questions": 24,
-      "episode": {
-        "type": "not_yet_determined",
-        "temporal_status": "unresolved",
-        "reason": "insufficient_episode_timing",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · unclustered symptoms",
-      "primary": "Criteria not established",
-      "questions": 24,
-      "episode": {
-        "type": "not_yet_determined",
-        "temporal_status": "unresolved",
-        "reason": "insufficient_episode_timing",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · clustering uncertain",
-      "primary": "Incomplete assessment",
-      "questions": 24,
-      "episode": {
-        "type": "not_yet_determined",
-        "temporal_status": "unresolved",
-        "reason": "insufficient_episode_timing",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · weight details",
-      "primary": "MDD",
-      "questions": 36,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · increased sleep and appetite",
-      "primary": "MDD",
-      "questions": 33,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · early waking and weight gain",
+      "title": "MDD \u00b7 earlier lows uncertain",
       "primary": "MDD",
       "questions": 37,
       "episode": {
@@ -716,11 +445,25 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · direction unknown",
+      "title": "MDD \u00b7 short recovery",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 no recovery",
       "primary": "MDD",
       "questions": 38,
       "episode": {
@@ -732,13 +475,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · anxiety 1 positive",
+      "title": "MDD \u00b7 uncertain separation",
       "primary": "MDD",
-      "questions": 33,
+      "questions": 39,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -748,235 +490,10 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · anxiety 2 positive",
-      "primary": "MDD",
-      "questions": 33,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · anxiety 5 positive",
-      "primary": "MDD",
-      "questions": 33,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · anxiety uncertainty",
-      "primary": "MDD",
-      "questions": 33,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · mixed 2 positive",
-      "primary": "MDD",
-      "questions": 40,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · mixed 3 positive",
-      "primary": "MDD",
-      "questions": 42,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · mixed observability absent",
-      "primary": "MDD",
-      "questions": 42,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · mixed observability uncertain",
-      "primary": "MDD",
-      "questions": 42,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · seasonal trigger",
-      "primary": "MDD",
-      "questions": 36,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · seasonal uncertainty",
-      "primary": "MDD",
-      "questions": 36,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · pregnancy onset",
-      "primary": "MDD",
-      "questions": 35,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · postpartum onset",
-      "primary": "MDD",
-      "questions": 35,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · peripartum timing unknown",
-      "primary": "MDD",
-      "questions": 34,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · before pregnancy",
-      "primary": "MDD",
-      "questions": 34,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · depression psychosis",
-      "primary": "MDD",
-      "questions": 36,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · outside mood psychosis",
+      "title": "MDD \u00b7 one episode after history trigger",
       "primary": "MDD",
       "questions": 37,
       "episode": {
@@ -988,11 +505,10 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · psychosis timing conflict",
+      "title": "MDD \u00b7 distress only",
       "primary": "MDD",
       "questions": 36,
       "episode": {
@@ -1004,332 +520,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "BP boundary · activation 1 days",
-      "primary": "MDD",
-      "questions": 54,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · activation 2 days",
-      "primary": "MDD",
-      "questions": 54,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · activation 5 days",
-      "primary": "Bipolar II",
-      "questions": 51,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · activation 6 days",
-      "primary": "Bipolar II",
-      "questions": 51,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · activation 7 days",
-      "primary": "Bipolar II",
-      "questions": 51,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · activation 14 days",
-      "primary": "Bipolar II",
-      "questions": 51,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · activation 90 days",
-      "primary": "Bipolar II",
-      "questions": 51,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · activation UNSURE days",
-      "primary": "Complete bipolar assessment",
-      "questions": 51,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · change not observed",
-      "primary": "MDD",
-      "questions": 54,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · observable change unknown",
-      "primary": "Complete bipolar assessment",
-      "questions": 51,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · no functional change",
-      "primary": "MDD",
-      "questions": 54,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · another activation period",
-      "primary": "Complete bipolar assessment",
-      "questions": 51,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · lifetime mania screen uncertain",
-      "primary": "Bipolar II",
-      "questions": 52,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · period not identified",
-      "primary": "Complete bipolar assessment",
-      "questions": 52,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP boundary · no increased energy/activity",
-      "primary": "MDD",
-      "questions": 54,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP I · B20 boundary",
-      "primary": "Evaluate mania",
-      "questions": 52,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP I · B21 boundary",
-      "primary": "Bipolar I",
-      "questions": 52,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP I · B22 boundary",
-      "primary": "Bipolar I",
-      "questions": 53,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP I · current mania",
-      "primary": "Bipolar I",
-      "questions": 52,
-      "episode": {
-        "type": "manic",
-        "temporal_status": "current",
-        "reason": "qualifying_current_activation",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP I · past mania without MDE",
-      "primary": "Bipolar I",
-      "questions": 47,
-      "episode": {
-        "type": "not_yet_determined",
-        "temporal_status": "unresolved",
-        "reason": "historical_activation_current_state_unresolved",
-        "evidence_question_ids": [
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "BP I · both periods current",
-      "primary": "Bipolar I",
-      "questions": 46,
+      "title": "MDD \u00b7 neither distress nor impairment",
+      "primary": "Criteria not established",
+      "questions": 27,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -1339,333 +535,72 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "BP II · hypomania without MDE",
-      "primary": "Longitudinal review",
-      "questions": 57,
+      "title": "MDD \u00b7 distress unknown",
+      "primary": "Incomplete assessment",
+      "questions": 27,
       "episode": {
-        "type": "hypomanic",
-        "temporal_status": "current",
-        "reason": "qualifying_current_activation",
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
         "evidence_question_ids": [
           "D21",
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "BP II · activation mixed and anxious",
-      "primary": "Bipolar II",
-      "questions": 58,
+      "title": "MDD \u00b7 no core symptom",
+      "primary": "Criteria not established",
+      "questions": 27,
       "episode": {
-        "type": "hypomanic",
-        "temporal_status": "current",
-        "reason": "qualifying_current_activation",
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
         "evidence_question_ids": [
           "D21",
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Cause · substance DEP stopped YES",
-      "primary": "Causality hold",
-      "questions": 56,
+      "title": "MDD \u00b7 core uncertain",
+      "primary": "Incomplete assessment",
+      "questions": 27,
       "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
         "evidence_question_ids": [
           "D21",
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Cause · substance DEP stopped NO",
-      "primary": "Causality hold",
-      "questions": 56,
+      "title": "MDD \u00b7 four domains",
+      "primary": "Criteria not established",
+      "questions": 27,
       "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
         "evidence_question_ids": [
           "D21",
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Cause · substance DEP stopped UNSURE",
-      "primary": "Causality hold",
-      "questions": 56,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · medication DEP UNCHANGED",
-      "primary": "Causality hold",
-      "questions": 56,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · medication DEP NOT_STOPPED",
-      "primary": "Causality hold",
-      "questions": 55,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · medication DEP UNSURE",
-      "primary": "Causality hold",
-      "questions": 55,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · medical DEP treatment YES",
-      "primary": "Causality hold",
-      "questions": 61,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · medical DEP treatment NO",
-      "primary": "Causality hold",
-      "questions": 59,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · medical DEP treatment UNSURE",
-      "primary": "Causality hold",
-      "questions": 59,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · substance ACT stopped YES",
-      "primary": "Causality hold",
-      "questions": 56,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · substance ACT stopped NO",
-      "primary": "Causality hold",
-      "questions": 56,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · substance ACT stopped UNSURE",
-      "primary": "Causality hold",
-      "questions": 56,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · medication ACT UNCHANGED",
-      "primary": "Causality hold",
-      "questions": 56,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · medication ACT NOT_STOPPED",
-      "primary": "Causality hold",
-      "questions": 55,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · medication ACT UNSURE",
-      "primary": "Causality hold",
-      "questions": 55,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · medical ACT treatment YES",
-      "primary": "Causality hold",
-      "questions": 61,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · medical ACT treatment NO",
-      "primary": "Causality hold",
-      "questions": 59,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "Cause · medical ACT treatment UNSURE",
-      "primary": "Causality hold",
-      "questions": 59,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": null,
-      "after_primary": null
-    },
-    {
-      "title": "MDD · missing sleep and appetite direction",
+      "title": "MDD \u00b7 five domains",
       "primary": "MDD",
-      "questions": 35,
+      "questions": 36,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -1675,11 +610,100 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · high energy clarification",
+      "title": "MDD \u00b7 short duration",
+      "primary": "Criteria not established",
+      "questions": 27,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 duration uncertain",
+      "primary": "Incomplete assessment",
+      "questions": 27,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 unclustered symptoms",
+      "primary": "Criteria not established",
+      "questions": 27,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 clustering uncertain",
+      "primary": "Incomplete assessment",
+      "questions": 27,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 weight details",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 increased sleep and appetite",
+      "primary": "MDD",
+      "questions": 36,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 early waking and weight gain",
       "primary": "MDD",
       "questions": 40,
       "episode": {
@@ -1691,11 +715,25 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · weight quantity and timeframe",
+      "title": "MDD \u00b7 direction unknown",
+      "primary": "MDD",
+      "questions": 41,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 anxiety 1 positive",
       "primary": "MDD",
       "questions": 36,
       "episode": {
@@ -1707,12 +745,700 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Safety · conditional plan and intent",
+      "title": "MDD \u00b7 anxiety 2 positive",
+      "primary": "MDD",
+      "questions": 36,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 anxiety 5 positive",
+      "primary": "MDD",
+      "questions": 36,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 anxiety uncertainty",
+      "primary": "MDD",
+      "questions": 36,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 mixed 2 positive",
+      "primary": "MDD",
+      "questions": 43,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 mixed 3 positive",
+      "primary": "MDD",
+      "questions": 45,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 mixed observability absent",
+      "primary": "MDD",
+      "questions": 45,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 mixed observability uncertain",
+      "primary": "MDD",
+      "questions": 45,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 seasonal trigger",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 seasonal uncertainty",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 pregnancy onset",
+      "primary": "MDD",
+      "questions": 38,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 postpartum onset",
+      "primary": "MDD",
+      "questions": 38,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 peripartum timing unknown",
+      "primary": "MDD",
+      "questions": 37,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 before pregnancy",
+      "primary": "MDD",
+      "questions": 37,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 depression psychosis",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 outside mood psychosis",
+      "primary": "MDD",
+      "questions": 40,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 psychosis timing conflict",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 activation 1 days",
+      "primary": "MDD",
+      "questions": 57,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 activation 2 days",
+      "primary": "MDD",
+      "questions": 57,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 activation 5 days",
       "primary": "Bipolar II",
+      "questions": 54,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 activation 6 days",
+      "primary": "Bipolar II",
+      "questions": 54,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 activation 7 days",
+      "primary": "Bipolar II",
+      "questions": 54,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 activation 14 days",
+      "primary": "Bipolar II",
+      "questions": 54,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 activation 90 days",
+      "primary": "Bipolar II",
+      "questions": 54,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 activation UNSURE days",
+      "primary": "Complete bipolar assessment",
+      "questions": 54,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 change not observed",
+      "primary": "MDD",
+      "questions": 57,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 observable change unknown",
+      "primary": "Complete bipolar assessment",
+      "questions": 54,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 no functional change",
+      "primary": "MDD",
+      "questions": 57,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 another activation period",
+      "primary": "Complete bipolar assessment",
+      "questions": 54,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 lifetime mania screen uncertain",
+      "primary": "Bipolar II",
+      "questions": 55,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 period not identified",
+      "primary": "Complete bipolar assessment",
+      "questions": 55,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP boundary \u00b7 no increased energy/activity",
+      "primary": "MDD",
+      "questions": 57,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP I \u00b7 B20 boundary",
+      "primary": "Evaluate mania",
+      "questions": 55,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP I \u00b7 B21 boundary",
+      "primary": "Bipolar I",
+      "questions": 55,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP I \u00b7 B22 boundary",
+      "primary": "Bipolar I",
+      "questions": 56,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP I \u00b7 current mania",
+      "primary": "Bipolar I",
+      "questions": 55,
+      "episode": {
+        "type": "manic",
+        "temporal_status": "current",
+        "reason": "qualifying_current_activation",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP I \u00b7 past mania without MDE",
+      "primary": "Bipolar I",
+      "questions": 50,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "historical_activation_current_state_unresolved",
+        "evidence_question_ids": [
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP I \u00b7 both periods current",
+      "primary": "Bipolar I",
+      "questions": 49,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP II \u00b7 hypomania without MDE",
+      "primary": "Longitudinal review",
+      "questions": 60,
+      "episode": {
+        "type": "hypomanic",
+        "temporal_status": "current",
+        "reason": "qualifying_current_activation",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "BP II \u00b7 activation mixed and anxious",
+      "primary": "Bipolar II",
+      "questions": 61,
+      "episode": {
+        "type": "hypomanic",
+        "temporal_status": "current",
+        "reason": "qualifying_current_activation",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 substance DEP stopped YES",
+      "primary": "Causality hold",
+      "questions": 59,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 substance DEP stopped NO",
+      "primary": "Causality hold",
+      "questions": 59,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 substance DEP stopped UNSURE",
+      "primary": "Causality hold",
+      "questions": 59,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 medication DEP UNCHANGED",
+      "primary": "Causality hold",
+      "questions": 59,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 medication DEP NOT_STOPPED",
+      "primary": "Causality hold",
+      "questions": 58,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 medication DEP UNSURE",
+      "primary": "Causality hold",
+      "questions": 58,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 medical DEP treatment YES",
+      "primary": "Causality hold",
+      "questions": 64,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 medical DEP treatment NO",
+      "primary": "Causality hold",
       "questions": 62,
       "episode": {
         "type": "depressed",
@@ -1723,13 +1449,207 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Safety · ability to stay safe PRESENT",
+      "title": "Cause \u00b7 medical DEP treatment UNSURE",
+      "primary": "Causality hold",
+      "questions": 62,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 substance ACT stopped YES",
+      "primary": "Causality hold",
+      "questions": 59,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 substance ACT stopped NO",
+      "primary": "Causality hold",
+      "questions": 59,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 substance ACT stopped UNSURE",
+      "primary": "Causality hold",
+      "questions": 59,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 medication ACT UNCHANGED",
+      "primary": "Causality hold",
+      "questions": 59,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 medication ACT NOT_STOPPED",
+      "primary": "Causality hold",
+      "questions": 58,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 medication ACT UNSURE",
+      "primary": "Causality hold",
+      "questions": 58,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 medical ACT treatment YES",
+      "primary": "Causality hold",
+      "questions": 64,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 medical ACT treatment NO",
+      "primary": "Causality hold",
+      "questions": 62,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Cause \u00b7 medical ACT treatment UNSURE",
+      "primary": "Causality hold",
+      "questions": 62,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 missing sleep and appetite direction",
+      "primary": "MDD",
+      "questions": 38,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 high energy clarification",
+      "primary": "MDD",
+      "questions": 43,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD \u00b7 weight quantity and timeframe",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Safety \u00b7 conditional plan and intent",
       "primary": "Bipolar II",
-      "questions": 60,
+      "questions": 65,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -1739,37 +1659,48 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Safety · ability to stay safe ABSENT",
+      "title": "Safety \u00b7 ability to stay safe PRESENT",
+      "primary": "Bipolar II",
+      "questions": 63,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Safety \u00b7 ability to stay safe ABSENT",
       "primary": "Safety urgent",
-      "questions": 22,
+      "questions": 12,
       "episode": null,
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Safety · ability to stay safe UNCERTAIN",
+      "title": "Safety \u00b7 ability to stay safe UNCERTAIN",
       "primary": "Safety urgent",
-      "questions": 22,
+      "questions": 12,
       "episode": null,
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Safety · activation mixed trigger",
+      "title": "Safety \u00b7 activation mixed trigger",
       "primary": "Safety urgent",
-      "questions": 61,
+      "questions": 63,
       "episode": null,
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Remission · residual symptoms",
+      "title": "Remission \u00b7 residual symptoms",
       "primary": "Bipolar I",
-      "questions": 48,
+      "questions": 51,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -1778,13 +1709,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Remission · mostly recovered",
+      "title": "Remission \u00b7 mostly recovered",
       "primary": "Bipolar I",
-      "questions": 48,
+      "questions": 51,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -1793,13 +1723,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Remission · most symptoms remain",
+      "title": "Remission \u00b7 most symptoms remain",
       "primary": "Bipolar I",
-      "questions": 47,
+      "questions": 50,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -1808,13 +1737,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Remission · recovery uncertain",
+      "title": "Remission \u00b7 recovery uncertain",
       "primary": "Bipolar I",
-      "questions": 47,
+      "questions": 50,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -1823,13 +1751,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Remission · recovery duration uncertain",
+      "title": "Remission \u00b7 recovery duration uncertain",
       "primary": "Bipolar I",
-      "questions": 48,
+      "questions": 51,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -1838,13 +1765,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "BP I · activation timing uncertain",
+      "title": "BP I \u00b7 activation timing uncertain",
       "primary": "Bipolar I",
-      "questions": 46,
+      "questions": 49,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -1854,13 +1780,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · negative core with other criteria unknown",
+      "title": "MDD \u00b7 negative core with other criteria unknown",
       "primary": "Criteria not established",
-      "questions": 24,
+      "questions": 27,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -1870,13 +1795,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD · one core absent and other uncertain",
+      "title": "MDD \u00b7 one core absent and other uncertain",
       "primary": "Incomplete assessment",
-      "questions": 24,
+      "questions": 27,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -1886,13 +1810,12 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "Remission · recovery duration reused",
+      "title": "Remission \u00b7 recovery duration reused",
       "primary": "Bipolar I",
-      "questions": 47,
+      "questions": 50,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -1901,13 +1824,297 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": null
+      "after": null
     },
     {
-      "title": "MDD review · NO_BETTER_EXPLANATION",
+      "title": "PDD \u00b7 pure dysthymic candidate",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 adult duration boundary",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 adolescent duration boundary",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 adult below duration",
+      "primary": "Criteria not established",
+      "questions": 28,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 adolescent eighteen months",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 age unknown",
+      "primary": "Criteria not established",
+      "questions": 28,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 frequency absent",
+      "primary": "Criteria not established",
+      "questions": 27,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 frequency uncertain",
+      "primary": "Criteria not established",
+      "questions": 27,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 vague duration",
+      "primary": "Criteria not established",
+      "questions": 28,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 duration crosses cutoff",
+      "primary": "Criteria not established",
+      "questions": 28,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 one chronic feature",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 self-esteem and hopelessness",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 longest gap exactly two months",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 longest gap over two months",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 longest gap unknown",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 no symptom-free interval",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 chronic distress only",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 chronic impact absent",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 chronic impact uncertain",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 persistent full MDE",
       "primary": "MDD",
-      "questions": 37,
+      "questions": 39,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -1917,13 +2124,12 @@
           "B23"
         ]
       },
-      "after": "NO_BETTER_EXPLANATION",
-      "after_primary": "MDD"
+      "after": null
     },
     {
-      "title": "MDD review · BETTER_EXPLANATION",
+      "title": "PDD \u00b7 intermittent MDE current",
       "primary": "MDD",
-      "questions": 37,
+      "questions": 42,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -1933,13 +2139,42 @@
           "B23"
         ]
       },
-      "after": "BETTER_EXPLANATION",
-      "after_primary": "Psychosis review"
+      "after": null
     },
     {
-      "title": "MDD review · UNRESOLVED",
+      "title": "PDD \u00b7 intermittent MDE without current",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 course uncertain",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 short or unclear MDE breaks",
       "primary": "MDD",
-      "questions": 37,
+      "questions": 39,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -1949,13 +2184,27 @@
           "B23"
         ]
       },
-      "after": "UNRESOLVED",
-      "after_primary": "Psychosis review"
+      "after": null
     },
     {
-      "title": "MDD review · timing corrected",
+      "title": "PDD \u00b7 historical window",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 typed twelve-week interval",
       "primary": "MDD",
-      "questions": 36,
+      "questions": 39,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -1965,13 +2214,12 @@
           "B23"
         ]
       },
-      "after": "NO_BETTER_EXPLANATION",
-      "after_primary": "MDD"
+      "after": null
     },
     {
-      "title": "MDD review · P04 MOOD_CONGRUENT",
-      "primary": "MDD",
-      "questions": 36,
+      "title": "PDD \u00b7 bipolar alternative",
+      "primary": "Bipolar II",
+      "questions": 57,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -1981,13 +2229,207 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": "MDD"
+      "after": null
     },
     {
-      "title": "MDD review · P04 MOOD_INCONGRUENT",
+      "title": "PDD \u00b7 outside-mood psychosis",
+      "primary": "Criteria not established",
+      "questions": 34,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 chronic medication exposure",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "PDD \u00b7 chronic medical exposure",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Adjustment \u00b7 ongoing consequences",
+      "primary": "Criteria not established",
+      "questions": 29,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Adjustment \u00b7 screen negative",
+      "primary": "Criteria not established",
+      "questions": 27,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Adjustment \u00b7 screen uncertain",
+      "primary": "Criteria not established",
+      "questions": 27,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Adjustment \u00b7 ended within six months",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Adjustment \u00b7 continued over six months",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Adjustment \u00b7 onset predates stressor",
+      "primary": "Criteria not established",
+      "questions": 29,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Adjustment \u00b7 late onset",
+      "primary": "Criteria not established",
+      "questions": 29,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Adjustment \u00b7 continuation uncertain",
+      "primary": "Criteria not established",
+      "questions": 29,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Adjustment \u00b7 impact not attributed",
+      "primary": "Criteria not established",
+      "questions": 29,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Adjustment \u00b7 distress requires clinical context",
+      "primary": "Criteria not established",
+      "questions": 29,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Adjustment \u00b7 full MDE retained",
       "primary": "MDD",
-      "questions": 36,
+      "questions": 38,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -1997,13 +2439,27 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": "MDD"
+      "after": null
     },
     {
-      "title": "MDD review · P04 UNCLEAR",
+      "title": "Adjustment \u00b7 chronic review context",
+      "primary": "Criteria not established",
+      "questions": 32,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD review \u00b7 NO_BETTER_EXPLANATION",
       "primary": "MDD",
-      "questions": 36,
+      "questions": 40,
       "episode": {
         "type": "depressed",
         "temporal_status": "current",
@@ -2013,13 +2469,102 @@
           "B23"
         ]
       },
-      "after": null,
-      "after_primary": "MDD"
+      "after": "NO_BETTER_EXPLANATION"
     },
     {
-      "title": "Remission review · PARTIAL",
+      "title": "MDD review \u00b7 BETTER_EXPLANATION",
+      "primary": "MDD",
+      "questions": 40,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "BETTER_EXPLANATION"
+    },
+    {
+      "title": "MDD review \u00b7 UNRESOLVED",
+      "primary": "MDD",
+      "questions": 40,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "UNRESOLVED"
+    },
+    {
+      "title": "MDD review \u00b7 timing corrected",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "NO_BETTER_EXPLANATION"
+    },
+    {
+      "title": "MDD review \u00b7 P04 MOOD_CONGRUENT",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD review \u00b7 P04 MOOD_INCONGRUENT",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "MDD review \u00b7 P04 UNCLEAR",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": null
+    },
+    {
+      "title": "Remission review \u00b7 PARTIAL",
       "primary": "Bipolar I",
-      "questions": 48,
+      "questions": 51,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -2028,13 +2573,12 @@
           "B23"
         ]
       },
-      "after": "PARTIAL",
-      "after_primary": "Bipolar I"
+      "after": "PARTIAL"
     },
     {
-      "title": "Remission review · FULL",
+      "title": "Remission review \u00b7 FULL",
       "primary": "Bipolar I",
-      "questions": 48,
+      "questions": 51,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -2043,13 +2587,12 @@
           "B23"
         ]
       },
-      "after": "FULL",
-      "after_primary": "Bipolar I"
+      "after": "FULL"
     },
     {
-      "title": "Remission review · NOT_IN_REMISSION",
+      "title": "Remission review \u00b7 NOT_IN_REMISSION",
       "primary": "Bipolar I",
-      "questions": 47,
+      "questions": 50,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -2058,13 +2601,12 @@
           "B23"
         ]
       },
-      "after": "NOT_IN_REMISSION",
-      "after_primary": "Bipolar I"
+      "after": "NOT_IN_REMISSION"
     },
     {
-      "title": "Remission review · UNRESOLVED",
+      "title": "Remission review \u00b7 UNRESOLVED",
       "primary": "Bipolar I",
-      "questions": 47,
+      "questions": 50,
       "episode": {
         "type": "not_yet_determined",
         "temporal_status": "unresolved",
@@ -2073,11 +2615,250 @@
           "B23"
         ]
       },
-      "after": "UNRESOLVED",
-      "after_primary": "Bipolar I"
+      "after": "UNRESOLVED"
     },
     {
-      "title": "Seasonal review · CONFIRM",
+      "title": "Seasonal review \u00b7 CONFIRM",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "CONFIRM"
+    },
+    {
+      "title": "Peripartum review \u00b7 CONFIRM",
+      "primary": "MDD",
+      "questions": 38,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "CONFIRM"
+    },
+    {
+      "title": "Seasonal review \u00b7 NOT_SUPPORTED",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "NOT_SUPPORTED"
+    },
+    {
+      "title": "Peripartum review \u00b7 NOT_SUPPORTED",
+      "primary": "MDD",
+      "questions": 38,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "NOT_SUPPORTED"
+    },
+    {
+      "title": "Seasonal review \u00b7 DEFER",
+      "primary": "MDD",
+      "questions": 39,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "DEFER"
+    },
+    {
+      "title": "Peripartum review \u00b7 DEFER",
+      "primary": "MDD",
+      "questions": 38,
+      "episode": {
+        "type": "depressed",
+        "temporal_status": "current",
+        "reason": "qualifying_current_depression",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "DEFER"
+    },
+    {
+      "title": "PDD review \u00b7 whole-period exclusions cleared",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "NO_BETTER_EXPLANATION"
+    },
+    {
+      "title": "PDD review \u00b7 medication causal alternative",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "LIKELY"
+    },
+    {
+      "title": "PDD review \u00b7 medical causal alternative",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "LIKELY"
+    },
+    {
+      "title": "PDD review \u00b7 substance causal alternative",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "LIKELY"
+    },
+    {
+      "title": "PDD review \u00b7 competing psychotic explanation",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "BETTER_EXPLANATION"
+    },
+    {
+      "title": "PDD review \u00b7 cause unresolved",
+      "primary": "Criteria not established",
+      "questions": 30,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "UNRESOLVED"
+    },
+    {
+      "title": "Adjustment review \u00b7 SUPPORTED",
+      "primary": "Criteria not established",
+      "questions": 29,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "SUPPORTED"
+    },
+    {
+      "title": "Adjustment review \u00b7 NOT_SUPPORTED",
+      "primary": "Criteria not established",
+      "questions": 29,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "NOT_SUPPORTED"
+    },
+    {
+      "title": "Adjustment review \u00b7 DEFER",
+      "primary": "Criteria not established",
+      "questions": 29,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "DEFER"
+    },
+    {
+      "title": "Adjustment review \u00b7 changed cause invalidates determination",
+      "primary": "Criteria not established",
+      "questions": 32,
+      "episode": {
+        "type": "not_yet_determined",
+        "temporal_status": "unresolved",
+        "reason": "insufficient_episode_timing",
+        "evidence_question_ids": [
+          "D21",
+          "B23"
+        ]
+      },
+      "after": "LIKELY"
+    },
+    {
+      "title": "Clinician \u00b7 MDD sign-off",
       "primary": "MDD",
       "questions": 36,
       "episode": {
@@ -2089,99 +2870,7 @@
           "B23"
         ]
       },
-      "after": "CONFIRM",
-      "after_primary": "MDD"
-    },
-    {
-      "title": "Peripartum review · CONFIRM",
-      "primary": "MDD",
-      "questions": 35,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": "CONFIRM",
-      "after_primary": "MDD"
-    },
-    {
-      "title": "Seasonal review · NOT_SUPPORTED",
-      "primary": "MDD",
-      "questions": 36,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": "NOT_SUPPORTED",
-      "after_primary": "MDD"
-    },
-    {
-      "title": "Peripartum review · NOT_SUPPORTED",
-      "primary": "MDD",
-      "questions": 35,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": "NOT_SUPPORTED",
-      "after_primary": "MDD"
-    },
-    {
-      "title": "Seasonal review · DEFER",
-      "primary": "MDD",
-      "questions": 36,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": "DEFER",
-      "after_primary": "MDD"
-    },
-    {
-      "title": "Peripartum review · DEFER",
-      "primary": "MDD",
-      "questions": 35,
-      "episode": {
-        "type": "depressed",
-        "temporal_status": "current",
-        "reason": "qualifying_current_depression",
-        "evidence_question_ids": [
-          "D21",
-          "B23"
-        ]
-      },
-      "after": "DEFER",
-      "after_primary": "MDD"
+      "after": "confirm"
     }
-  ],
-  "verification": {
-    "unit_tests": "461 run: 460 passed; 1 expected failure tracks MOOD-QA-03; no unexpected failures",
-    "browser": "133 scenarios and 5829 displayed steps verified; exact wording/options, navigation, search, review stages, audience toggle, finding links, redirect and desktop/mobile checks passed without page errors",
-    "production_build": "npm run build passed",
-    "external_services": "Synthetic auth, scripted language/safety models and temporary persistence; production database not exercised",
-    "prepush_regression": "461 tests: 460 passed, one documented expected failure; no unexpected failures",
-    "prepush_build": "Production build passed after the review-error-scoping fix",
-    "prepush_clinician_ui": "Real built clinician page -> lib/api.js -> Next.js API proxy -> isolated backend. Verified remission validation/save, seasonal and peripartum determinations, numeric timing payloads, record refresh, backend eviction and disk restore, unchanged patient answers, review histories, doctor packet and MDE-core explanation. Peripartum and psychosis validation errors remain in their own forms.",
-    "prepush_demo": "133 scenarios / 5829 displayed steps; wording/options, navigation, search, finding links and desktop/mobile checks passed without browser runtime errors.",
-    "prepush_limits": "Authentication and AI providers were synthetic; persistence used temporary files. Live identity-provider, model accuracy and production database integration were not exercised."
-  }
+  ]
 }

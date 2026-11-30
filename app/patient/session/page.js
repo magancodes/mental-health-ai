@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
+import PeriodAnswerForm from "@/components/PeriodAnswerForm";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
@@ -32,6 +33,7 @@ export default function SessionPage() {
   const router = useRouter();
   const [messages, setMessages] = useState([]);
   const [chips, setChips] = useState([]);
+  const [answerForm, setAnswerForm] = useState(null);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [intakeDone, setIntakeDone] = useState(false);
@@ -55,12 +57,14 @@ export default function SessionPage() {
 
   const call = useVoiceCall({
     language: "en-IN",
-    onOpening: (text, id, nextChips) => {
+    onOpening: (text, id, nextChips, session) => {
       activeSession.set(id);
       setMessages([{ from: "them", text }]);
       setChips(nextChips || []);
+      setAnswerForm(session?.answer_form || null);
     },
     onResume: (turns, session, nextChips) => {
+      setAnswerForm(session?.answer_form || null);
       const id = session?.id;
       if (id) activeSession.set(id);
       const fromServer = turnsToMessages(turns);
@@ -69,6 +73,7 @@ export default function SessionPage() {
       if (session?.complete) setIntakeDone(true);
     },
     onTurn: ({ patient, assistant, chips: next, done, session }) => {
+      setAnswerForm(session?.answer_form || null);
       setMessages((prev) => [
         ...prev,
         { from: "me", text: patient },
@@ -197,7 +202,9 @@ export default function SessionPage() {
             </div>
           )}
 
-          {!pending && !intakeDone && chips.length > 0 && (
+          {intakeDone ? <p className="text-[13px] text-dim">Your interview answers are complete. Your clinician will review the findings and any remaining uncertainties.</p> : null}
+          {!intakeDone && answerForm ? <PeriodAnswerForm key={`${answerForm.question_id}-${answerForm.context_hash}`} form={answerForm} busy={pending} onSubmit={submit} /> : null}
+          {!pending && !intakeDone && !answerForm && chips.length > 0 && (
             <div className="flex flex-wrap gap-2 mt-1">
               {chips.map((c) => (
                 <button

@@ -20,6 +20,9 @@ def mdd_session(**history):
     for qid, value in {
         "B26": "NO", "D21": "CURRENT", "SUB01_DEP": "NO", "MED01_DEP": "NO",
         "MEDC01_DEP": "NO", "MX01_DEP": "NO", "F08": "NO", "SEA01": "NO", "PP01": "NO",
+        "PDD01": "NO",
+        "ST01": "NO",
+        "AGE01":"UNSURE",
         **{f"A0{i}_DEP": "ABSENT" for i in range(1, 6)}, **history,
     }.items():
         s.store_normalized_answer(qid, normalized=value)

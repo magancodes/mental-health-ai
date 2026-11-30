@@ -20,6 +20,7 @@ differential.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from .adjustment import QUESTIONS as STRESSOR_QUESTIONS
 
 
 @dataclass(frozen=True)
@@ -1862,6 +1863,55 @@ INVENTORY: list[Item] = [
         ),
         options=("mostly separate episodes", "almost continuous", "a mixture"),
     ),
+    Item(
+        id="PDD01",
+        text=(
+            "Thinking about your mood over time, beyond just your worst days, "
+            "has there been a sustained period when you felt low, sad or empty "
+            "for most of the day, more days than not throughout that period?"
+        ),
+        section="course",
+        criterion="Chronic mood frequency only; does not establish PDD duration or diagnosis",
+    ),
+    Item(id="AGE01",text="How old are you in completed years? This helps us use the appropriate questions and duration requirements. You can enter your age or say you are not sure.",section="entry",criterion="Age at assessment; unknown age is not an adult default"),
+    Item(
+        id="PDD02",
+        text=(
+            "How long did that pattern of feeling this way for most of the day, "
+            "more days than not continue? You can give a length of time or when "
+            "it started and ended, including whether it is still continuing. "
+            "If you are unsure, please say so."
+        ),
+        section="course",
+        criterion="Age-adjusted duration of the confirmed chronic mood pattern; not current worsening or MDE duration",
+    ),
+    Item(
+        id="PDD03",
+        text=(
+            "During the longer-term pattern we discussed, what was the longest stretch "
+            "when both the low mood and its associated symptoms were absent? "
+            "Count stretches free of those symptoms, rather than just feeling somewhat better. "
+            "You can give a length of time or dates, say there was no symptom-free stretch, "
+            "or say you are not sure."
+        ),
+        section="course",
+        criterion="Longest fully symptom-free interval within the assessed chronic period; no interval over two months",
+    ),
+    Item(
+        id="PDD04",
+        text=(
+            "Using the depressive periods you have already described, which pattern best fits "
+            "the last two years up to now, in relation to the longer-term low mood? "
+            "Here, a full depressive episode means at least two weeks of low mood or loss of interest, "
+            "with at least five depressive symptoms together and significant distress or problems in daily life. "
+            "Some symptoms can remain when the full episode threshold is no longer met. "
+            "If the chronic period was earlier or you cannot describe this window, please select that option."
+        ),
+        section="course",
+        criterion="PDD-specific full-MDE course over the preceding two years; separate from MDD single/recurrent history",
+    ),
+    *[Item(id=qid,text=text,section="course",criterion="Stressor-related reaction and adjustment differential; clinician validation required")
+      for qid,text in STRESSOR_QUESTIONS.items()],
     # -- SECTION AM - Remission -----------------------------------------
     Item(
         id="REM01",

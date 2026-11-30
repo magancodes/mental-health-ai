@@ -40,6 +40,16 @@ def _look_for(spec: QuestionSpec) -> str:
     """What the model should attend to for this clinical feature."""
     feature = spec.feature.split("__")[-1]
     hints = {
+        "chronic_mood_frequency": (
+            "Assess a sustained mood pattern over time, not just the worst days or a brief recent episode. "
+            "YES requires most of the day AND more days than not throughout the reported period. "
+            "A direct yes confirms the whole question. Duration alone (such as depressed for years), "
+            "a symptom alone or incomplete frequency is UNSURE. Explicit occasional-only symptoms are NO. "
+            "Irritability counts only when the question explicitly includes it for a child/adolescent; "
+            "adult or unknown-age irritability alone cannot establish depressed mood. "
+            "Hopelessness alone does not independently establish depressed mood. "
+            "Do not infer a duration threshold, symptom-free gaps, an MDE or PDD."
+        ),
         "lifetime_psychotic_experiences": "Look for unusual perceptual/belief experiences at any time, including outside mood changes. This does not establish a diagnosis or current timing.",
         "psychosis_during_mood_changes": "Did those experiences overlap with the described mood/sleep/energy changes? This does not answer whether they also occurred outside mood changes.",
         "psychosis_during_assessed_depression": "Look only for unusual experiences during the selected low-mood period. Experiences only in activation or outside mood episodes do not establish this finding. Unclear timing is UNCERTAIN.",
@@ -250,6 +260,22 @@ def build_normalize_json_schema(spec: QuestionSpec) -> dict[str, Any]:
     if parent_id(spec.id):
         schema["schema"]["properties"]["details"] = details_schema(spec.id)
         schema["schema"]["required"].append("details")
+    if spec.metadata.get("period_form"):
+        form = spec.metadata["period_form"]
+        if form.get("kind") in {"adjustment","exposure"}:
+            from .adjustment import details_schema
+            key="chronic_exposure" if form["kind"]=="exposure" else "adjustment_details"
+            schema_form={**form,"fields":[f for f in form["fields"] if f["id"]!="episode"]}
+            schema["schema"]["properties"][key] = details_schema(schema_form)
+            schema["schema"]["required"].append(key)
+        elif form.get("kind") == "impact":
+            from .chronic_impact import impact_schema
+            schema["schema"]["properties"]["chronic_impact"] = impact_schema(form)
+            schema["schema"]["required"].append("chronic_impact")
+        elif form.get("kind") != "course":
+            from .chronic_features import features_schema
+            schema["schema"]["properties"]["chronic_features"] = features_schema(form)
+            schema["schema"]["required"].append("chronic_features")
     if spec.id == "REM01":
         schema["schema"]["properties"]["details"] = {"type":"object", "additionalProperties":False,
             "required":["recovery_duration"], "properties":{"recovery_duration":{"type":"object", "additionalProperties":False,
@@ -259,6 +285,49 @@ def build_normalize_json_schema(spec: QuestionSpec) -> dict[str, Any]:
 
 
 def _kind_instructions(spec: QuestionSpec) -> str:
+    if (spec.metadata.get("period_form") or {}).get("kind")=="exposure":
+        return "Normalize ONLY the particular depressive-period exposure into normalized. Separately return chronic_exposure.exposure and chronic_exposure.timeline with verbatim period-specific quotes. Unknown attribution stays UNSURE; never infer causation, chronic exposure from episode exposure, or an absence from silence."
+    if spec.id in {"ST02","ST04"}:
+        return ("Preserve the patient's stressor timeline verbatim. Return adjustment_details for explicitly provided fields, "
+            "each with a verbatim evidence quote. Never invent dates, estimate onset from a stressor mention, or infer causality. "
+            "Categorical timing/scope choices need explicit approved option wording; otherwise use UNSURE and preserve the narrative. "
+            "Text values must be a substring of their evidence; use 'Not sure' only if stated, otherwise an empty string. "
+            "Do not diagnose adjustment disorder or decide whether another disorder is a better explanation.")
+    if spec.id == "PDD04":
+        return (
+            "Classify the explicitly described TWO-YEAR full-MDE course using the supplied pattern values, not the primary diagnosis. "
+            "PURE_DYSTHYMIC requires no full MDE in the last two years; no current MDE alone is insufficient. "
+            "PERSISTENT_MDE requires full MDE criteria throughout that two-year window, including now. "
+            "INTERMITTENT_CURRENT requires a full MDE now and at least eight weeks below full-MDE threshold within that window. "
+            "INTERMITTENT_NO_CURRENT requires at least one full MDE in the window and explicitly no current MDE. "
+            "SHORT_OR_UNCLEAR_BREAKS records current full MDE with short or unclear below-threshold intervals. "
+            "EARLIER_WINDOW means the chronic period is earlier or the full window cannot be described. "
+            "Never infer full MDE from chronic symptoms, a severity scale, a lifetime episode count or symptom-free gaps. "
+            "A historical MDE does not establish a current one. Incomplete timing/threshold evidence is UNSURE. "
+            "Evidence must preserve the explicit window and full-MDE pattern in one verbatim quote."
+        )
+    if (spec.metadata.get("period_form") or {}).get("kind") == "impact":
+        return (
+            "This F07/F08 turn assesses impact caused by low mood and related symptoms in TWO SEPARATE periods. "
+            "normalized and evidence refer ONLY to the particular depressive period. chronic_impact refers ONLY to the longer-term low-mood pattern. "
+            "Each finding needs its own verbatim quote identifying the period and attributing the impact/distress to mood or its symptoms. "
+            "Do not copy episode impact into chronic impact or vice versa; unrelated work, physical or relationship problems alone are insufficient. "
+            "F07 uses NONE_OR_MINIMAL, CLEAR_BUT_MANAGEABLE, MAJOR_DISRUPTION or UNCERTAIN. "
+            "F08 uses YES only for clinically significant emotional distress, NO for its explicit denial, or UNSURE. Mild discomfort or a symptom alone is insufficient. "
+            "Impact does not require nearly-every-day frequency. An unqualified yes/no does not identify a period. Unaddressed fields stay unknown with empty evidence."
+        )
+    if spec.id == "PDD03":
+        return "Preserve the reported LONGEST interval entirely free of chronic mood AND associated symptoms during the assessed chronic span. A merely better stretch or absence of a full major depressive episode is insufficient. Retain exact dates, ranges and uncertainty; do not infer a diagnosis."
+    if spec.metadata.get("period_form"):
+        return (
+            "This is one shared symptom turn with SEPARATE period findings. normalized and evidence refer ONLY to the particular depressive period, with nearly-every-day frequency. "
+            "chronic_features refers ONLY to the longer-term low-mood pattern, while feeling low; each state needs its own verbatim quote explicitly identifying that period or BOTH periods. "
+            "An unqualified yes or symptom statement does not resolve either period: use UNCERTAIN. Chronic-only evidence must not establish an MDE symptom; episode-only evidence must not establish a chronic feature. "
+            "D14 normalized is episode worthlessness/excessive guilt only. Chronic self_esteem means low self-esteem, and hopelessness means hopelessness about the future: neither implies the other or episode guilt/worthlessness. "
+            "Use UNCERTAIN with empty evidence for unaddressed fields. Do not copy one domain into another. Existing details refer ONLY to the particular depressive period."
+        )
+    if spec.id == "PDD02":
+        return "Preserve the patient's verbatim timeline for the confirmed chronic mood pattern. Do not substitute current worsening or MDE duration, estimate dates, round across cutoffs, add separate spells or infer a diagnosis. Unknown durations remain unknown."
     if spec.id == "REM01":
         return "Return MOST_REMAIN, SOME_REMAIN, MOSTLY_USUAL or UNSURE for current residual symptoms relative to the assessed mood episode. Capture only explicit current symptoms/recovery; a past episode ending alone does not establish recovery. In details.recovery_duration, copy an explicit duration of this CURRENT residual/recovery state into both value and evidence, or empty strings when unaddressed. Do not substitute the original episode's duration or end date. Do not diagnose remission or a current episode. Retain verbatim evidence."
     if spec.id == "REM02":
@@ -513,7 +582,7 @@ def _fallback_normalized(spec: QuestionSpec) -> Any:
         return "UNSURE"
     if kind == AnswerKind.FUNCTION:
         return "UNCERTAIN"
-    if kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT, AnswerKind.RECOVERY_INTERVAL}:
+    if kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT, AnswerKind.RECOVERY_INTERVAL, AnswerKind.PDD_COURSE}:
         return "UNSURE"
     return ""
 
@@ -704,7 +773,7 @@ def _requires_evidence(spec: QuestionSpec, normalized: Any) -> bool:
         return normalized in {"YES", "NO"}
     if kind == AnswerKind.EPISODE_TIMING:
         return normalized in {"CURRENT", "PAST"}
-    if kind in {AnswerKind.CAUSAL_SEQUENCE, AnswerKind.EXPOSURE_RESPONSE, AnswerKind.RECOVERY_INTERVAL, AnswerKind.EPISODE_COUNT}:
+    if kind in {AnswerKind.CAUSAL_SEQUENCE, AnswerKind.EXPOSURE_RESPONSE, AnswerKind.RECOVERY_INTERVAL, AnswerKind.EPISODE_COUNT, AnswerKind.PDD_COURSE}:
         return normalized != "UNSURE"
     if kind == AnswerKind.FUNCTION:
         return normalized in {
@@ -819,6 +888,14 @@ def parse_normalize_payload(spec: QuestionSpec, data: Any, reply: str) -> dict[s
         evidence = reply[:80]
 
     normalized = _guard_activation_period(spec, normalized, reply, evidence)
+    if spec.id == "PDD01":
+        from .chronic_mood import guard_frequency_answer
+        normalized = guard_frequency_answer(spec, normalized, reply)
+    if spec.id == "ST01" and normalized == "YES":
+        confirmation = reply.strip().lower().strip(" .!?") in {"yes","yeah","yes, that's right","yes that's right"}
+        causal = re.search(r"(?:began|started|developed|reaction|response).*(?:after|because|following|to)|(?:after|because|following).*(?:began|started|developed)",reply,re.I)
+        if not confirmation and not causal:
+            normalized = "UNSURE"
 
     # Final guard: categorical kinds must remain in allowed_values.
     allowed = list(spec.allowed_values or ())
@@ -830,6 +907,33 @@ def parse_normalize_payload(spec: QuestionSpec, data: Any, reply: str) -> dict[s
         "normalized": normalized,
         "evidence": evidence,
     }
+    if spec.id == "PDD04":
+        from .chronic_course import guard_reported_pattern
+        result["normalized"] = guard_reported_pattern(result["normalized"],evidence)
+    if spec.metadata.get("period_form"):
+        form = spec.metadata["period_form"]
+        if form.get("kind") in {"adjustment","exposure"}:
+            from .adjustment import validate_details
+            key="chronic_exposure" if form["kind"]=="exposure" else "adjustment_details"
+            schema_form={**form,"fields":[f for f in form["fields"] if f["id"]!="episode"]}
+            result[key] = validate_details(schema_form,payload.get(key),reply)
+            if form["kind"]=="exposure":
+                from .chronic_exclusions import validate_exposure
+                result[key]=validate_exposure(form,payload.get(key),reply)
+            if form["kind"]=="exposure" and not re.search(r"particular|episode|both",evidence,re.I):
+                result["normalized"]="UNSURE"
+        elif form.get("kind") == "impact":
+            from .chronic_impact import validate_impact, attributed_quote, significant_distress_supported
+            result["chronic_impact"] = validate_impact(form,payload.get("chronic_impact"),reply)
+            if not re.search(r"particular|episode|both|recent low.mood period", evidence,re.I) or not attributed_quote(evidence):
+                result["normalized"] = _fallback_normalized(spec)
+            if spec.id == "F08" and not significant_distress_supported(result["normalized"],evidence):
+                result["normalized"] = _fallback_normalized(spec)
+        elif form.get("kind") != "course":
+            from .chronic_features import validate_features
+            result["chronic_features"] = validate_features(form, payload.get("chronic_features"), reply)
+            if not re.search(r"particular|episode|both|recent low.mood period", reply, re.I):
+                result["normalized"] = "UNCERTAIN"
     from .depressive_details import parent_id, validate_details
     if spec.id == "REM01":
         from .bipolar_remission import validate_duration_detail
@@ -843,6 +947,12 @@ def parse_normalize_payload(spec: QuestionSpec, data: Any, reply: str) -> dict[s
                 # A contradictory model response must not add a confirmed MDE
                 # symptom. Retain the quoted direction as a clarification hint.
                 result["normalized"] = "UNCERTAIN"
+    if spec.metadata.get("period_form") and spec.metadata["period_form"].get("kind") not in {"impact","course"}:
+        episode_scope = bool(re.search(r"particular|episode|both|recent low.mood period", reply, re.I))
+        if not episode_scope:
+            result["details"] = {}
+        if result["normalized"] == "PRESENT" and not re.search(r"(?:nearly |almost )?every day|daily", reply, re.I):
+            result["normalized"] = "UNCERTAIN"
     return result
 
 
@@ -869,6 +979,21 @@ async def normalize_answer(
         }
     """
     reply = (answer_text or "").strip()
+    if question_spec.id == "AGE01":
+        from .demographics import parse_age_reply
+        found = parse_age_reply(reply)
+        return {"question_id":"AGE01","normalized":str(found) if found is not None else "UNSURE","evidence":reply}
+    if question_spec.metadata.get("period_form"):
+        from .chronic_features import parse_form_reply
+        parsed = parse_form_reply(question_spec.metadata["period_form"], reply)
+        if parsed is not None:
+            return parsed
+    if question_spec.id == "PDD04":
+        choice = chip_normalized_value("PDD04",reply)
+        if choice is not None:
+            return {"question_id":"PDD04","normalized":choice,"evidence":reply}
+    if question_spec.id in {"PDD02", "PDD03"}:
+        return {"question_id": question_spec.id, "normalized": chip_normalized_value(question_spec.id, reply) or reply or "UNSURE", "evidence": reply}
     if question_spec.answer_kind == AnswerKind.EPISODE_COUNT and re.fullmatch(r"[1-9][0-9]*", reply):
         return {"question_id": question_spec.id, "normalized": int(reply), "evidence": reply}
     end_date = question_spec.metadata.get("value_type") == "episode_end_date"
@@ -889,7 +1014,7 @@ async def normalize_answer(
         }
 
     # Exact tappable-chip replies: deterministic map, no LLM.
-    chip_value = chip_normalized_value(question_spec.id, reply)
+    chip_value = None if question_spec.metadata.get("period_form") else chip_normalized_value(question_spec.id, reply)
     if chip_value is not None:
         if end_date:
             chip_value = canonical_end_date(chip_value, reference)
