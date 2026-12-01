@@ -73,7 +73,25 @@ def symptom_form(qid, answers, version, age=None, *, episode_only=False):
         "fields": fields}
 
 
-def period_answer_form(qid, answers, version, age=None):
+def period_answer_form(qid, answers, version, age=None, assessment_config=None):
+    from .mood_mvp_questions import EXTENDED_SPECIFIER_ROUTE, ANXIOUS_QUESTIONS
+    if version == EXTENDED_SPECIFIER_ROUTE and qid == "MX01_DEP":
+        from .mixed_features import pdd_period_form
+        from .specifier_config import resolve_config
+        mixed = pdd_period_form(qid, answers, version, resolve_config(assessment_config, version))
+        if mixed:
+            return mixed
+    anxious = None
+    if version == EXTENDED_SPECIFIER_ROUTE and qid in ANXIOUS_QUESTIONS:
+        from .specifier_config import resolve_config
+        from .anxious_distress import chronic_form
+        anxious = chronic_form(qid, answers, version, resolve_config(assessment_config, version))
+    if anxious:
+        from .menstrual_symptoms import shared_form
+        result = shared_form(qid, answers, version, anxious)
+        if anxious.get("preserve_primary"):
+            result["preserve_primary"] = True
+        return result
     from .chronic_exclusions import exposure_form
     from .adjustment import stressor_form
     from .chronic_course import course_form
@@ -105,6 +123,12 @@ def serialize_form(form, selections):
 
 
 def parse_form_reply(form, reply):
+    if form.get("kind") == "mixed_pdd_period":
+        from .mixed_features import parse_pdd_form
+        return parse_pdd_form(form, reply)
+    if form.get("kind") == "anxious_chronic":
+        from .anxious_distress import parse_form
+        return parse_form(form, reply)
     if form.get("kind") in {"shared_exposure","menstrual_exposure_details"}:
         from .menstrual_exclusions import parse_selection
         return parse_selection(form,reply)

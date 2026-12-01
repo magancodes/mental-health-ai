@@ -508,7 +508,10 @@ PMDD_SYMPTOM_ROUTE = "pmdd_shared_symptoms_v1"
 PMDD_IMPACT_ROUTE = "pmdd_shared_impact_v1"
 PMDD_DIFFERENTIATION_ROUTE = "pmdd_differentiation_v1"
 PMDD_EXCLUSIONS_ROUTE = "pmdd_menstrual_exclusions_v1"
-PMDD_EXCLUSIONS_ROUTES = {PMDD_EXCLUSIONS_ROUTE}
+DIAGNOSTIC_BOUNDARY_ROUTE = "mood_diagnostic_boundary_v1"
+EXTENDED_SPECIFIER_ROUTE = "mood_specifier_extensions_v1"
+DIAGNOSTIC_BOUNDARY_ROUTES = {DIAGNOSTIC_BOUNDARY_ROUTE, EXTENDED_SPECIFIER_ROUTE}
+PMDD_EXCLUSIONS_ROUTES = {PMDD_EXCLUSIONS_ROUTE, *DIAGNOSTIC_BOUNDARY_ROUTES}
 PMDD_DIFFERENTIATION_ROUTES = {PMDD_DIFFERENTIATION_ROUTE,*PMDD_EXCLUSIONS_ROUTES}
 PMDD_IMPACT_ROUTES = {PMDD_IMPACT_ROUTE, *PMDD_DIFFERENTIATION_ROUTES}
 PMDD_SYMPTOM_ROUTES = {PMDD_SYMPTOM_ROUTE, *PMDD_IMPACT_ROUTES}
@@ -523,7 +526,7 @@ PDD_FEATURES_ROUTES = {PDD_FEATURES_ROUTE, *PDD_GAPS_ROUTES}
 PDD_DURATION_ROUTES = {PDD_DURATION_ROUTE, *PDD_FEATURES_ROUTES}
 PDD_FREQUENCY_ROUTES = {PDD_FREQUENCY_ROUTE, *PDD_DURATION_ROUTES}
 MOOD_EPISODE_ROUTES = {MOOD_EPISODE_ROUTE, *PDD_FREQUENCY_ROUTES}
-CURRENT_MOOD_ROUTE = PMDD_EXCLUSIONS_ROUTE
+CURRENT_MOOD_ROUTE = EXTENDED_SPECIFIER_ROUTE
 MDD_CONTEXT_ROUTES = {MDD_CONTEXT_ROUTE, *MOOD_EPISODE_ROUTES}
 MDD_DETAILS_ROUTES = {MDD_DETAILS_ROUTE, *MDD_CONTEXT_ROUTES}
 MDD_DISTRESS_ROUTES = {MDD_DISTRESS_ROUTE, *MDD_DETAILS_ROUTES}
@@ -953,6 +956,7 @@ for _scope, _suffix, _period in (
             allowed_values=SYMPTOM_VALUES if _symptom else TRI_STATE_VALUES,
             feature=f"{_scope}__mixed_{_base_id}",
             metadata={"base_question_id": _base_id, "episode_scope": _scope, "mixed_features": True,
+                      "core_diagnostic": _base_id == "MX02",
                       "mixed_symptom": _symptom},
         )
         _prefix = "During nearly every day across most of" if _symptom else "Thinking about"
@@ -1059,6 +1063,18 @@ MENSTRUAL_COMPARISON_QUESTIONS = {
 }
 
 MVP_QUESTIONS: dict[str, QuestionSpec] = {
+    **{qid: _make_spec(qid, block=QuestionBlock.DEPRESSION, answer_kind=AnswerKind.FREE_TEXT,
+        feature="catatonia_screen_" + qid.lower(), allowed_values=("CURRENT", "HISTORICAL", "ABSENT", "UNCERTAIN")) for qid in ("CAT01", "CAT02", "CAT03")},
+    "CAT04": _make_spec("CAT04", block=QuestionBlock.DEPRESSION, answer_kind=AnswerKind.FREE_TEXT,
+        feature="catatonia_episode_relationship", allowed_values=("MOOD_LINKED", "DIFFERENT_COURSE", "UNCERTAIN")),
+    **{qid: _make_spec(qid, block=QuestionBlock.DEPRESSION, answer_kind=AnswerKind.TRI_STATE,
+        feature="atypical_" + qid.lower(), allowed_values=TRI_STATE_VALUES) for qid in ("AT01", "AT04", "AT05")},
+    **{qid: _make_spec(qid, block=QuestionBlock.DEPRESSION, answer_kind=AnswerKind.TRI_STATE,
+        feature="melancholic_" + qid.lower(), allowed_values=TRI_STATE_VALUES) for qid in ("MEL01", "MEL02", "MEL03")},
+    "RC01": _make_spec("RC01", block=QuestionBlock.BIPOLAR, answer_kind=AnswerKind.FREE_TEXT,
+        feature="reported_twelve_month_episode_screen", allowed_values=("FEWER_THAN_FOUR", "FOUR_OR_MORE", "UNSURE")),
+    "E06": _make_spec("E06", block=QuestionBlock.BIPOLAR, answer_kind=AnswerKind.FREE_TEXT,
+        feature="reported_episode_timeline"),
     **MENSTRUAL_COMPARISON_QUESTIONS,
     **MENSTRUAL_SYMPTOM_QUESTIONS,
     **PREMENSTRUAL_QUESTIONS,
@@ -1290,15 +1306,57 @@ SOFT_PATIENT_ASK: dict[str, str] = {
 }
 
 
-def patient_facing_text(qid: str, *, lifetime_mania_period: bool = False, patient_age: int | None = None, answers=None, mood_route_version=None) -> str:
+def patient_facing_text(qid: str, *, lifetime_mania_period: bool = False, patient_age: int | None = None, answers=None, mood_route_version=None, assessment_config=None) -> str:
     """What the patient hears for an MVP question id."""
+    if qid in {"REM01", "REM02"} and assessment_config and "MDD" in assessment_config["specifiers"]["remission"]["implemented_attachments"]:
+        if qid == "REM01":
+            return "Thinking about your mood now compared with the mood episode or longer-term low-mood period we discussed, do most symptoms remain, do some remain, or are you mostly back to your usual self?"
+        return "How long have you been at this level of recovery? Give the duration in days, weeks or months if you can. If no significant symptoms remain, say how long that has been true."
+    if qid in {"PP01", "PP02", "PP03"} and answers is not None and mood_route_version == EXTENDED_SPECIFIER_ROUTE:
+        from .specifier_config import resolve_config
+        policy = resolve_config(assessment_config, mood_route_version)["specifiers"]["peripartum_onset"]
+        if "Bipolar I" in policy["implemented_attachments"]:
+            from .mood_rules import _episode_bundle, features_from_answers
+            from .episode_timing import derive_episode_classification
+            from .peripartum_onset import index_episode
+            features = features_from_answers(answers)
+            bundle = _episode_bundle(features, mood_route_version=mood_route_version)
+            kind = index_episode(features, bundle, derive_episode_classification(features, bundle))["type"]
+            period = "particular low-mood episode" if kind == "depressed" or kind == "not_yet_determined" and bundle["mde"]["symptom_met"] else "particular high-energy/activated episode"
+            if qid == "PP01":
+                return f"Did the first symptoms of this {period} begin during pregnancy or after giving birth? If the same episode already existed and only worsened later, choose No."
+            if qid == "PP02":
+                return f"When did the first symptoms of this same {period} begin: during pregnancy, after delivery, before pregnancy, or are you unsure?"
+            return (f"How many days or weeks after delivery did the first symptoms of this {period} begin? If you know only an approximate month estimate, say so."
+                if _answer_value(answers, "PP02") == "POSTPARTUM" else f"How far into pregnancy did the first symptoms of this {period} begin? Weeks, months or trimester are useful.")
+    if qid in {"SEA01", "SEA02", "SEA03", "SEA04"} and answers is not None and mood_route_version == EXTENDED_SPECIFIER_ROUTE:
+        from .specifier_config import resolve_config
+        policy = resolve_config(assessment_config, mood_route_version)["specifiers"]["seasonal_pattern"]
+        if "Bipolar I" in policy["implemented_attachments"]:
+            from .mood_rules import _episode_bundle, features_from_answers
+            bundle = _episode_bundle(features_from_answers(answers), mood_route_version=mood_route_version)
+            if bundle["mania"]["met"] or bundle["hypomania"]["met"]:
+                return {"SEA01": "Across your mood history, do low-mood or unusually high-energy periods tend to start around the same time of year?",
+                    "SEA02": "Do those seasonal periods end around a similar time of year, either returning to your usual mood or switching to the opposite mood state?",
+                    "SEA03": "Has this seasonal pattern repeated across at least two years?",
+                    "SEA04": "Describe the seasons in which low-mood or high-energy periods begin and end, how many years this has repeated, and whether similar periods happen outside that season or follow recurring life circumstances. The patterns may differ between types of mood period."}[qid]
+    if qid in {"CAT01", "CAT02", "CAT03"}:
+        return "Think about the particular depressive period we assessed. " + get_question_text(qid) + " Is this happening now, only in the past, absent, or unclear?"
+    if qid == "AT05":
+        return get_question_text(qid) + " Include times when your mood was usual. Has this pattern significantly affected relationships, work or study?"
+    if qid in {"AT01", "AT04"} and answers is not None:
+        from .atypical_features import patient_scope
+        period = "the particular depressive episode" if patient_scope(answers, mood_route_version) == "assessed_depression" else "the longer-term low-mood pattern"
+        return f"Think about most days during {period}. " + get_question_text(qid)
+    if qid in {"MEL01", "MEL02", "MEL03"}:
+        return "Think about the most severe phase of the particular depressive period we assessed. " + get_question_text(qid)
     if qid=="P03" and mood_route_version in PDD_REVIEW_ROUTES and answers is not None:
         from .chronic_features import chronic_established
         if chronic_established(answers,patient_age):
             return get_question_text(qid)+" Count experiences outside all mood symptoms, including the longer-term mood pattern, rather than only outside the worst depressive episode."
     if answers is not None and mood_route_version in PDD_FEATURES_ROUTES:
         from .chronic_features import period_answer_form
-        form = period_answer_form(qid, answers, mood_route_version, patient_age)
+        form = period_answer_form(qid, answers, mood_route_version, patient_age, assessment_config)
         if form:
             return form["question"]
         from .chronic_features import chronic_established
@@ -1592,6 +1650,15 @@ _QUESTION_CHIPS: dict[str, tuple[ChipOption, ...]] = {
 
 def chip_options_for(qid: str | None) -> tuple[ChipOption, ...]:
     """Chip (label, normalized) pairs for a question, aligned to answer_kind."""
+    if qid in {"CAT01", "CAT02", "CAT03"}:
+        return (("Yes, happening now", "CURRENT"), ("Yes, only in the past", "HISTORICAL"), ("No", "ABSENT"), ("Not sure", "UNCERTAIN"))
+    if qid == "CAT04":
+        return (("Began and improved with that mood episode", "MOOD_LINKED"), ("Followed a different course", "DIFFERENT_COURSE"), ("Not sure", "UNCERTAIN"))
+    if qid == "RC01":
+        return (("Fewer than four separate periods", "FEWER_THAN_FOUR"), ("Four or more separate periods", "FOUR_OR_MORE"), ("Not sure", "UNSURE"))
+    if qid == "AT05":
+        return (("Yes, longstanding, impairing, and present outside mood episodes", "YES"),
+                ("No, absent, only during episodes, or not significantly impairing", "NO"), ("Not sure", "UNSURE"))
     if qid=="AGE01":
         return (("Not sure","UNSURE"),)
     if qid == "PDD04":
@@ -1785,7 +1852,7 @@ def mvp_safety_route(
 _EMPTY_ANSWER_VALUES = (None, "", "unknown")
 
 
-def is_answered(answers: dict[str, Any], qid: str, *, mood_route_version: str | None = None) -> bool:
+def is_answered(answers: dict[str, Any], qid: str, *, mood_route_version: str | None = None, assessment_config=None) -> bool:
     """
     True once this question has a stored normalized value.
 
@@ -1793,6 +1860,16 @@ def is_answered(answers: dict[str, Any], qid: str, *, mood_route_version: str | 
     Empty free-text or null duration do not, so the same question is re-asked.
     """
 
+    if mood_route_version == EXTENDED_SPECIFIER_ROUTE and qid in ANXIOUS_QUESTIONS:
+        from .anxious_distress import chronic_form
+        from .specifier_config import resolve_config
+        if chronic_form(qid, answers, mood_route_version, resolve_config(assessment_config, mood_route_version)):
+            return False
+    if mood_route_version == EXTENDED_SPECIFIER_ROUTE and qid == "MX01_DEP":
+        from .mixed_features import pdd_period_form
+        from .specifier_config import resolve_config
+        if pdd_period_form(qid, answers, mood_route_version, resolve_config(assessment_config, mood_route_version)):
+            return False
     if qid in {"F07", "F08"} and mood_route_version in PMDD_IMPACT_ROUTES:
         from .menstrual_impact import active, scope_answered
         if active(answers, mood_route_version) and not scope_answered(answers, qid):
@@ -1849,6 +1926,8 @@ def mvp_route(
     *,
     safety_only: bool = False,
     mood_route_version: str = LEGACY_MOOD_ROUTE,
+    include_specifiers: bool = True,
+    assessment_config: dict | None = None,
 ) -> tuple[str, ...]:
     """
     Fixed interview sequence for the current answer set.
@@ -1858,10 +1937,17 @@ def mvp_route(
     B01 controls the standard activation block.
 
     safety_only=True (AI interrupt): ask only the SR ladder, then end.
+    include_specifiers=False computes core diagnostic coverage with the same
+    questions and gates, retaining shared activation-history clarification.
     """
 
     if safety_only:
         return mvp_safety_route(answers, force=True)
+
+    from .specifier_config import resolve_config, enabled, question_ids
+    config = resolve_config(assessment_config, mood_route_version) if include_specifiers else None
+    def optional(identifier):
+        return include_specifiers and enabled(config, identifier)
 
     activation_order = list(BIPOLAR_ORDER)
     if mood_route_version in HYPOMANIA_ROUTES:
@@ -1935,16 +2021,36 @@ def mvp_route(
         route.extend(rule_out_route(answers))
     if mood_route_version in EPISODE_TIMING_ROUTES and needs_episode_end_dates(answers, mood_route_version=mood_route_version):
         route.extend(EPISODE_END_QUESTIONS)
-    if mood_route_version in MIXED_FEATURES_ROUTES:
+    if mood_route_version in DIAGNOSTIC_BOUNDARY_ROUTES:
+        from .activation_history import assess_activation_history
+        from .mood_rules import _episode_bundle, features_from_answers
+        features = features_from_answers(answers)
+        history = assess_activation_history(answers, features,
+            _episode_bundle(features, mood_route_version=mood_route_version), mood_route_version=mood_route_version)
+        if history["required"]:
+            route.append("MX02_DEP")
+    if mood_route_version == EXTENDED_SPECIFIER_ROUTE and optional("mixed_features"):
+        from .mixed_features import pdd_applicable
+        from .chronic_course import pdd_course_question_route
+        if pdd_applicable(answers, mood_route_version, config):
+            # Reuse the existing course answer before requesting a period link.
+            # PDD04 is scoped to episode history, so collect that history first.
+            from .mdd_course import course_question_route
+            route.extend(course_question_route(answers, mood_route_version=mood_route_version))
+            route.extend(pdd_course_question_route(answers))
+    if optional("mixed_features") and mood_route_version in MIXED_FEATURES_ROUTES:
         from .mixed_features import mixed_question_route
         scope = anxious_episode_scope(answers, mood_route_version=mood_route_version)
         if scope:
-            route.extend(mixed_question_route(answers, scope))
-    if mood_route_version in ANXIOUS_DISTRESS_ROUTES:
+            route.extend(qid for qid in mixed_question_route(answers, scope)
+                if (qid != "MX02_DEP" or mood_route_version not in DIAGNOSTIC_BOUNDARY_ROUTES)
+                and (qid == "MX02_DEP" or qid in question_ids(config, "mixed_features")))
+    if optional("anxious_distress") and mood_route_version in ANXIOUS_DISTRESS_ROUTES:
         scope = anxious_episode_scope(answers, mood_route_version=mood_route_version)
         if scope:
-            route.extend(qid for qid, spec in ANXIOUS_QUESTIONS.items() if spec.metadata["episode_scope"] == scope)
-    if mood_route_version in MDD_COURSE_ROUTES:
+            route.extend(qid for qid, spec in ANXIOUS_QUESTIONS.items() if spec.metadata["episode_scope"] == scope
+                and qid in question_ids(config, "anxious_distress"))
+    if include_specifiers and mood_route_version in MDD_COURSE_ROUTES:
         from .mdd_course import course_question_route
         route.extend(course_question_route(answers, mood_route_version=mood_route_version))
     if mood_route_version in PDD_COURSE_ROUTES:
@@ -1953,19 +2059,54 @@ def mvp_route(
     if mood_route_version in PDD_RESULT_ROUTES:
         from .adjustment import question_route
         route.extend(question_route(answers))
-    if mood_route_version in MDD_CONTEXT_ROUTES:
+    if optional("rapid_cycling"):
+        from .rapid_cycling import question_route
+        route.extend(question_route(answers, mood_route_version))
+    if include_specifiers and mood_route_version in MDD_CONTEXT_ROUTES and (optional("seasonal_pattern") or optional("peripartum_onset")):
         from .mdd_context_specifiers import question_route
-        route.extend(question_route(answers, mood_route_version=mood_route_version))
-    if mood_route_version in MOOD_EPISODE_ROUTES:
+        allowed = question_ids(config, "seasonal_pattern") | question_ids(config, "peripartum_onset")
+        route.extend(q for q in question_route(answers, mood_route_version=mood_route_version) if q in allowed)
+        if optional("seasonal_pattern") and "Bipolar I" in config["specifiers"]["seasonal_pattern"]["implemented_attachments"]:
+            from .seasonal_pattern import question_route as seasonal_route
+            route.extend(seasonal_route(answers, mood_route_version))
+        if optional("peripartum_onset") and "Bipolar I" in config["specifiers"]["peripartum_onset"]["implemented_attachments"]:
+            from .peripartum_onset import question_route as peripartum_route
+            route.extend(peripartum_route(answers, mood_route_version))
+    if optional("remission") and mood_route_version in MOOD_EPISODE_ROUTES:
         from .bipolar_remission import remission_question_route
-        route.extend(remission_question_route(answers))
+        if "MDD" in config["specifiers"]["remission"]["implemented_attachments"]:
+            from .remission_extensions import question_route
+            route.extend(question_route(answers, mood_route_version))
+        else:
+            route.extend(q for q in remission_question_route(answers) if q in question_ids(config, "remission"))
     from .menstrual_symptoms import supplemental_route
     route.extend(supplemental_route(answers, mood_route_version))
     from .menstrual_differentiation import question_route as comparison_route
     route.extend(comparison_route(answers,mood_route_version))
     from .menstrual_exclusions import question_route as exclusion_route
     route.extend(exclusion_route(answers,mood_route_version))
-    return tuple(route)
+    if optional("anxious_distress"):
+        from .anxious_distress import chronic_question_ids
+        route.extend(chronic_question_ids(answers, mood_route_version, config))
+    if optional("melancholic_features"):
+        from .melancholic_features import question_route
+        route.extend(question_route(answers, mood_route_version))
+    if optional("catatonia"):
+        from .catatonia import question_route
+        route.extend(question_route(answers, mood_route_version))
+    if optional("atypical_features"):
+        from .atypical_features import question_route
+        route.extend(question_route(answers, mood_route_version))
+    return tuple(dict.fromkeys(route))
+
+
+def mvp_core_required_ids(answers, *, mood_route_version=LEGACY_MOOD_ROUTE):
+    """Diagnostic coverage using the same route, without optional descriptors.
+
+    Safety, psychosis timing, causal exclusions and chronic/menstrual diagnostic
+    assessments remain. MX02_DEP is a shared core clarification on new routes.
+    """
+    return list(mvp_route(answers, mood_route_version=mood_route_version, include_specifiers=False))
 
 
 def anxious_episode_scope(answers: dict[str, Any], *, mood_route_version: str = ANXIOUS_DISTRESS_ROUTE) -> str | None:
@@ -2079,8 +2220,9 @@ def mvp_required_ids(
     *,
     safety_only: bool = False,
     mood_route_version: str = LEGACY_MOOD_ROUTE,
+    assessment_config: dict | None = None,
 ) -> list[str]:
-    return list(mvp_route(answers, safety_only=safety_only, mood_route_version=mood_route_version))
+    return list(mvp_route(answers, safety_only=safety_only, mood_route_version=mood_route_version, assessment_config=assessment_config))
 
 
 def next_mvp_question(
@@ -2088,13 +2230,14 @@ def next_mvp_question(
     *,
     safety_only: bool = False,
     mood_route_version: str = LEGACY_MOOD_ROUTE,
+    assessment_config: dict | None = None,
 ) -> str | None:
     """
     Exactly one next QuestionSpec id. None means the MVP route is complete.
     """
 
-    for qid in mvp_route(answers, safety_only=safety_only, mood_route_version=mood_route_version):
-        if not is_answered(answers, qid, mood_route_version=mood_route_version):
+    for qid in mvp_route(answers, safety_only=safety_only, mood_route_version=mood_route_version, assessment_config=assessment_config):
+        if not is_answered(answers, qid, mood_route_version=mood_route_version, assessment_config=assessment_config):
             return qid
     return None
 
@@ -2134,6 +2277,10 @@ def _validate_registry() -> None:
         "PDD03",
         "PDD04",
         "AGE01",
+        "RC01", "E06",
+        "MEL01", "MEL02", "MEL03",
+        "AT01", "AT04", "AT05",
+        "CAT01", "CAT02", "CAT03", "CAT04",
         "ST01", "ST02", "ST03", "ST04",
         *(qid for ids in RULE_OUT_FOLLOWUPS.values() for qid in ids),
     )

@@ -13,7 +13,10 @@ from tests.test_mood_mvp_one_question import _mdd_session_answers
 
 
 def mdd_session(**history):
-    s = Session(answers=_mdd_session_answers(), mood_route_version=CURRENT_MOOD_ROUTE)
+    from karma.specifier_config import make_config
+    from karma.mood_mvp_questions import DIAGNOSTIC_BOUNDARY_ROUTE
+    s = Session(answers=_mdd_session_answers(), mood_route_version=CURRENT_MOOD_ROUTE,
+        assessment_config=make_config(DIAGNOSTIC_BOUNDARY_ROUTE))
     # Explicit button evidence supplies directional details on the current route.
     for qid, reply in (("D04", "Sleeping less"), ("D10", "Eating much less")):
         s.store_normalized_answer(qid, normalized="PRESENT", raw=reply, evidence=reply)
@@ -105,8 +108,12 @@ class MddCourseTests(unittest.TestCase):
         modules = progress_payload(restored)["modules"]
         self.assertTrue(any(item["question_id"] == "E04" for m in modules for item in m["items"]))
 
-    def test_no_e06_or_other_history_questions_added(self):
-        self.assertNotIn("E06", MVP_QUESTIONS)
+    def test_rapid_cycling_history_is_not_added_to_the_mdd_route(self):
+        s = mdd_session()
+        self.assertNotIn("E06", s.required_ids())
+        from karma.specifier_config import make_config
+        s.assessment_config = make_config(CURRENT_MOOD_ROUTE)
+        self.assertNotIn("E06", s.required_ids())
         self.assertNotIn("E05", MVP_QUESTIONS)
         self.assertIn("separate depressive episodes", get_question_spec("E01").text)
 

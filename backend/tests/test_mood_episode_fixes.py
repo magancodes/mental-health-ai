@@ -19,7 +19,9 @@ from karma.session import Session
 
 
 def mania_session(**overrides):
-    s=Session(mood_route_version=CURRENT_MOOD_ROUTE, assigned_to='doctor')
+    from karma.specifier_config import make_config
+    from karma.mood_mvp_questions import DIAGNOSTIC_BOUNDARY_ROUTE
+    s=Session(mood_route_version=CURRENT_MOOD_ROUTE, assigned_to='doctor', assessment_config=make_config(DIAGNOSTIC_BOUNDARY_ROUTE))
     values={**base_values(), 'B26':'YES','B03':14,'B20':'PRESENT','B23':'PAST','D01':'ABSENT','D02':'ABSENT',**overrides}
     for q,v in values.items():
         if not q.startswith(('__','SR')) and v is not None:

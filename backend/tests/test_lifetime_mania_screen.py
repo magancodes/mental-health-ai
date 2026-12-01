@@ -20,6 +20,8 @@ def fresh_intake():
     session = get_or_create(None)
     SESSIONS.pop(session.id)
     session.mood_route_version = LIFETIME_MANIA_ROUTE
+    from karma.specifier_config import make_config
+    session.assessment_config = make_config(LIFETIME_MANIA_ROUTE)
     return session
 
 

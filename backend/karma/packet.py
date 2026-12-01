@@ -102,6 +102,10 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         narrative = " ".join(t.text for t in session.turns if t.role == "user")[:1200]
 
     assessment = session.mood_assessment()
+    # Preserve the session's safety override in the new identity fields too.
+    primary = ("Safety urgent" if session.safety_disposition == "urgent_stop"
+        else "Safety triggered" if session.safety_triggered and session.safety_only
+        else assessment["primary"])
     periods = assessment["episode_context"]
     packet = {
         "title": "Karmaa — Pre-Consultation Mood Screening Packet",
@@ -120,9 +124,20 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         "psychotic_features": assessment["psychotic_features"],
         "context_specifiers": assessment["context_specifiers"],
         "specifiers": assessment["specifiers"],
+        "assessment_config": assessment["assessment_config"],
+        "assessment_coverage": assessment["assessment_coverage"],
+        "specifier_assessments": assessment["specifier_assessments"],
+        "additional_specifiers": assessment.get("additional_specifiers"),
+        "remission_assessments": assessment.get("remission_assessments"),
+        "remission_assessment": assessment.get("remission_assessment"),
+        "clinical_review_flags": assessment.get("clinical_review_flags", []),
+        "disorder_specifiers": assessment.get("disorder_specifiers"),
         "anxious_distress": assessment["anxious_distress"],
         "mixed_features": assessment["mixed_features"],
         "diagnosis_label": assessment["diagnosis_label"],
+        "primary": primary,
+        "primary_diagnosis_label": primary if primary.startswith("Safety ") else assessment["primary_diagnosis_label"],
+        "activation_history": assessment["activation_history"],
         "assessment_status": assessment["assessment_status"],
         "exclusions": assessment["criteria"]["exclusions"],
         "missing_information": assessment["missing_information"],
@@ -263,6 +278,16 @@ def packet_markdown(packet: dict[str, Any]) -> str:
         lines.append(str(packet["diagnosis_label"]))
     for key, value in (packet.get("episode_context") or {}).items():
         lines.append(f"- **{key}**: {value}")
+    coverage = packet.get("assessment_coverage") or {}
+    if coverage:
+        lines += ["", "## Assessment question coverage"]
+        for key, label in (("core", "Core diagnostic questions"), ("specifiers", "Optional specifier questions"), ("overall", "Overall interview questions")):
+            finding = coverage[key]
+            lines.append(f"- {label}: {finding['answered']} / {finding['required']} answered" if finding["required"] else f"- {label}: not applicable")
+        lines.append("Question coverage does not establish diagnostic certainty or replace clinician review.")
+        deferred = [key.replace("_", " ") for key, finding in (packet.get("specifier_assessments") or {}).items() if finding["status"] == "deferred"]
+        if deferred:
+            lines.append("Deferred / not assessed: " + ", ".join(deferred) + ".")
     menstrual = packet.get("menstrual_context") or {}
     if menstrual.get("applicable"):
         lines += ["", "## Retrospective menstrual timing", f"Timing only: {menstrual['status']}; does not establish PMDD or prospective confirmation."]
@@ -308,19 +333,80 @@ def packet_markdown(packet: dict[str, Any]) -> str:
         for route in comparison["routes"]:
             lines.append(f"- Review {route['pathway']}: {route['reason']}")
     lines += ["", "## Assessment status", str(packet.get("assessment_status") or "not assessed")]
+    for flag in packet.get("clinical_review_flags") or []:
+        lines.append(f"- Clinical review alert ({flag['question_id']}): {flag['message']} — {flag.get('evidence', '')}")
+    for finding in [*(packet.get("context_specifiers") or {}).values(), *(packet.get("remission_assessments") or [])]:
+        if finding.get("status") in {"deferred", "not_applicable"}:
+            continue
+        lines += ["", f"## {finding['label']} — {finding.get('target_disorder', 'MDD')}", f"- {finding['status']}"]
+        review = finding.get("review") or {}
+        if review.get("valid"):
+            lines.append(f"- Clinician rationale: {review['rationale']}")
+            for field in finding.get("review_fields") or []:
+                value = (review.get("findings") or {}).get(field["id"])
+                label = next((option["label"] for option in field.get("options") or [] if option["value"] == value), value)
+                text = "established" if value is True else "absent" if value is False else label if label is not None else "unresolved"
+                lines.append(f"- {field['label']}: {text}")
+        if finding.get("effective_onset_timing"):
+            lines.append(f"- Onset: {finding['effective_onset_timing']}")
+    for finding in (packet.get("additional_specifiers") or {}).values():
+        if finding.get("status") in {"deferred", "not_applicable"}:
+            continue
+        period = {"assessed_depression": "Assessed depressive episode", "chronic_depression": "Longer-term depressive presentation", "longitudinal": "Longitudinal episode history"}.get(finding.get("episode_scope"), "Assessed presentation")
+        lines += ["", f"## {finding.get('title') or finding['label']} — {finding.get('target_disorder', 'Mood')}", f"- {finding['status']}", f"- {period}", f"- {finding.get('reason', '')}"]
+        if finding.get("exclusion_review"):
+            exclusion = finding["exclusion_review"]
+            lines.append(f"- Existing {exclusion['specifier'].replace('_', ' ')} assessment in this period: {exclusion['rationale']}")
+        if finding.get("qualified_count") is not None:
+            lines.append(f"- Qualified episodes in the review window: {finding['qualified_count']}")
+        review = finding.get("review") or {}
+        if review.get("valid"):
+            lines.append(f"- Clinician rationale: {review['rationale']}")
+            for field in finding.get("review_fields") or []:
+                value = (review.get("findings") or {}).get(field["id"])
+                text = "established" if value is True else "absent" if value is False else value or "unresolved"
+                lines.append(f"- {field['label']}: {text}")
+        for episode in finding.get("episodes") or []:
+            lines.append(f"- {episode['episode_type']}: {episode['start_date']} to {episode.get('end_date') or 'ongoing'}")
+    for disorder, group in (packet.get("disorder_specifiers") or {}).items():
+        lines += ["", f"## {disorder} — additional findings", f"Underlying assessment: {group['diagnosis_status']}; diagnosis remains unconfirmed."]
+        for finding in group["assessments"]:
+            lines.append(f"- {finding['label']}: {finding['status']} ({finding.get('episode_scope') or finding.get('attachment_scope') or 'period unresolved'})")
+            if finding.get("reason"):
+                lines.append(f"  {finding['reason']}")
+            if finding.get("clinical_scope_note"):
+                lines.append(f"  {finding['clinical_scope_note']}")
+            if finding.get("chronic_period_relation"):
+                relation = finding["chronic_period_relation"]
+                lines.append(f"  Episode within the longer-term pattern: {relation['value']} — {relation.get('evidence', '')}")
+            if finding.get("phenomenology"):
+                details = finding["phenomenology"]
+                lines.append(f"  Clinician findings: hallucinations {details['hallucinations'].lower()}; delusions {details['delusions'].lower()}.")
+                lines.append(f"  Clinical description: {details['content']}")
+            for item in finding.get("items") or []:
+                lines.append(f"  {item['question_id']}: {item['state']} — {item['evidence']}")
     anxious = packet.get("anxious_distress")
     mixed = packet.get("mixed_features")
-    if mixed:
+    if mixed and mixed["status"] != "deferred":
         lines += [
             "", "## Mixed features",
             f"{mixed['status']}: {mixed['confirmed_count']} qualifying opposite-pole symptoms confirmed",
         ]
-    if anxious:
+    if anxious and anxious["status"] != "deferred":
         lines += [
             "", "## Anxious distress",
             f"{anxious['status']}: {anxious['confirmed_count']} of 5 qualifying symptoms confirmed",
             f"Episode: {anxious['temporal_status']} {anxious['episode_type']}",
         ]
+    psychotic = packet.get("psychotic_features") or {}
+    if psychotic and psychotic.get("status") not in {"not_applicable", "deferred"}:
+        lines += ["", "## Psychotic features", f"- {psychotic['status']} ({psychotic.get('episode_scope') or 'episode unresolved'})"]
+        details = psychotic.get("phenomenology")
+        if details:
+            lines += [f"- Clinician findings: hallucinations {details['hallucinations'].lower()}; delusions {details['delusions'].lower()}.",
+                f"- Clinical description: {details['content']}"]
+        congruence = psychotic.get("mood_congruence") or {}
+        lines.append(f"- Mood congruence: {congruence.get('finding', 'UNCLEAR')} ({congruence.get('status', 'not_assessed')})")
     chronic = packet.get("chronic_mood") or {}
     if chronic.get("evidence") or chronic.get("missing_information"):
         lines += ["", "## Chronic mood frequency", f"- Finding: {chronic['status']}", f"- {chronic['scope']}"]

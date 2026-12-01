@@ -21,7 +21,7 @@ def onset_timing_valid(phase, amount, unit):
         return False
     if unit == "TRIMESTER":
         return phase == "PREGNANCY" and amount in (1, 2, 3)
-    return unit in ("DAYS", "WEEKS", "MONTHS")
+    return isinstance(unit, str) and unit in ("DAYS", "WEEKS", "MONTHS")
 
 
 def value(answers, qid):
@@ -52,11 +52,15 @@ def question_route(answers, *, mood_route_version):
     return route
 
 
-def assess_context_specifiers(answers, reviews, *, applicable, temporal_status):
+def assess_context_specifiers(answers, reviews, *, applicable, temporal_status, enabled_specifiers=None):
     snapshot = evidence_hash(answers)
     saved = (reviews or {}).get("mdd_context_specifiers") or {}
     results = {}
     for specifier, spec in SPECIFIERS.items():
+        if enabled_specifiers is not None and specifier not in enabled_specifiers:
+            from .specifier_config import deferred_finding
+            results[specifier] = deferred_finding(specifier)
+            continue
         screen = value(answers, spec["screen"])
         review = saved.get(specifier) or {}
         valid = bool(review.get("source") == "clinician" and review.get("clinician_id")
@@ -113,9 +117,10 @@ def assess_context_specifiers(answers, reviews, *, applicable, temporal_status):
     results["seasonal_pattern"]["episode_history_evidence"] = [
         {"question_id": qid, "value": value(answers, qid),
             "evidence": (answers[qid].get("evidence") or answers[qid].get("raw") or "") if isinstance(answers[qid], dict) else ""}
-        for qid in ("E04", "E01", "E02", "E03") if qid in answers]
-    results["peripartum_onset"]["onset_phase"] = value(answers, "PP02")
-    r = results["peripartum_onset"].get("review") or {}
-    results["peripartum_onset"]["effective_onset_phase"] = r.get("onset_phase") if r.get("valid") and r.get("decision") == "CONFIRM" else value(answers, "PP02")
-    results["peripartum_onset"]["effective_onset_timing"] = r.get("onset_timing") if r.get("valid") and r.get("decision") == "CONFIRM" else value(answers, "PP03")
+        for qid in ("E04", "E01", "E02", "E03") if qid in answers and results["seasonal_pattern"]["status"] != "deferred"]
+    if results["peripartum_onset"]["status"] != "deferred":
+        results["peripartum_onset"]["onset_phase"] = value(answers, "PP02")
+        r = results["peripartum_onset"].get("review") or {}
+        results["peripartum_onset"]["effective_onset_phase"] = r.get("onset_phase") if r.get("valid") and r.get("decision") == "CONFIRM" else value(answers, "PP02")
+        results["peripartum_onset"]["effective_onset_timing"] = r.get("onset_timing") if r.get("valid") and r.get("decision") == "CONFIRM" else value(answers, "PP03")
     return results

@@ -6,6 +6,9 @@ import { DegradedNotice, EmptyNote } from "@/components/DoctorStates";
 import { useRecord } from "@/components/RecordContext";
 import { doctorApi } from "@/lib/api";
 import { evidencePresentation } from "@/lib/clinicalEvidence.mjs";
+import RemissionReview from "@/components/RemissionReview";
+import SpecifierReview from "@/components/SpecifierReview";
+import ClinicalReviewFields from "@/components/ClinicalReviewFields";
 
 function StatusList({ items }) {
   if (!items?.length) return null;
@@ -24,6 +27,10 @@ function StatusList({ items }) {
       })}
     </ul>
   );
+}
+
+function onsetValue(finding, draft, key) {
+  return draft?.[key] ?? (finding.review?.valid ? finding.review?.[key] : undefined) ?? finding.suggested_onset?.[key] ?? "";
 }
 
 function Section({ eyebrow, children, className = "", action }) {
@@ -145,6 +152,12 @@ export default function Summary() {
       await doctorApi.reviewPsychosisCongruence(sessionId, {
         finding: draft.finding, rationale: draft.rationale.trim(),
         evidence_hash: context.evidence_hash, context_hash: context.context_hash,
+        episode_scope: context.episode_scope,
+        ...(context.requires_phenomenology ? { phenomenology: {
+          hallucinations: draft.hallucinations || context.review?.phenomenology?.hallucinations || "UNCERTAIN",
+          delusions: draft.delusions || context.review?.phenomenology?.delusions || "UNCERTAIN",
+          content: draft.content ?? context.review?.phenomenology?.content ?? "",
+        }, pdd_period_relation: draft.pdd_period_relation || "UNSURE" } : {}),
       });
       setCauseDraft({});
       await reload();
@@ -163,11 +176,14 @@ export default function Summary() {
     setCauseBusy(specifier);
     setCauseError("");
     try {
+      const interval = onsetValue(finding, draft, "onset_interval");
       await doctorApi.reviewMddContextSpecifier(sessionId, {
         specifier, decision: draft.decision, rationale: draft.rationale.trim(),
-        onset_phase: draft.onset_phase,
-        onset_interval: draft.onset_interval === "" || draft.onset_interval == null ? null : Number(draft.onset_interval), onset_unit: draft.onset_unit,
+        onset_phase: onsetValue(finding, draft, "onset_phase"),
+        onset_interval: interval === "" || interval == null ? null : Number(interval), onset_unit: onsetValue(finding, draft, "onset_unit"),
         evidence_hash: finding.evidence_hash,
+        target_disorder: finding.target_disorder,
+        findings: draft.findings ?? finding.review?.findings ?? finding.suggested_findings ?? {},
       });
       setCauseDraft({});
       await reload();
@@ -516,7 +532,7 @@ export default function Summary() {
           <p className="text-[13px] text-fg">{cds.pdd_assessment.status.replaceAll("_", " ")}</p>
           <p className="text-[12px] text-dim mt-2">Interview {cds.pdd_assessment.interview_complete ? "complete" : "in progress"} · clinician review pending. Interview completion does not establish a diagnosis.</p>
           <ul className="space-y-2 mt-3">{cds.pdd_assessment.criteria.map(row => <li key={row.id} className="text-[12px] text-dim"><span className="text-fg">{row.label}: {row.state.replaceAll("_", " ")}</span>{row.review_note ? <p>{row.review_note}</p> : null}</li>)}</ul>
-          <p className="text-[12px] text-dim mt-3">Deferred and not assessed: onset, severity, remission and PDD-specific specifiers.</p>
+          <p className="text-[12px] text-dim mt-3">Deferred and not assessed: {(cds.pdd_assessment.deferred_assessments || []).map(finding => finding.id.replaceAll("_", " ")).join(", ")}.</p>
           {cds.pdd_assessment.missing_information.map(text => <p key={text} className="text-[12px] text-dim mt-2">Review needed: {text}</p>)}
           {cds.pdd_assessment.alternative_routes.map(row => <p key={row.pathway} className="text-[12px] text-dim mt-2">{row.pathway}: {row.reason}</p>)}
         </Section>
@@ -732,7 +748,7 @@ export default function Summary() {
         </Section>
       ) : null}
 
-      {cds.remission_assessment?.applicable ? (
+      {!cds.remission_assessments && cds.remission_assessment?.applicable ? (
         <Section eyebrow="Bipolar I · remission assessment">
           <p className="text-[13px] text-fg">Assessed manic episode: {cds.assessed_activation_episode?.temporal_status}. Remission: {cds.remission_assessment.remission || "not yet determined"}.</p>
           <p className="text-[12px] text-dim mt-2">A past episode ending does not establish current recovery. Assess current full-episode absence, residual symptoms and duration before determining remission.</p>
@@ -752,18 +768,29 @@ export default function Summary() {
         </Section>
       ) : null}
 
-      {cds.context_specifiers ? Object.entries(cds.context_specifiers).filter(([, finding]) => finding.status !== "not_applicable").map(([specifier, finding]) => (
+      {(cds.remission_assessments || []).map(finding => <Section key={finding.target_disorder} eyebrow={`${finding.target_disorder} · remission assessment`}>
+        <RemissionReview key={`${finding.target_disorder}:${finding.evidence_hash}:${finding.review?.reviewed_at || ""}`} finding={finding} sessionId={sessionId} viewRole={viewRole} onSaved={reload} />
+      </Section>)}
+
+      {cds.context_specifiers ? Object.entries(cds.context_specifiers).filter(([, finding]) => !["not_applicable", "deferred"].includes(finding.status)).map(([specifier, finding]) => (
         <Section key={specifier} eyebrow={specifier === "seasonal_pattern" ? "Seasonal pattern" : "Pregnancy / postpartum onset"}>
-          <p className="text-[13px] text-fg">{finding.status.replaceAll("_", " ")} · {finding.temporal_status.replaceAll("_", " ")} assessed depressive episode</p>
+          <p className="text-[13px] text-fg">{finding.status.replaceAll("_", " ")} · {finding.target_disorder || "MDD"} · {finding.episode_scope === "longitudinal" ? "Longitudinal episode pattern" : finding.episode_scope === "assessed_activation" ? `${finding.temporal_status.replaceAll("_", " ")} assessed ${finding.episode_type} episode` : finding.episode_scope === "assessed_depression" ? `${finding.temporal_status.replaceAll("_", " ")} assessed depressive episode` : "Episode not yet identified"}</p>
           <p className="text-[12px] text-dim mt-2">Screening answers require clinical assessment before a specifier is established.</p>
           {[...(finding.evidence || []), ...(finding.episode_history_evidence || [])].map(item => (
             <p key={item.question_id} className="text-[12px] text-dim mt-2">{item.question_id}: {String(item.value ?? "unresolved").replaceAll("_", " ")}{item.evidence ? ` · “${item.evidence}”` : ""}</p>
           ))}
           {finding.review ? <p className="text-[12px] text-dim mt-2">Clinical determination by {finding.review.clinician_name || finding.review.clinician_id}: {finding.review.decision} · {finding.review.rationale}{finding.review.stale ? " · Evidence changed; re-review required" : ""}</p> : null}
+          {finding.requires_structured_findings && finding.review?.valid ? <details className="text-[12px] text-dim mt-2"><summary>Recorded clinical findings</summary>
+            <ClinicalReviewFields readOnly fields={finding.review_fields} values={finding.review.findings} />
+          </details> : null}
           {finding.effective_onset_timing ? <p className="text-[12px] text-dim mt-2">Recorded onset: {finding.effective_onset_phase?.replaceAll("_", " ")} · {finding.effective_onset_timing}</p> : null}
           {(finding.missing_information || []).map(text => <p key={text} className="text-[12px] text-dim mt-2">{text}</p>)}
           {viewRole === "clinician" ? (
             <div className="flex flex-col gap-2 mt-3">
+              {finding.requires_structured_findings ? <ClinicalReviewFields fields={finding.review_fields}
+                values={causeDraft[specifier]?.findings ?? finding.review?.findings ?? finding.suggested_findings ?? {}}
+                onChange={(key, value) => setCauseDraft(prev => ({ ...prev, [specifier]: { ...prev[specifier], findings: {
+                  ...(prev[specifier]?.findings ?? finding.review?.findings ?? finding.suggested_findings ?? {}), [key]: value } } }))} /> : null}
               <label className="text-[12px] text-dim">Clinical determination
                 <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={causeDraft[specifier]?.decision || ""}
                   onChange={e => setCauseDraft(prev => ({ ...prev, [specifier]: { ...prev[specifier], decision: e.target.value } }))}>
@@ -773,18 +800,20 @@ export default function Summary() {
               {specifier === "peripartum_onset" && causeDraft[specifier]?.decision === "CONFIRM" ? (
                 <>
                   <label className="text-[12px] text-dim">Clinician-established onset phase
-                    <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={causeDraft[specifier]?.onset_phase || ""}
-                      onChange={e => setCauseDraft(prev => ({ ...prev, [specifier]: { ...prev[specifier], onset_phase: e.target.value } }))}>
+                    <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={onsetValue(finding, causeDraft[specifier], "onset_phase")}
+                      onChange={e => setCauseDraft(prev => ({ ...prev, [specifier]: { ...prev[specifier], onset_phase: e.target.value,
+                        ...(finding.requires_structured_findings ? { onset_interval: "", onset_unit: "" } : {}) } }))}>
                       <option value="">Select phase</option><option value="PREGNANCY">During pregnancy</option><option value="POSTPARTUM">After delivery</option>
                     </select>
                   </label>
                   <label className="text-[12px] text-dim">Pregnancy stage or interval from delivery to onset
-                    <input type="number" min="0" step="any" className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={causeDraft[specifier]?.onset_interval ?? ""}
+                    <input type="number" min="0" step="any" className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={onsetValue(finding, causeDraft[specifier], "onset_interval")}
                       onChange={e => setCauseDraft(prev => ({ ...prev, [specifier]: { ...prev[specifier], onset_interval: e.target.value } }))} />
-                    <select aria-label="Onset interval unit" className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={causeDraft[specifier]?.onset_unit || ""}
+                    <select aria-label="Onset interval unit" className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={onsetValue(finding, causeDraft[specifier], "onset_unit")}
                       onChange={e => setCauseDraft(prev => ({ ...prev, [specifier]: { ...prev[specifier], onset_unit: e.target.value } }))}>
-                      <option value="">Select unit</option><option value="DAYS">Days</option><option value="WEEKS">Weeks</option><option value="MONTHS">Months</option>
-                      {causeDraft[specifier]?.onset_phase === "PREGNANCY" ? <option value="TRIMESTER">Trimester</option> : null}
+                      <option value="">Select unit</option><option value="DAYS">Days</option><option value="WEEKS">Weeks</option>
+                      {!finding.requires_structured_findings || onsetValue(finding, causeDraft[specifier], "onset_phase") !== "POSTPARTUM" ? <option value="MONTHS">Months</option> : null}
+                      {onsetValue(finding, causeDraft[specifier], "onset_phase") === "PREGNANCY" ? <option value="TRIMESTER">Trimester</option> : null}
                     </select>
                   </label>
                 </>
@@ -837,6 +866,18 @@ export default function Summary() {
         </Section>
       ) : null}
 
+      {cds.assessment_coverage ? (
+        <Section eyebrow="Assessment coverage">
+          {[["Core diagnostic questions", cds.assessment_coverage.core], ["Optional specifier questions", cds.assessment_coverage.specifiers], ["Overall interview questions", cds.assessment_coverage.overall]].map(([label, finding]) => (
+            <p key={label} className="text-[12px] text-dim mt-2">{label}: {finding.required ? `${finding.answered} / ${finding.required} answered (${finding.percentage}%)` : "Not applicable"}</p>
+          ))}
+          <p className="text-[12px] text-dim mt-2">Answered questions do not establish diagnostic certainty or replace clinician review.</p>
+          {Object.values(cds.specifier_assessments || {}).some(finding => finding.status === "deferred") ? (
+            <p className="text-[12px] text-dim mt-2">Deferred / not assessed in this interview: {Object.values(cds.specifier_assessments).filter(finding => finding.status === "deferred").map(finding => finding.id.replaceAll("_", " ")).join(", ")}.</p>
+          ) : null}
+        </Section>
+      ) : null}
+
       {cds.specifiers?.applicable ? (
         <Section eyebrow="MDD specifier summary">
           <p className="text-[12px] text-dim mb-3">Assessed depressive episode · {cds.specifiers.temporal_status.replaceAll("_", " ")} · Provisional findings for clinician validation</p>
@@ -850,7 +891,7 @@ export default function Summary() {
         </Section>
       ) : null}
 
-      {cds.mixed_features ? (
+      {cds.mixed_features && cds.mixed_features.status !== "deferred" ? (
         <Section eyebrow="Mixed features">
           <p className="text-[13px] text-fg">
             {cds.mixed_features.status.replaceAll("_", " ")}
@@ -876,7 +917,26 @@ export default function Summary() {
         </Section>
       ) : null}
 
-      {cds.anxious_distress ? (
+      {Object.entries(cds.disorder_specifiers || {}).map(([disorder, group]) => (
+        <Section key={disorder} eyebrow={`${disorder} · additional findings`}>
+          <p className="text-[12px] text-dim">Underlying assessment: {group.diagnosis_status.replaceAll("_", " ")}. These findings do not confirm the underlying diagnosis.</p>
+          {group.assessments.map(finding => <div key={finding.id} className="mt-3">
+            <p className="text-[13px] text-fg">{finding.label} · {finding.status.replaceAll("_", " ")}</p>
+            <p className="text-[12px] text-dim">{(finding.episode_scope || finding.attachment_scope || "Period unresolved").replaceAll("_", " ")}{finding.confirmed_count != null ? ` · ${finding.confirmed_count} qualifying symptoms confirmed.` : " · Clinician assessment"}</p>
+            {finding.reason ? <p className="text-[12px] text-dim mt-1">{finding.reason}</p> : null}
+            {finding.clinical_scope_note ? <p className="text-[12px] text-dim mt-1">{finding.clinical_scope_note}</p> : null}
+            {finding.chronic_period_relation ? <p className="text-[12px] text-dim mt-1">Episode within the longer-term pattern: {finding.chronic_period_relation.value}. {finding.chronic_period_relation.evidence}</p> : null}
+            {(finding.items || []).map(item => <p key={item.question_id} className="text-[12px] text-dim mt-1">{item.question_id}: {item.state.replaceAll("_", " ")}{item.evidence ? ` · “${item.evidence}”` : ""}</p>)}
+          </div>)}
+        </Section>
+      ))}
+      {cds.clinical_review_flags?.length ? <Section eyebrow="Clinical review alerts">
+        {cds.clinical_review_flags.map(flag => <p key={flag.question_id} className="text-[13px] text-clay">{flag.message}{flag.evidence ? ` “${flag.evidence}”` : ""}</p>)}
+      </Section> : null}
+      {Object.values(cds.additional_specifiers || {}).map(finding => <SpecifierReview key={`${finding.id}:${finding.target_disorder}:${finding.evidence_hash}:${finding.review?.reviewed_at || ""}`}
+        finding={finding} sessionId={sessionId} onSaved={reload} editable={viewRole === "clinician"} />)}
+
+      {cds.anxious_distress && cds.anxious_distress.status !== "deferred" ? (
         <Section eyebrow="Anxious distress">
           <p className="text-[13px] text-fg">
             {cds.anxious_distress.status.replaceAll("_", " ")}
@@ -981,15 +1041,16 @@ export default function Summary() {
             ) : null}
           </div>
         ) : null}
-        {cds.psychotic_features && cds.psychotic_features.status !== "not_applicable" ? (
+        {cds.psychotic_features && !["not_applicable", "deferred"].includes(cds.psychotic_features.status) ? (
           <p className="text-[12px] text-dim mt-3">
-            Psychotic features during the assessed depressive episode: {cds.psychotic_features.status.replaceAll("_", " ")}.
-            {" "}Clinician validation required. Lifetime or activation-only experiences do not establish this finding.
+            Psychotic features during the assessed {cds.psychotic_features.episode_scope === "assessed_activation" ? "manic" : "depressive"} episode: {cds.psychotic_features.status.replaceAll("_", " ")}.
+            {" "}Clinician validation required; lifetime experiences alone do not establish this episode finding.
+            {cds.psychotic_features.phenomenology ? ` Hallucinations: ${cds.psychotic_features.phenomenology.hallucinations}; delusions: ${cds.psychotic_features.phenomenology.delusions}. ${cds.psychotic_features.phenomenology.content}` : ""}
           </p>
         ) : null}
-        {cds.psychosis_timing?.during_depression_state === "PRESENT" && cds.psychosis_timing?.mood_congruence ? (
+        {cds.psychosis_timing?.mood_congruence && cds.psychosis_timing.mood_congruence.status !== "not_applicable" ? (
           <div className="mt-3 pt-3 border-t border-line flex flex-col gap-2">
-            <p className="text-[13px] text-fg">P04 · Mood congruence during the assessed depressive episode</p>
+            <p className="text-[13px] text-fg">P04 · Mood congruence during the assessed {cds.psychosis_timing.mood_congruence.episode_scope === "assessed_activation" ? "manic" : "depressive"} episode</p>
             <p className="text-[12px] text-dim">
               {cds.psychosis_timing.mood_congruence.finding.replaceAll("_", " ")}
               {" · "}{cds.psychosis_timing.mood_congruence.status.replaceAll("_", " ")}
@@ -1003,6 +1064,24 @@ export default function Summary() {
             ) : null}
             {viewRole === "clinician" ? (
               <>
+                {cds.psychosis_timing.mood_congruence.requires_phenomenology ? <>
+                  {[ ["hallucinations", "Hallucinations during this episode"], ["delusions", "Delusions during this episode"] ].map(([key, label]) => <label key={key} className="text-[12px] text-dim">{label}
+                    <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={causeDraft.congruence?.[key] || cds.psychosis_timing.mood_congruence.review?.phenomenology?.[key] || "UNCERTAIN"}
+                      onChange={event => setCauseDraft(prev => ({ ...prev, congruence: { ...prev.congruence, [key]: event.target.value } }))}>
+                      <option value="UNCERTAIN">Unresolved</option><option value="PRESENT">Established</option><option value="ABSENT">Absent</option>
+                    </select>
+                  </label>)}
+                  <label className="text-[12px] text-dim">Clinical description of the experiences and their relationship to the episode mood
+                    <textarea maxLength={2000} className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={causeDraft.congruence?.content ?? cds.psychosis_timing.mood_congruence.review?.phenomenology?.content ?? ""}
+                      onChange={event => setCauseDraft(prev => ({ ...prev, congruence: { ...prev.congruence, content: event.target.value } }))} />
+                  </label>
+                  {cds.psychosis_timing.mood_congruence.pdd_relationship_required ? <label className="text-[12px] text-dim">This depressive episode occurred within the longer-term low-mood pattern
+                    <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg" value={causeDraft.congruence?.pdd_period_relation || "UNSURE"}
+                      onChange={event => setCauseDraft(prev => ({ ...prev, congruence: { ...prev.congruence, pdd_period_relation: event.target.value } }))}>
+                      <option value="UNSURE">Unresolved</option><option value="YES">Yes</option><option value="NO">No</option>
+                    </select>
+                  </label> : null}
+                </> : null}
                 <label className="text-[12px] text-dim">Mood congruence
                   <select className="w-full mt-1 rounded border border-line bg-panel px-3 py-2 text-fg"
                     value={causeDraft.congruence?.finding || ""}

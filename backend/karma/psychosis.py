@@ -208,21 +208,69 @@ def congruence_context_hash(answers, psychosis_review):
         "psychosis_review": psychosis_review or {}}, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def evaluate_mood_congruence(answers, reviews, timing):
+def evaluate_mood_congruence(answers, reviews, timing, *, episode_scope="assessed_depression"):
     review = (reviews or {}).get("psychosis_congruence") or {}
     context_hash = congruence_context_hash(answers, (reviews or {}).get("psychosis"))
     valid = bool(review.get("source") == "clinician" and review.get("clinician_id")
         and str(review.get("rationale") or "").strip()
         and isinstance(review.get("finding"), str) and review.get("finding") in MOOD_CONGRUENCE_VALUES
-        and review.get("episode_scope") == "assessed_depression"
+        and review.get("episode_scope") == episode_scope
         and review.get("evidence_hash") == evidence_hash(answers)
         and review.get("context_hash") == context_hash)
-    applicable = timing.get("during_depression_state") == "PRESENT"
-    return {"question_id": "P04", "episode_scope": "assessed_depression",
+    applicable = timing.get("during_activation_state" if episode_scope == "assessed_activation" else "during_depression_state") == "PRESENT"
+    return {"question_id": "P04", "episode_scope": episode_scope,
         "finding": review["finding"] if valid and applicable else "UNCLEAR",
         "status": "not_applicable" if not applicable else "recorded" if valid else "stale" if review else "not_assessed",
         "context_hash": context_hash, "evidence_hash": evidence_hash(answers),
         "review": {**review, "valid": valid, "stale": not valid} if review else None}
+
+
+def valid_phenomenology(value):
+    return (isinstance(value, dict) and set(value) == {"hallucinations", "delusions", "content"}
+        and all(isinstance(value.get(key), str) and value[key] in {"PRESENT", "ABSENT", "UNCERTAIN"} for key in ("hallucinations", "delusions"))
+        and isinstance(value.get("content"), str) and len(value["content"]) <= 2000)
+
+
+def derive_extended_psychotic_features(answers, reviews, timing, episode, bundle, primary):
+    """Describe the selected episode; psychosis classification stays in the core."""
+    scope = ("assessed_activation" if (episode or {}).get("type") == "manic"
+        else "assessed_depression" if (episode or {}).get("type") == "depressed" else None)
+    # Psychosis is incompatible with a hypomanic classification. The existing
+    # core mania boundary continues to decide that issue independently.
+    applicable = bool(scope and (bundle["mania"]["met"] or bundle["mde"]["symptom_met"]))
+    congruence = evaluate_mood_congruence(answers, reviews, timing, episode_scope=scope or "assessed_depression")
+    if not applicable:
+        congruence["status"] = "not_applicable"
+    congruence["requires_phenomenology"] = True
+    review = congruence.get("review") or {}
+    details = review.get("phenomenology") if review.get("valid") and valid_phenomenology(review.get("phenomenology")) else None
+    present_type = bool(details and details["content"].strip() and any(details[key] == "PRESENT" for key in ("hallucinations", "delusions")))
+    qid = "B22" if scope == "assessed_activation" else "P06"
+    state = timing.get("during_activation_state" if scope == "assessed_activation" else "during_depression_state", "not_assessed")
+    held = primary in {"Psychosis review", "Causality hold"} or timing.get("competing_explanation_status") != "cleared"
+    conflicts = []
+    if state == "PRESENT" and details and all(details[key] == "ABSENT" for key in ("hallucinations", "delusions")):
+        conflicts.append("Episode psychosis was reported, but the clinician found neither hallucinations nor delusions; reconcile these findings.")
+    status = ("not_applicable" if not applicable else "not_supported" if state == "ABSENT" and not timing.get("contradictory_evidence")
+        else "requires_clinician_assessment" if held or conflicts or state == "PRESENT" and not present_type
+        else "supported" if state == "PRESENT" and present_type else "insufficient_evidence")
+    missing = list(conflicts)
+    if applicable and state == "PRESENT" and not present_type:
+        missing.append("P04: establish hallucinations or delusions and describe their content during this episode.")
+    if applicable and held:
+        missing.append("Complete the core review of psychosis timing, competing disorders and causal explanations.")
+    if applicable and state not in {"PRESENT", "ABSENT"}:
+        missing.append(f"Clarify psychosis during this particular episode ({qid}).")
+    if applicable and state == "PRESENT" and (congruence["status"] != "recorded" or congruence["finding"] == "UNCLEAR"):
+        missing.append("P04: mood congruence remains unresolved.")
+    payload = answers.get(qid) or {}
+    return {"id": "psychotic_features", "label": "with psychotic features", "status": status,
+        "episode_scope": scope, "temporal_status": (episode or {}).get("temporal_status", "unresolved"),
+        "during_depression_state": timing.get("during_depression_state"), "during_episode_state": state,
+        "psychotic_features": True if status == "supported" else False if status == "not_supported" else None,
+        "mood_congruence": congruence, "phenomenology": details, "requires_clinician_validation": True,
+        "evidence_question_ids": [qid] if qid in answers else [], "patient_evidence": payload.get("evidence") or payload.get("raw") or "",
+        "effective_timing_review": timing.get("review"), "missing_information": missing, "conflicts": conflicts}
 
 
 def derive_mdd_psychotic_features(answers, reviews, timing, *, applicable, held=False):

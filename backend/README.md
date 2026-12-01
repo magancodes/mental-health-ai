@@ -4,11 +4,200 @@ FastAPI service for the mood pre-consult. The live interview is the Mood MVP in 
 
 Nothing here diagnoses. Outputs are provisional and keep the question ids they came from.
 
-New interviews use `pmdd_menstrual_exclusions_v1`, retaining the PDD review pathway and
+New interviews use `mood_specifier_extensions_v1`, retaining the diagnostic boundary,
+PDD review pathway and
 menstrual applicability screening after the existing safety/lifetime-mania priority.
 PM00 asks “Have you had menstrual periods within the past year?”; applicability
 is not inferred from age, sex or gender. YES or UNSURE opens PM01. No repeated
 menstrual relationship skips PM02–PM04; other timing or uncertainty retains them.
+
+The diagnostic boundary reuses `MX02_DEP` as a core independent-activation
+clarification when a qualifying depressive period coexists with hypomania or
+reported activation evidence. It is asked before optional mixed-features questions,
+even when their overlap screen is negative. Unresolved or contradictory history
+keeps the primary formulation under bipolar review; no new episode is inferred.
+Saved earlier routes retain their original question sequence and recorded answers.
+
+On the new route, primary diagnostic fallbacks use core question coverage, excluding optional
+mixed/anxious, seasonal/peripartum, remission and MDD-course questions. Full
+interview coverage remains unchanged. `diagnostic_completion.core_questions_complete`
+records coverage, not diagnostic certainty or clinician validation.
+`primary` and `primary_diagnosis_label` identify the underlying provisional result;
+`diagnosis_label` adds episode/course, specifier and remission wording. The same
+identity and shared activation history are exposed in clinician CDS and packets.
+Optional assessments are configured in `karma/specifier_config.py`. All ten
+specifier policies record target versus implemented disorder/episode attachments,
+reuse requirements, additional question IDs, clinician-establishment requirements
+and a versioned ruleset. All ten controls are enabled by default on the extended
+route. Enabling an evaluator unsupported by a saved policy version is rejected. New disorder
+attachments and missing clinical evaluators are introduced sequentially. Each
+specifier runs its focused tests plus the small shared diagnostic/configuration
+regression set; the complete suite runs once all specifiers are implemented.
+
+Run an intermediate gate with
+`backend/.venv/bin/python backend/check_specifiers.py mixed_features` from the
+repository root. Replace the argument with the relevant specifier identifier.
+These gates cover the affected rules/forms, evidence preservation and live HTTP
+flow, plus primary-diagnosis boundaries, safety output, causal/psychosis holds,
+configuration switches and saved-session behavior. The published curated HTTP
+replays are reserved for the final complete gate:
+`backend/.venv/bin/python backend/check_specifiers.py --full`.
+
+The extended route reuses A01_DEP–A05_DEP for anxious distress in the longer-term
+PDD presentation. The existing form can collect a depressive-episode answer and
+a longer-term answer in the same turn, asking only the missing fields. Existing
+episode answers stay intact. Chronic findings require their own most-days answers
+and matching PDD period anchors; episode findings do not supply chronic findings.
+Two qualifying symptoms support the additional assessment, while PDD itself still
+requires its existing exclusions and clinician validation. Clinician CDS and
+exports show this assessment under PDD rather than adding it to another diagnosis.
+Saved v1 configuration retains the previous attachment scope; disabling anxious
+distress skips these optional fields without changing core diagnostic coverage.
+
+The client's PDD package also records episode-level mixed features when the assessed qualifying depressive
+episode is explicitly identified as occurring within the chronic presentation.
+The existing MDD history and PDD04 course are collected first. A current full
+episode explicitly situated within that course supplies the relationship directly.
+Otherwise MX01_DEP asks for that relationship alongside its existing overlap
+screen; an already recorded overlap answer is preserved. The same episode-specific symptom
+count, observability and exclusions are reused. An unknown relationship remains
+unresolved; an episode outside the chronic pattern is not attached to PDD.
+A chronic presentation without an identified qualifying depressive episode does
+not become a mixed-features conclusion. Changing episode or chronic-period
+anchors invalidates the link while retaining the recorded answer. MX02_DEP
+continues to serve core activation clarification even with mixed features off.
+This is labeled as an associated-episode package finding, requiring clinician
+validation, rather than a formal DSM-5-TR PDD specifier. See the
+[APA PDD revision](https://www.psychiatry.org/getmedia/fd3dfaad-d409-4e94-8605-0350adec5b91/APA-DSM5TR-PersistentDepressive.pdf).
+
+Psychotic features reuse P01/P02/P03/P05/P06 and B22 for core presence and timing.
+The existing clinician P04 action now supports the selected Bipolar I manic or
+depressive episode, Bipolar II depression, and MDD. New-policy interviews also
+record hallucinations, delusions and a clinical description before establishing
+the optional finding. Mood congruence can remain unclear; it never substitutes
+for episode-specific psychosis evidence. Core competing-disorder review and the
+mania/hypomania boundary remain independent. Clinician findings are scoped,
+audited, persisted and invalidated by changed evidence or timing review.
+PDD records an associated-depressive-episode package finding, with the same
+explicit period relationship and DSM-5-TR distinction described above. Existing
+PDD04/mixed-period relationship is reused; P04 asks for clinician clarification
+only when that relationship is unresolved. Saved v1 policies retain their former
+MDD assessment and P04 requirements.
+
+Rapid cycling reuses the inventory's RC01 screen and E06 timeline, with the
+existing depressive/activation timing shown alongside them. RC01 offers fewer
+than four, four or more, or uncertain; this never becomes a qualified count.
+The clinician records individual qualifying episodes in the existing review
+store. Confirmation requires at least four episodes in the anchored twelve-month
+window, full episode criteria and causal exclusions, and distinct episodes.
+Same-pole episodes require at least two calendar months of confirmed partial/full
+remission; mania and hypomania share a pole. Opposite-pole episodes must not
+overlap. Duration, hospitalization exceptions, hypomanic psychosis conflicts and
+manic episodes contradicting Bipolar II are checked explicitly. The optional
+review cannot change the primary diagnosis. Audit history, failed-save handling,
+resume, disable controls and clinician/export projections use the existing
+mechanisms. The reusable clinician action is `/specifier-review`; unsupported
+or disabled assessments cannot be confirmed through it.
+
+Melancholic features reuse MEL01–MEL03, framed within the assessed episode's most
+severe phase. MEL04 is an inventory reuse instruction and is never asked. The
+clinician sees the existing depressive, sleep, appetite/weight and motor evidence,
+then establishes one of the two core features and at least three of the six
+additional features. Early waking requires the two-hour qualifier; subjective
+slowing or broad self-blame do not establish marked psychomotor change or
+excessive guilt. Appetite/weight loss and agitation/retardation each count as one
+feature. Explicit phase validation and clinical criterion findings are audited
+and exported. PDD uses an associated-episode package finding with a reused course
+or clinician-established period link; bipolar attachment remains deferred.
+
+Atypical features reuse mood reactivity (including an existing MEL01 denial when
+available), directional appetite/sleep details, and AT04/AT05. The inventory's
+AT02/AT03 reuse instructions are never asked. AT05 now clarifies the longstanding,
+impairing pattern outside mood episodes. Clinician establishment requires mood
+reactivity plus two of four features, predominance on most days, and exclusion of
+melancholic/catatonic features in the same period. An established melancholic
+assessment blocks a conflicting atypical conclusion.
+MDD's particular episode and PDD's chronic presentation have separate scoped
+determinations in the existing review store. Episode sleep/appetite answers do
+not become chronic hypersomnia or appetite findings. PDD can be assessed without
+an MDE; this is a formal PDD specifier, while the underlying PDD diagnosis remains
+unconfirmed. Both contexts reuse the same clinician form component, persistence,
+controls and exports. Bipolar attachment remains deferred.
+
+Catatonia reuses CAT01–CAT04 for MDD, distinguishing current concerns from past
+experiences. These are screens, never a clinical sign count. Establishment
+requires a dedicated clinician examination/history review, at least three of the
+twelve clinical signs, association with the depressive episode during most of
+that episode, assessment of medical/medication/delirium alternatives and current
+care needs. A negative clinical determination also requires the dedicated
+assessment. Known current CAT01/CAT02 concerns remain clinician alerts when the
+optional assessment is disabled; existing suicide-risk handling is unchanged.
+Recorded, valid melancholic/catatonic findings remain relevant to atypical
+exclusion checks even when their optional display is disabled. Bipolar catatonia
+attachment remains deferred.
+
+Seasonal pattern extends SEA01–SEA04 and the existing context-specifier review
+to Bipolar I and II, with polarity-specific onset, recovery, two-year recurrence,
+lifetime predominance and seasonal-stressor exclusions. Opposite-pole switches
+may establish bipolar recovery; MDD requires full remission and an established
+recurrent MDD course. A lone seasonal episode or a patient screen does not
+establish the pattern. Existing E04–E03 and E06/timing answers are shown in the
+same review; characteristic seasons and qualifying seasonal counts are recorded
+by the clinician. The longitudinal pattern is preserved during bipolar remission.
+The original review endpoint remains compatible and has a neutral
+`/context-specifier-review` alias. Saved v1 policies keep their earlier questions
+and clinician-determination rules.
+
+Peripartum onset extends PP01–PP03 and the same context review to Bipolar I
+(depressive, manic or hypomanic episodes), Bipolar II (depressive or hypomanic
+episodes) and MDD. The clinician verifies the relevant current/most recent
+episode and its first onset during pregnancy or within four weeks (28 days)
+after delivery. Later worsening does not establish onset. Exact patient timing
+can populate the existing review fields; uncertain estimates and postpartum
+months require clarification, without manufactured answers. Saved v1 policies
+retain their earlier behavior.
+
+Remission extends REM01/REM02 and the existing clinician review to Bipolar I,
+Bipolar II, MDD and the PDD presentation. The neutral `/remission-review` alias
+retains the previous endpoint. Current full episodes block positive remission
+reviews until the core timing/current status is reconciled. Partial remission
+requires residual symptoms below full criteria or less than two months without
+significant symptoms; full remission requires at least two calendar months
+without significant signs/symptoms. Patient recovery wording alone establishes
+neither. Clinicians verify the previous episode or historical continuous chronic
+span and causal exclusions; PDD and episode reviews are saved separately in the
+existing review store. A long recovery gap does not establish a historical PDD
+diagnosis. Core episode classification, underlying identity and PDD validation
+remain independent of this optional current-state description. Legacy v1
+remission assessment and saved reviews retain their original rules.
+
+For **new diagnostic-boundary interviews only**, backend deployment defaults can
+be set with `MOOD_SPECIFIER_OVERRIDES`, a JSON object of boolean flags, for example
+`{"anxious_distress":false,"seasonal_pattern":false,"remission":false}`.
+Other keys are `mixed_features`, `psychotic_features`, `peripartum_onset`,
+`rapid_cycling`, `melancholic_features`, `atypical_features`, and `catatonia`.
+Unknown identifiers, non-boolean flags and unsupported policy versions fail
+validation. There is no patient-facing configuration endpoint or settings UI.
+
+Each session snapshots its effective configuration at creation and persists it
+in the existing intake JSON and clinician metadata; no database schema migration
+is needed. Resuming reads that snapshot without merging new deployment defaults.
+Historical records without a snapshot receive the fixed compatibility profile
+for their saved route, even if deployment defaults now differ. Older routes do
+not permit switching until explicitly migrated to the diagnostic boundary.
+Malformed saved policy does not silently start a new interview.
+
+Disabled assessments skip dedicated questions/evaluators, optional review actions
+and label additions. Their finding is `deferred`, never a negative conclusion.
+Answers and review history remain available as evidence; core psychosis review,
+activation-history clarification, safety and causal exclusions remain active.
+Question coverage is exposed as `assessment_coverage.core`, `.specifiers`,
+`.overall` and `.by_specifier` in progress, clinician CDS and packets. Deferred
+assessments do not enter the optional denominator; no applicable optional
+questions means `not_applicable` with a null percentage. Coverage measures
+answered questions, not clinical establishment. Overall coverage also includes
+the existing MDD-course descriptor questions, which are not one of the ten
+specifier controls.
 
 The existing PM01–PM04 turns now use the shared form component with detailed
 options: final-week onset versus worsening, improvement within a few days versus
@@ -328,8 +517,10 @@ of an assessed core criterion is separate from missing or uncertain evidence.
 Lifetime mania/hypomania, psychosis outside mood and causal alternatives retain
 their existing pathways. Episode-specific negative exclusions cannot clear the
 full chronic period. `diagnostic_completion` distinguishes finished interview
-answers from diagnostic validation. Onset, severity, remission and PDD-specific
-specifiers remain explicitly deferred/not assessed (point 7).
+answers from diagnostic validation. That historical route keeps onset, severity,
+remission and PDD-specific specifiers deferred. The current extended route adds
+the optional assessments described above while preserving the separate PDD
+diagnostic-validation requirement.
 
 ST01 asks whether the low-mood symptoms developed in response to an identifiable
 stressor. No/unsure skips follow-ups, with uncertainty preserved. Yes opens ST02
@@ -576,6 +767,8 @@ python karma_main.py
 ```
 
 Serves on `http://127.0.0.1:8790` unless `PORT` or `KARMA_PORT` says otherwise. The Next.js app proxies `/api/*` through `app/api/[...path]/route.js`, so run both and use the Next dev server as the entry point.
+
+For an already provisioned database, start with `DATABASE_APPLY_SCHEMA_ON_STARTUP=false python karma_main.py` to skip schema application while retaining normal database access. The default remains to apply `schema.sql` at startup. If only Next.js is running, `/api/*` returns 502 because the backend on port 8790 is missing. Check the connection through `http://localhost:3000/api/health`.
 
 `karma/static` is a reference UI at `/` and `/docs` on this process, for hitting the API without Next.
 

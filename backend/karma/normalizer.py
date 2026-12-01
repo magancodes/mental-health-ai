@@ -297,7 +297,15 @@ def build_normalize_json_schema(spec: QuestionSpec) -> dict[str, Any]:
         schema["schema"]["required"].append("details")
     if spec.metadata.get("period_form"):
         form = spec.metadata["period_form"]
-        if form.get("kind") == "menstrual_timing":
+        if form.get("kind") == "mixed_pdd_period":
+            from .mixed_features import pdd_form_schema
+            schema["schema"]["properties"]["mixed_pdd_findings"] = pdd_form_schema(form)
+            schema["schema"]["required"].append("mixed_pdd_findings")
+        elif form.get("kind") == "anxious_chronic":
+            from .anxious_distress import form_schema
+            schema["schema"]["properties"]["anxious_findings"] = form_schema(form)
+            schema["schema"]["required"].append("anxious_findings")
+        elif form.get("kind") == "menstrual_timing":
             from .menstrual_timing import timing_schema
             schema["schema"]["properties"]["menstrual_timing"] = timing_schema(spec.id)
             schema["schema"]["required"].append("menstrual_timing")
@@ -324,7 +332,29 @@ def build_normalize_json_schema(spec: QuestionSpec) -> dict[str, Any]:
 
 
 def _kind_instructions(spec: QuestionSpec) -> str:
+    if spec.id in {"CAT01", "CAT02", "CAT03"}:
+        return ("Record this screening experience as CURRENT only if explicitly happening now, HISTORICAL if confined to the past, ABSENT if denied, or UNCERTAIN. "
+            "An episode being current does not establish that this experience is happening now. Unspecified timing is UNCERTAIN. Do not infer catatonia or a count of clinical signs.")
+    if spec.id == "CAT04":
+        return "Record MOOD_LINKED only for explicit association of the screened changes with the assessed mood episode; otherwise DIFFERENT_COURSE or UNCERTAIN. This does not establish catatonia."
+    if spec.id == "AT05":
+        return ("YES requires a longstanding rejection-sensitivity pattern extending outside mood episodes with significant social, work or study impairment. "
+            "Sensitivity confined to mood episodes or without significant impairment is NO; missing qualifiers are UNSURE. A direct yes answers the whole displayed question.")
+    if spec.id == "RC01":
+        return ("Record only the patient's estimate of separate mood periods in the last twelve months: FEWER_THAN_FOUR, FOUR_OR_MORE, or UNSURE. "
+            "Do not treat day-to-day mood changes as clinically qualified episodes or infer rapid cycling. Unclear number or timeframe is UNSURE.")
     form = spec.metadata.get("period_form") or {}
+    if form.get("kind") == "mixed_pdd_period":
+        return ("Return mixed_pdd_findings for only the displayed fields, each supported by its own contiguous verbatim quote. "
+            "The episode field concerns opposite-pole symptoms in the particular depressive episode. "
+            "The relation field asks whether that particular episode occurred within the longer-term low-mood pattern. "
+            "Do not infer this relationship from an episode or chronic-duration answer alone. Missing or ambiguous relationship is UNSURE. "
+            "Do not infer an independent activation episode, PDD, or mixed-features criteria from this screen.")
+    if form.get("kind") == "anxious_chronic":
+        return ("Return anxious_findings for the fields shown only. Keep the particular depressive episode and longer-term low-mood pattern separate. "
+            "Each field needs its own contiguous verbatim evidence explicitly identifying that period. PRESENT requires most-days frequency and the exact symptom in the question. "
+            "Concentration difficulty must be because of worry; restlessness and fear of losing control must be anxiety-related. Unaddressed scope, frequency or qualifier is UNCERTAIN. "
+            "Do not copy one period's answer into the other or infer an anxiety disorder, severity, or PDD diagnosis.")
     if form.get("kind") in {"shared_exposure","menstrual_exposure_details"}:
         base=spec.model_copy(update={"metadata":{**spec.metadata,"period_form":form.get("base_form")}})
         return (_kind_instructions(base)+" Separately return menstrual_exposure only for the fields shown, with contiguous verbatim quotes. "
@@ -408,15 +438,15 @@ def _kind_instructions(spec: QuestionSpec) -> str:
     if spec.id == "PDD02":
         return "Preserve the patient's verbatim timeline for the confirmed chronic mood pattern. Do not substitute current worsening or MDE duration, estimate dates, round across cutoffs, add separate spells or infer a diagnosis. Unknown durations remain unknown."
     if spec.id == "REM01":
-        return "Return MOST_REMAIN, SOME_REMAIN, MOSTLY_USUAL or UNSURE for current residual symptoms relative to the assessed mood episode. Capture only explicit current symptoms/recovery; a past episode ending alone does not establish recovery. In details.recovery_duration, copy an explicit duration of this CURRENT residual/recovery state into both value and evidence, or empty strings when unaddressed. Do not substitute the original episode's duration or end date. Do not diagnose remission or a current episode. Retain verbatim evidence."
+        return "Return MOST_REMAIN, SOME_REMAIN, MOSTLY_USUAL or UNSURE for current residual symptoms relative to the assessed mood episode or longer-term low-mood period. Capture only explicit current symptoms/recovery; a past episode ending alone does not establish recovery. In details.recovery_duration, copy an explicit duration of this CURRENT residual/recovery state into both value and evidence, or empty strings when unaddressed. Do not substitute the original episode's duration or end date. Do not diagnose remission or a current episode. Retain verbatim evidence."
     if spec.id == "REM02":
         return "Capture the explicit duration of the currently reported residual-symptom/recovery state, not the duration or end date of the original mood episode. Return UNSURE if unknown. Do not infer partial/full remission or apply a duration threshold. Retain verbatim evidence."
     if spec.metadata.get("context_specifier"):
         if spec.id == "PP02":
-            return "Return PREGNANCY, POSTPARTUM, BEFORE_PREGNANCY or UNSURE for onset of THIS depressive period. Do not confuse onset with worsening or delivery timing. A bare yes is insufficient. Retain verbatim evidence."
+            return "Return PREGNANCY, POSTPARTUM, BEFORE_PREGNANCY or UNSURE for onset of THIS assessed mood episode (depressive, manic or hypomanic, as identified by the question). Do not confuse onset with worsening or delivery timing. A bare yes is insufficient. Retain verbatim evidence."
         if spec.id in {"SEA04", "PP03"}:
             return "Capture the patient's explicit history for this question, without inventing dates, calculating a clinical threshold, or declaring a specifier established. Return UNSURE when they cannot provide the history or timing. PP03 concerns symptom onset, not the end of an episode or the current time since childbirth. Retain verbatim evidence."
-        return "Return YES, NO or UNSURE for this screen. Keep the seasonal history or pregnancy/delivery onset linked to the depressive period being assessed. A screen does not establish a diagnosis or specifier. For PP01, an explicit not-applicable answer is NO; onset versus later worsening must remain distinct. Retain verbatim evidence."
+        return "Return YES, NO or UNSURE for this screen. Keep the seasonal history or pregnancy/delivery onset linked to the mood episode being assessed, including activation when that is the identified period. A screen does not establish a diagnosis or specifier. For PP01, an explicit not-applicable answer is NO; onset versus later worsening must remain distinct. Retain verbatim evidence."
     if spec.metadata.get("depressive_distress"):
         return (
             "Return YES, NO or UNSURE for clinically significant emotional distress caused by the symptoms "
@@ -663,6 +693,11 @@ def _fallback_normalized(spec: QuestionSpec) -> Any:
         return "UNCERTAIN"
     if kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT, AnswerKind.RECOVERY_INTERVAL, AnswerKind.PDD_COURSE}:
         return "UNSURE"
+    if kind == AnswerKind.FREE_TEXT and spec.allowed_values:
+        if "UNCERTAIN" in spec.allowed_values:
+            return "UNCERTAIN"
+        if "UNSURE" in spec.allowed_values:
+            return "UNSURE"
     return ""
 
 
@@ -921,6 +956,12 @@ def _guard_activation_period(spec: QuestionSpec, normalized: Any, reply: str, ev
 
 def parse_normalize_payload(spec: QuestionSpec, data: Any, reply: str) -> dict[str, Any]:
     form = spec.metadata.get("period_form") or {}
+    if form.get("kind") == "mixed_pdd_period":
+        from .mixed_features import parse_pdd_form
+        return parse_pdd_form(form, reply, (data if isinstance(data, dict) else {}).get("mixed_pdd_findings", {}))
+    if form.get("kind") == "anxious_chronic":
+        from .anxious_distress import parse_form
+        return parse_form(form, reply, (data if isinstance(data, dict) else {}).get("anxious_findings", {}))
     if form.get("kind") in {"shared_exposure","menstrual_exposure_details"}:
         from .menstrual_exclusions import validate_findings
         data=data if isinstance(data,dict) else {}
@@ -1021,6 +1062,11 @@ def parse_normalize_payload(spec: QuestionSpec, data: Any, reply: str) -> dict[s
         evidence = reply[:80]
 
     normalized = _guard_activation_period(spec, normalized, reply, evidence)
+    if spec.id in {"CAT01", "CAT02", "CAT03"} and normalized == "CURRENT":
+        current = reply.strip().upper() == "CURRENT" or bool(re.search(r"\b(?:now|currently|today)\b|at the moment", evidence, re.I))
+        denied = bool(re.search(r"\b(?:not|no longer)\s+(?:happening\s+)?(?:now|currently|today)\b", evidence, re.I))
+        if not current or denied:
+            normalized = "UNCERTAIN"
     if spec.id == "PDD01":
         from .chronic_mood import guard_frequency_answer
         normalized = guard_frequency_answer(spec, normalized, reply)
@@ -1186,7 +1232,7 @@ async def normalize_answer(
         if question_spec.answer_kind == AnswerKind.FREE_TEXT:
             return {
                 "question_id": question_spec.id,
-                "normalized": reply[:400],
+                "normalized": _fallback_normalized(question_spec) if question_spec.allowed_values else reply[:400],
                 "evidence": reply[:320],
             }
         return {

@@ -870,11 +870,11 @@ async def suggest_chips(client: AzureClient, question: str, language_code: str) 
     return out[:6]
 
 
-def _mvp_ask_text(qid: str | None, *, lifetime_mania_period: bool = False, patient_age: int | None = None, answers=None, mood_route_version=None) -> str:
+def _mvp_ask_text(qid: str | None, *, lifetime_mania_period: bool = False, patient_age: int | None = None, answers=None, mood_route_version=None, assessment_config=None) -> str:
     if not qid:
         return ""
     try:
-        return patient_facing_text(qid, lifetime_mania_period=lifetime_mania_period, patient_age=patient_age, answers=answers, mood_route_version=mood_route_version)
+        return patient_facing_text(qid, lifetime_mania_period=lifetime_mania_period, patient_age=patient_age, answers=answers, mood_route_version=mood_route_version, assessment_config=assessment_config)
     except KeyError:
         return ""
 
@@ -918,6 +918,7 @@ def _fixed_assistant_reply(session: Session, *, just_interrupted: bool = False) 
         qid, lifetime_mania_period=(session.answers.get("B27") or {}).get("value") == "YES",
         patient_age=session.patient_age,
         answers=session.answers, mood_route_version=session.mood_route_version,
+        assessment_config=session.assessment_configuration(),
     )
     if qid == "SUB01":
         period = "the particular high-energy or irritable period you described" if session.bipolar_block_open else "the low-mood period we discussed"
@@ -1036,10 +1037,11 @@ async def _normalize_current_only(
             qid, lifetime_mania_period=(session.answers.get("B27") or {}).get("value") == "YES",
             patient_age=session.patient_age,
             answers=session.answers, mood_route_version=session.mood_route_version,
+            assessment_config=session.assessment_configuration(),
         ),
     )
     from .chronic_features import period_answer_form
-    form = period_answer_form(qid, session.answers, session.mood_route_version, session.patient_age)
+    form = session.answer_form(qid)
     result = await normalize_answer(spec.model_copy(update={
         "text": asked,
         "metadata": {**spec.metadata, "allow_irritability": type(session.patient_age) is int and 0 <= session.patient_age < 18, "period_form": form},
@@ -1065,6 +1067,8 @@ async def _normalize_current_only(
         menstrual_impact=result.get("menstrual_impact"),
         menstrual_comparison=result.get("menstrual_comparison"),
         menstrual_exposure=result.get("menstrual_exposure"),
+        anxious_chronic=result.get("anxious_chronic"),
+        mixed_pdd_period=result.get("mixed_pdd_period"),
     )
     _record_safety_from_normalized(session, qid, normalized)
     session.update_clinical_state()

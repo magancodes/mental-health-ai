@@ -7,6 +7,19 @@ D01/M03 are not substitutes for this finding.
 import re
 
 
+def pdd_context_applicable(answers, version):
+    """Shared core eligibility for assessing findings in the chronic presentation."""
+    from .mood_rules import _episode_bundle, features_from_answers
+    bundle = _episode_bundle(features_from_answers(answers), mood_route_version=version)
+    if bundle["lifetime_mania"] != "not_met" or bundle["hypomania"]["status"] != "not_met":
+        return False
+    chronic = assess_chronic_mood(answers, enabled=True, duration_enabled=True,
+        patient_age=(answers.get("PDD01") or {}).get("age_at_assessment"),
+        features_enabled=True, gaps_enabled=True, impact_enabled=True, course_enabled=True)
+    return chronic["status"] == "supported" and all(chronic[key]["status"] == "met"
+        for key in ("duration", "associated_features", "persistence", "impact"))
+
+
 def guard_frequency_answer(spec, normalized, reply):
     if normalized != "YES":
         return normalized

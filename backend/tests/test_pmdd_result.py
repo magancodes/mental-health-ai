@@ -159,6 +159,7 @@ class PmddResultTests(unittest.TestCase):
 
     def test_bipolar_priority_and_separate_menstrual_assessment_are_retained(self):
         s=assessed_session();s.mood_route_version=session().mood_route_version
+        s.store_normalized_answer('MX02_DEP',normalized='YES',evidence='A distinct activation period outside depression')
         s.store_normalized_answer('PM00',normalized='YES',evidence='Yes');complete_timing(s)
         fill(s,POSITIVE,episode='PRESENT')
         impact_answer(s,'F07','NONE_OR_MINIMAL');impact_answer(s,'F08','YES')

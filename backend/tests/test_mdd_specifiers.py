@@ -121,6 +121,9 @@ class EnergyDirectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(mixed["branch_open"])
         self.assertEqual(mixed["confirmed_count"], 0)
         self.assertNotEqual(mixed["status"], "supported")
+        self.assertEqual(s.mood_assessment()["primary"], "Complete bipolar assessment")
+        self.assertEqual(s.next_question_id(), "MX02_DEP")
+        s.store_normalized_answer("MX02_DEP", normalized="NO")
         self.assertEqual(s.mood_assessment()["primary"], "MDD")
         self.assertIn("MX_B05_DEP", s.required_ids())
 

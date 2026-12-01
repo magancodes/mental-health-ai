@@ -64,7 +64,7 @@ class ContextSpecifierTests(unittest.TestCase):
         r = s.mood_assessment()
         self.assertEqual(r["context_specifiers"]["peripartum_onset"]["temporal_status"], "historical")
         self.assertFalse({"D22", "REM01", "CAT01", "CAT02", "CAT03", "CAT04"} & set(s.required_ids()))
-        self.assertFalse({"CAT01", "CAT02", "CAT03", "CAT04"} & set(MVP_QUESTIONS))
+        self.assertFalse(s.assessment_configuration()["specifiers"]["catatonia"]["enabled"])
         restored = session_from_record(_record(s))
         expected = restored.mood_assessment()["context_specifiers"]
         self.assertEqual(build_doctor_packet(restored)["context_specifiers"], expected)

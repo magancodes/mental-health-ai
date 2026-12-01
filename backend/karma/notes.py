@@ -77,7 +77,7 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         ),
         "points": 25,
         "size": "square",
-        "qids": ["D03", "D04", "D04_DETAILS", "D10", "D10_DIRECTION", "D11", "D11_DIRECTION", "D11_AMOUNT", "D11_TIMEFRAME", "D16", "D17"],
+        "qids": ["D03", "D04", "D04_DETAILS", "D10", "D10_DIRECTION", "D11", "D11_DIRECTION", "D11_AMOUNT", "D11_TIMEFRAME", "D16", "D17", "MEL01", "MEL02", "MEL03", "AT01", "AT04", "AT05", "CAT01", "CAT02", "CAT03", "CAT04"],
     },
     {
         "id": "safety",
@@ -135,7 +135,7 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         ),
         "points": 20,
         "size": "square",
-        "qids": ["B26", "B27", "B28", "B01", "B03", "B23", "B04", "B29", "D22", "B30", "E04", "E01", "E02", "E03", "SEA01", "SEA02", "SEA03", "SEA04"],
+        "qids": ["B26", "B27", "B28", "B01", "B03", "B23", "B04", "B29", "D22", "B30", "E04", "E01", "E02", "E03", "RC01", "E06", "SEA01", "SEA02", "SEA03", "SEA04"],
     },
     {
         "id": "energy",
@@ -487,13 +487,16 @@ def _compact_answers(session: Session) -> dict[str, Any]:
             row["feature"] = a.get("feature")
         if a.get("asked"):
             row["asked"] = str(a.get("asked")) if qid in {"PDD04","ST01","ST02","ST03","ST04"} or a.get("menstrual_symptoms") or a.get("menstrual_impact") or a.get("menstrual_comparison") or a.get("menstrual_exposure") else str(a.get("asked"))[:400]
-        if a.get("evidence"):
-            row["evidence"] = str(a.get("evidence")) if a.get("menstrual_exposure") else str(a.get("evidence"))[:400]
-        if a.get("raw"):
-            row["raw"] = str(a.get("raw"))[:400]
+        if "evidence" in a:
+            row["evidence"] = str(a.get("evidence") or "") if a.get("menstrual_exposure") else str(a.get("evidence") or "")[:400]
+        if "raw" in a:
+            row["raw"] = str(a.get("raw") or "")[:400]
         if a.get("source"):
             row["source"] = a.get("source")
-        for key in ("menstrual_exposure","menstrual_exposure_context_hash","menstrual_reused_records","details", "detail_parent_hash", "remission_parent_hash", "menstrual_comparison", "menstrual_comparison_context_hash", "menstrual_impact", "menstrual_impact_context_hash", "menstrual_impact_question", "menstrual_impact_answer_text", "menstrual_symptoms", "menstrual_symptom_context_hash", "menstrual_timing", "menstrual_timing_context_hash", "menstrual_timing_reference_date", "chronic_features", "chronic_context_hash", "chronic_impact", "chronic_impact_context_hash", "period_answer_text", "course_parent_hash", "course_reference_date", "adjustment_details", "stressor_parent_hash", "stressor_reference_date", "chronic_exposure", "chronic_exposure_context_hash"):
+        for key in ("atypical_patient_scope", "assessment_reference_date", "mixed_pdd_period", "mixed_pdd_context_hash", "mixed_pdd_history"):
+            if key in a:
+                row[key] = a[key]
+        for key in ("anxious_chronic", "anxious_chronic_context_hash", "anxious_chronic_history", "menstrual_exposure","menstrual_exposure_context_hash","menstrual_reused_records","details", "detail_parent_hash", "remission_parent_hash", "menstrual_comparison", "menstrual_comparison_context_hash", "menstrual_impact", "menstrual_impact_context_hash", "menstrual_impact_question", "menstrual_impact_answer_text", "menstrual_symptoms", "menstrual_symptom_context_hash", "menstrual_timing", "menstrual_timing_context_hash", "menstrual_timing_reference_date", "chronic_features", "chronic_context_hash", "chronic_impact", "chronic_impact_context_hash", "period_answer_text", "course_parent_hash", "course_reference_date", "adjustment_details", "stressor_parent_hash", "stressor_reference_date", "chronic_exposure", "chronic_exposure_context_hash"):
             if key in a:
                 row[key] = a[key]
         for key in ("episode_scope", "base_question_id"):
@@ -668,6 +671,7 @@ def progress_payload(session: Session) -> dict[str, Any]:
         "remaining_count": len(left),
         "coverage_pct": session.coverage_pct(),
         "complete": session.complete,
+        "assessment_coverage": session.assessment_coverage(),
         "note": session.note or "",
         "session_id": session.id,
         "modules": modules,
@@ -1070,6 +1074,7 @@ def _narrative_fingerprint(session: Session) -> str:
 
     snapshot = {
         "assessment_version": ASSESSMENT_VERSION,
+        "assessment_config": session.assessment_configuration(),
         "evidence": evidence_hash(session.answers),
         "reviews": session.causality_reviews,
         "safety_flags": sorted(session.safety_flags),
@@ -1105,8 +1110,15 @@ def build_patient_journal_fallback(session: Session, *, opening: str | None = No
     provisional = _patient_provisional(session)
     topic = provisional["short_label"]
 
+    chronic_anxiety = (((session.diagnosis_report or {}).get("pdd_assessment") or {}).get("specifiers") or {}).get("anxious_distress") or {}
+    if chronic_anxiety.get("status") == "supported":
+        sentences_chronic_anxiety = "During the longer-term low-mood pattern you described, you also reported anxiety symptoms. Your clinician will review these findings."
+    else:
+        sentences_chronic_anxiety = ""
     required: list[str] = []
     sentences: list[str] = []
+    if sentences_chronic_anxiety:
+        sentences.append(sentences_chronic_anxiety)
     m00 = facts.get("M00")
     concern = ""
     if m00:
@@ -1392,6 +1404,9 @@ Hard rules:
 - anxious_distress describes only the identified episode. Use its confirmed_count,
   item states and status. Unknown frequency or anxiety attribution stays unresolved.
   It does not establish an independent anxiety disorder or clinical severity.
+  PDD anxious distress, when present in pdd_assessment.specifiers, describes the
+  separately assessed longer-term pattern. Never apply it to the episode or
+  treat the PDD candidate as a confirmed diagnosis.
 - In the distress_or_impairment eligibility policy, significant depressive distress
   (F08) OR functional impairment (F07) satisfies the impact criterion. Preserved
   functioning does not negate distress. Neither finding adds a depressive symptom.
@@ -1408,6 +1423,9 @@ Hard rules:
   Unknown congruence is not an absent psychotic feature. Never infer current
   depressive psychosis from lifetime or activation-only experiences.
 - context_specifiers contains seasonal/peripartum screens and clinical reviews.
+  assessment_config and specifier_assessments control optional assessments.
+  A deferred assessment must not be inferred from retained answers or reviews,
+  added to the formulation, or listed as missing work for this interview.
   Positive screens alone are not established specifiers. Only established=true
   supports the label; preserve unknown timing and stale/deferred review status.
   Pregnancy-related worsening is not automatically pregnancy-related onset.
@@ -1719,6 +1737,7 @@ def _cds_rationale_context(session: Session) -> dict[str, Any]:
         session.answers,
         patient_age=session.patient_age,
         mood_route_version=session.mood_route_version,
+        assessment_config=session.assessment_configuration(),
         causality_reviews=session.causality_reviews,
         safety_trigger={
             "qid": getattr(session, "safety_trigger_qid", "") or "",
@@ -1796,6 +1815,11 @@ def _cds_rationale_context(session: Session) -> dict[str, Any]:
         "anxious_distress": cds.get("anxious_distress"),
         "mixed_features": cds.get("mixed_features"),
         "diagnosis_label": cds.get("diagnosis_label"),
+        "primary_diagnosis_label": cds.get("primary_diagnosis_label"),
+        "assessment_config": cds.get("assessment_config"),
+        "assessment_coverage": cds.get("assessment_coverage"),
+        "specifier_assessments": cds.get("specifier_assessments"),
+        "activation_history": cds.get("activation_history"),
         "psychosis_timing": cds.get("psychosis_timing") or {},
         "episode_exclusions": cds.get("episode_exclusions") or {},
         "module_routes": cds.get("module_routes") or [],
@@ -2260,6 +2284,20 @@ def _rationale_conflicts(data: dict[str, Any], ctx: dict[str, Any]) -> list[str]
     number = r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine)"
     criteria = ctx.get("criteria") or {}
     issues = []
+    policies = (ctx.get("assessment_config") or {}).get("specifiers") or {}
+    missing = data.get("still_missing") or []
+    missing_text = " ".join(str(item) for item in (missing if isinstance(missing, list) else [missing])).lower()
+    for identifier, policy in policies.items():
+        if policy.get("enabled"):
+            continue
+        name = identifier.replace("_", " ")
+        claim = (r"\bin (?:partial|full) remission\b" if identifier == "remission"
+            else r"\bwith (?:mood.congruent |mood.incongruent )?" + re.escape(name) + r"\b")
+        affirmative = r"\b" + re.escape(name) + r"\b[^.!?]{0,40}\b(?:supported|established|confirmed|met)\b"
+        negative = r"\b(?:no|without) " + re.escape(name) + r"\b"
+        asks_disabled_question = any(q.lower() in missing_text for q in policy.get("additional_question_ids", []))
+        if re.search(claim, text) or re.search(affirmative, text) or re.search(negative, text) or name in missing_text or asks_disabled_question:
+            issues.append(f"Narrative establishes or requests deferred assessment: {identifier}")
     for denominator, expected, required, description in (
         (r"(?:9|nine)", (ctx.get("mde") or {}).get("domain_count"), (criteria.get("major_depressive_episode") or {}).get("required_domain_count"), "depressive domain count"),
         (r"(?:7|seven)", (criteria.get("manic_episode") or {}).get("associated_count"), (criteria.get("manic_episode") or {}).get("required_associated_count"), "activation feature count"),
@@ -2687,6 +2725,7 @@ def _record(session: Session) -> dict[str, Any]:
         dx = session.diagnosis
     return {
         "session_id": session.id,
+        "assessment_config": session.assessment_configuration(),
         "created_at": session.created_at,
         "updated_at": time.time(),
         "note": session.note or build_note(session),
@@ -2741,6 +2780,7 @@ def _record(session: Session) -> dict[str, Any]:
         "pathway": list(session.pathway),
         "clinician_meta": {
             "mood_route_version": session.mood_route_version,
+            "assessment_config": session.assessment_configuration(),
             "current_qid": session.current_qid,
             "asked_order": list(getattr(session, "asked_order", None) or []),
             "last_module_id": getattr(session, "last_module_id", None),
@@ -3149,6 +3189,15 @@ def session_from_record(row: dict[str, Any]) -> Session:
     s.current_qid = row.get("current_qid")
     meta = row.get("clinician_meta") if isinstance(row.get("clinician_meta"), dict) else {}
     s.mood_route_version = meta.get("mood_route_version") or LEGACY_MOOD_ROUTE
+    from karma.specifier_config import resolve_config
+    # Missing historical configuration uses compatibility defaults, never the
+    # deployment defaults intended for newly created interviews.
+    saved_config = row.get("assessment_config") if "assessment_config" in row else meta.get("assessment_config")
+    if saved_config is None and ("assessment_config" in row or "assessment_config" in meta):
+        raise ValueError("Saved assessment configuration cannot be null")
+    if "assessment_config" in row and "assessment_config" in meta and row["assessment_config"] != meta["assessment_config"]:
+        raise ValueError("Conflicting saved assessment configurations")
+    s.assessment_config = resolve_config(saved_config, s.mood_route_version)
     raw_asked = row.get("asked_order") or meta.get("asked_order") or []
     if isinstance(raw_asked, list):
         s.asked_order = [str(q) for q in raw_asked if str(q or "").strip()]
@@ -3212,6 +3261,7 @@ def session_from_record(row: dict[str, Any]) -> Session:
     if s.complete and s.answers and (
         not s.diagnosis or s.diagnosis == "None"
         or (s.diagnosis_report or {}).get("assessment_version") != ASSESSMENT_VERSION
+        or (s.diagnosis_report or {}).get("assessment_config") != s.assessment_configuration()
     ):
         # A versioned rules upgrade also invalidates the narratives derived
         # from the previous result, including already-saved patient cards.

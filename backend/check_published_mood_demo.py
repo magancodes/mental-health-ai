@@ -23,6 +23,10 @@ def check_one(scenario,version,reference):
     for actual,expected in zip(result['steps'],scenario['steps'],strict=True):
         for key in ('answer_form','stored','next_question_id','selected'):
             assert stable(actual.get(key))==stable(expected.get(key)),(scenario['title'],actual['id'],key)
+    if scenario.get('first_review_only'):
+        actual={k:v for k,v in result['record_cds'].items() if not k.lower().startswith(('ai_','llm_'))}
+        assert stable(actual)==stable(scenario['clinician_snapshot']),(scenario['title'],'first-open clinician snapshot')
+        assert stable(result.get('record_safety'))==stable(scenario.get('clinician_safety')),(scenario['title'],'record safety')
     for endpoint,projection in scenario.get('endpoint_projections',{}).items():
         for key,expected in projection.items():
             assert stable(result[endpoint].get(key))==stable(expected),(scenario['title'],endpoint,key)
@@ -37,7 +41,7 @@ def record_success(root,data):
         'scenarios':len(data['scenarios']),'passed':True,'checked_at':datetime.now(timezone.utc).isoformat(),
         'fixture_sha256':hashlib.sha256((root/'public/mood-module-testing.html').read_bytes()).hexdigest(),
         'checks':['question order and prompts','answer options and forms','stored answers and quoted evidence',
-            'complete diagnostic reports','patient outcomes','each saved clinician review stage','record/packet discrepancies preserved'],
+            'complete diagnostic reports','first-open clinician snapshots','no clinician submissions','record/packet discrepancies preserved'],
         'environment':'production ASGI handlers; isolated external services, synthetic authentication and temporary persistence'}
     target.write_text(json.dumps(summary,indent=2)+'\n')
 

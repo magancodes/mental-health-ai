@@ -1,63 +1,47 @@
-# Mood pathway demonstrations
+# First-review clinician intakes
 
-Open http://localhost:3000/mood-module-testing.html. The earlier bipolar demo address redirects here.
+Open http://127.0.0.1:3000/mood-module-testing.html while the local Next.js server is running.
 
-The page is a read-only client demonstration of the current `pmdd_menstrual_exclusions_v1` pathway. All histories and clinician determinations are fictional. Opening it or replaying a review does not create or modify patient records.
+The page contains **76 fictional patient histories**, each shown as an intake the clinician has just opened. The displayed clinical data is the actual `mvp_cds` response from the clinician-record endpoint, captured before any clinician determination or sign-off. AI/LLM fields are excluded. There are no fictional clinician submissions, review-stage controls, patient outcome tabs or patient completion summaries.
 
-## Client presentation
+## What the clinician sees
 
-The page opens a curated **26-scenario client library** covering representative MDD, Bipolar I/II, PDD, adjustment, PMDD/PME, specifiers, causal review, remission and the two review findings. Routine enum permutations stay out of this view. The **Library** selector switches to the full 703-case QA library. Related-history links and alternative-answer links respect the selected library; a direct link to a QA-only case explicitly switches to QA mode. The selection lives in `backend/mood_demo_client_cases.py` and references verified cases without changing their outcomes.
+The page opens on **Clinician overview**, with **Recorded responses** available as a separate tab. A cue beside the tabs summarizes existing engine findings or outstanding tasks; it does not assign a new clinical priority or declare any intake unnecessary to review. Switching to a different scenario returns to clinician overview. The statistics strip is omitted from the main interface; detailed counts remain under Coverage & scope.
 
-## Patient pathway
+The clinical overview shows the provisional direction, current state, evidence completeness, safety headline/body, at-a-glance intake details, symptom criteria, scoped specifier findings, causal alternatives and outstanding clinical tasks. Findings are rendered from the captured clinician record, rather than reconstructed from the intake-finalization report. Differences between those endpoints are not silently reconciled.
 
-The searchable library covers PMDD and premenstrual exacerbation, MDD, Bipolar I/II and their boundaries, PDD core criteria and MDE course, stressor reactions, substance/medication/medical explanations, psychosis timing and the existing safety protocol. Each scenario shows the exact production question order, context-sensitive wording, chips or paired controls, recorded response and next question.
+Clinician-dependent specifiers remain unestablished. Reported episode counts do not become qualified rapid cycling; screening concerns do not become a catatonia examination; recovery answers do not become confirmed remission. Assessment fields awaiting completion are listed without invented responses.
 
-“Try a different next answer” links only to verified cases with the same preceding answers. Later answers in those cases can also differ. “Compare related histories” explicitly permits different earlier histories. These controls switch verified fixtures; they do not run a separate JavaScript diagnostic engine.
+Recorded patient answers are available in a separate evidence view. This is intake evidence, not the patient's post-interview outcome. The JSON download contains the captured non-AI clinician snapshot.
 
-PDD cases include adult/adolescent duration thresholds, missing age, uncertainty, one versus two chronic features, self-esteem/hopelessness, gap boundaries, chronic impact, all four MDE course patterns, typed twelve-week intervals and competing explanations. Adjustment examples show skipped follow-ups, ongoing versus ended consequences, timing failures, impact attribution and competing full MDEs.
+## Filters and scenario selection
 
-## Clinician preview
+Pathways are **MDD, PDD, PMDD/menstrual patterns, Bipolar I (BP1), Bipolar II (BP2), stressor-related/adjustment and safety**. These identify assessment contexts, not confirmed diagnoses. A history can belong to more than one pathway when it contains genuinely separate contexts, such as PMDD with an independent bipolar history.
 
-The adjacent clinician pane projects the production result: episode criteria/counts, separately assessed chronic criteria, course, quoted timelines, missing information, alternatives and whole-period exclusions. Its review forms reproduce verified submissions. Replay each saved stage to see what changed and inspect the clinician identity, rationale and saved audit metadata.
+The specifier filter updates to the examples available within the selected pathway. Unsupported bipolar melancholic/atypical/catatonia attachments are not offered. The specifier filter is disabled when a pathway has no specifier examples. Search supports titles, tags and question IDs.
 
-Demonstrations include:
-
-- Whole chronic-period substance, medication, medical and psychosis determinations.
-- Supported, unsupported and deferred adjustment determinations, plus invalidation after a competing-cause correction.
-- Existing psychosis timing/congruence, seasonal/peripartum and Bipolar I remission reviews.
-- Existing general clinician sign-off, which remains separate from engine findings.
-
-The patient tab uses the production **rule-based** patient outcome function. AI-written summaries, generated clinical notes and clinician Q&A are excluded. Evidence JSON can be downloaded for the selected fictional case and review stage.
+`backend/mood_demo_curated_cases.py` defines the histories. Each has at most three focus tags. The set covers all ten optional specifier assessment contexts, core diagnostic boundaries, safety, exclusions, chronology, PDD duration/course, menstrual patterns and typed symptom details. Cases 11 and 12 use ordinary MDD and Bipolar II patient histories with applicable optional screens answered negatively. Assessments remain enabled; these cases do not change configuration or supply clinician determinations. It deliberately does not enumerate every categorical answer permutation.
 
 ## Rebuild and verify
 
 From the repository root:
 
 ```sh
-backend/.venv/bin/python backend/verify_mood_demo.py
+backend/.venv/bin/python backend/verify_mood_demo.py --no-options
+PYTHONPATH=backend backend/.venv/bin/python -m unittest tests.test_curated_mood_demo tests.test_mood_demo_coverage
 node lib/moodDemo.test.mjs
 backend/.venv/bin/python backend/check_published_mood_demo.py
-cd backend
-.venv/bin/python -m unittest tests.test_live_pathway_api.LivePathwayApiTests.test_all_published_demo_scenarios_match_live_http_pathway -q
+npm run build
 ```
 
-The verifier describes cases in `backend/build_feature_demo.py`, `backend/mood_demo_chronic_cases.py` and `backend/mood_demo_menstrual_cases.py`, adds review cases and categorical answer variants, then replays every case through production ASGI intake, record, packet and review handlers. External language/safety services, authentication and persistence are isolated with scripted services and temporary storage. It publishes only after the replay and coverage assertions succeed. No seed report is used as an expected clinical answer: production HTTP handlers supply every outcome. Explicit base-case assertions are retained. Categorical variants preserve the preceding submitted answers and change one displayed control; their new routing and outcome are captured without predicting a diagnosis. A coverage ledger records exercised and unexercised options. Four adaptive sweeps cover newly exposed controls; this does not enumerate all combinations of histories or free text. Adjustment example dates are relative to the assessment date and checked against the stated review duration. Causal-review examples must record the matching exposure domain; exposure alone does not establish causation.
+The generator replays each history through actual ASGI intake and clinician-record handlers with fictional users, scripted external services and temporary persistence. First-open mode rejects clinician actions and skips the test helper's usual synthetic sign-off check. It captures the clinician response before any such operation. Clinical outcomes are not calculated in JavaScript.
 
-The HTML comes from `docs/qa/mood-module-testing.template.html`; viewer behavior and responsive styles are in `public/mood-module-testing.js` and `.css`. The embedded JSON losslessly stores verified traces in a dictionary of repeated values. Python and JavaScript expand references without calculating any clinical findings. Generation asserts the expanded JSON is identical to the captured data; `backend/mood_demo_data.py` reads both packed and older plain fixtures. Regenerate the page rather than editing that JSON manually. `docs/qa/mood-module-test-results.json` records the verification summary.
+The independent checker replays all published histories without generation checkpoints and compares the exact clinician snapshots, safety data, prompts, controls, stored answers and diagnostic reports. The DOM contract checks all question renders and clinician snapshots, pathway-specific filters, pending states, safety and evidence navigation. Artifact tests prohibit clinician-source determinations, AI/LLM fields and patient outcome payloads; they also verify default-enabled configuration and negative-screen diagnostic invariance and honest coverage counts.
 
-The DOM contract test executes the actual viewer script against a lightweight DOM fixture. It checks every question render, contextual form and clinician stage, plus filters, reset and patient view. It is a functional rendering test, not a visual browser check.
+The generated HTML is built from `docs/qa/mood-module-testing.template.html`. Rendering and responsive styles live in `public/mood-module-testing.js` and `.css`. The embedded fixture JSON is losslessly packed; update the generator and republish instead of editing it manually. Coverage and independent verification are recorded in `docs/qa/mood-module-test-results.json`.
 
-Current verified coverage: **703 scenarios, 192 fresh-intake questions reached, 32,809 response submissions, 423 resumed sessions and 49 clinician actions**. All **903 categorical options across 254 observed controls** are exercised. The registry also contains three compatibility fallback IDs (`SUB01_PM`, `MED01_PM`, `MEDC01_PM`); fresh intakes capture those findings through shared exposure controls, so the registry metric is 192/195 and these IDs are explicitly listed rather than forced into artificial routes. Coverage is finite and does not establish clinical validity or model accuracy.
+## Coverage and limits
 
-Prospective PMDD daily-rating confirmation, PDD onset/severity/remission/additional specifiers, final PDD confirmation, QIDS/YMRS intake and the previously deferred modules remain outside this demonstration. The existing safety policy is shown unchanged. Production authentication, the connected database and real model accuracy are not validated by the isolated replay.
+The set contains **76 intakes, 3,787 recorded responses, 162 of 207 registry questions, 44 save/resume checks and zero clinician submissions**. Unvisited questions and unexercised choices remain explicit. Synthetic replay does not establish production authentication, database connectivity, real-model accuracy or clinical validity.
 
-Resolved (`MOOD-QA-03`): fully qualifying current mania takes priority when depression is also reported current. Depressive-period findings remain independently available. Activation-scoped anxiety and mixed-feature findings require their own evidence; mixed features are not inferred from the co-current MDE. The previous expected-failure test now runs as a passing regression. The affected published scenario is regenerated through the production HTTP handlers at its original assessment date.
-
-
-PMDD cases cover applicability, exact timing options, four/five/eleven-domain boundaries, core-affective requirements, uncertainty, separately attributed distress/interference, outside-window persistence, assessed-period independence, shared medication details, chronic overlap and menstrual cause reviews. The clinician pane retains the independent PMDD and consolidated assessments. Prospective confirmation is displayed as deferred; retrospective answers cannot create confirmed cycles.
-
-The QA tab preserves live discrepancies instead of correcting the underlying rules. `MOOD-QA-05` reproduces a correct urgent safety interruption accompanied by independently recomputed clinician subreports that say “Incomplete assessment” and `safety_priority: false`. The affected fixture includes the actual endpoint projections. No clinical fix is included in this viewer update.
-
-Same-code/date checkpoints in `/private/tmp/mood-demo-http-checkpoints` allow interrupted builds to resume completed HTTP cases. Code, adapter, inputs, route and assessment date identify reusable results. A clean independent replay compares complete reports and patient outcomes; only request-specific audit hashes and review timestamps are excluded from equality comparisons.
-
-`PMDD-QA-01` is a policy-review case, not a confirmed clinical defect: a cycle-confined depressive period requests detailed review while the primary provisional MDD headline remains unchanged. Decide whether that relationship should additionally qualify or hold the primary formulation. The underlying episode findings are retained.
+PDD confirmation remains subject to clinician validation. Mixed, psychotic and melancholic PDD package findings describe a relevant associated depressive episode. Prospective menstrual ratings, cyclothymic attachment and bipolar melancholic/atypical/catatonia extensions remain outside the agreed scope. Engine diagnostic rules and the existing safety policy are unchanged by this presentation update.

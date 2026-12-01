@@ -1,0 +1,5 @@
+[
+ {"id":"FIRST-OPEN","title":"The clinician’s untouched first view","scenario":"Rapid cycling · Bipolar II reported episode history","observed":"Each scenario captures the actual clinician-record response before any clinician determination or sign-off. No simulated clinician submissions are made.","impact":"Provisional diagnosis and pending specifier tasks remain as supplied by the engine.","status":"scope"},
+ {"id":"PDD-SCOPE","title":"PDD validation and episode scope remain separate","scenario":"Mixed features · PDD","observed":"The engine retains PDD candidate status and identifies the associated depressive-episode scope where applicable.","impact":"A filter or scenario title is an assessment context, not a confirmed diagnosis.","status":"scope"},
+ {"id":"PMDD-SCOPE","title":"Retrospective menstrual findings remain provisional","scenario":"PMDD · provisional pattern","observed":"Prospective daily-rating confirmation is not supplied by these histories.","impact":"The clinician sees the engine’s provisional assessment and outstanding requirements.","status":"scope"}
+]

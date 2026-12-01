@@ -7,6 +7,7 @@ LABELS = {
     "peripartum_onset": "with peripartum onset",
 }
 STATUS = {
+    "deferred": "deferred",
     "supported": "supported", "not_supported": "not_supported", "screen_negative": "not_supported",
     "not_triggered": "not_supported", "not_applicable": "not_applicable", "not_assessed": "not_assessed",
     "episode_not_identified": "insufficient_evidence", "insufficient_evidence": "insufficient_evidence",
@@ -22,8 +23,13 @@ def build_mdd_specifiers(report, answers):
     temporal = (report.get("episode_context") or {}).get("depression_timing", "not_assessed")
     temporal = {"uncertain": "unresolved", "not_assessed": "unresolved"}.get(temporal, temporal)
     rows = []
-    for identifier, label in LABELS.items():
-        source = (report.get("context_specifiers") or {}).get(identifier) if identifier in {"seasonal_pattern", "peripartum_onset"} else report.get(identifier)
+    labels = {**LABELS}
+    for identifier in ("melancholic_features", "atypical_features", "catatonia"):
+        if identifier in (report.get("additional_specifiers") or {}):
+            labels[identifier] = "with " + identifier.replace("_", " ")
+    for identifier, label in labels.items():
+        source = ((report.get("additional_specifiers") or {}).get(identifier) if identifier in (report.get("additional_specifiers") or {})
+            else (report.get("context_specifiers") or {}).get(identifier) if identifier in {"seasonal_pattern", "peripartum_onset"} else report.get(identifier))
         source = source or {}
         original_status = source.get("status", "not_assessed")
         status = STATUS.get(original_status, "insufficient_evidence")
@@ -75,7 +81,11 @@ def build_mdd_specifiers(report, answers):
                 "stale": review.get("stale", False), "findings": {
                     key: deepcopy(review[key]) for key in ("timing_findings", "onset_phase", "onset_interval", "onset_unit", "onset_timing") if key in review
                 }})
-        if not applicable or scope != "assessed_depression":
+            if isinstance(review.get("findings"), dict):
+                evidence[-1]["clinical_findings"] = deepcopy(review["findings"])
+        if original_status == "deferred":
+            status = "deferred"
+        elif not applicable or scope != "assessed_depression" and not (identifier == "seasonal_pattern" and scope == "longitudinal" and source.get("target_disorder") == "MDD"):
             status = "not_applicable"
         elif status == "supported" and report.get("primary") != "MDD":
             status = "requires_clinician_review"
@@ -84,7 +94,7 @@ def build_mdd_specifiers(report, answers):
         if missing_ids:
             missing.append("Unresolved question items: " + ", ".join(missing_ids))
         row = {"id": identifier, "label": label, "status": status, "criteria_status": original_status,
-            "episode_scope": scope, "temporal_status": temporal,
+            "episode_scope": scope, "temporal_status": source.get("temporal_status", temporal) if scope == "longitudinal" else temporal,
             "evidence": evidence, "evidence_question_ids": list(dict.fromkeys(item["question_id"] for item in evidence if item.get("question_id"))),
             "missing_information": list(dict.fromkeys(missing)), "missing_question_ids": missing_ids,
             "requires_clinician_validation": True}

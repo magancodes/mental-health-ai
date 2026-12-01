@@ -12,6 +12,8 @@ async def apply_actions(client, session, actions):
         if action["endpoint"] == "psychosis-congruence":
             context = session.mood_assessment()["psychosis_timing"]["mood_congruence"]
             payload.update(evidence_hash=context["evidence_hash"], context_hash=context["context_hash"])
+            if context.get("episode_scope"):
+                payload.setdefault("episode_scope",context["episode_scope"])
         if action["endpoint"] == "causality-review":
             report=session.mood_assessment()
             payload["evidence_hash"] = (report["menstrual_exclusions"]["evidence_hash"] if payload.get("episode_scope")=="menstrual_pattern" else report["chronic_exclusions"]["evidence_hash"] if payload.get("episode_scope")=="chronic_pattern" else report["episode_exclusions"][payload["episode_scope"]]["evidence_hash"])

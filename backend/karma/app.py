@@ -47,7 +47,7 @@ async def lifespan(app: FastAPI):
     # Do not construct ElevenLabs / Sarvam clients — no STT/TTS calls.
     app.state.sarvam = None
     app.state.eleven = None
-    if settings.database_url:
+    if settings.database_url and settings.database_apply_schema_on_startup:
         try:
             from karma.db import apply_schema
 
@@ -701,6 +701,8 @@ async def clinician_sessions(
                 diagnosis=rec.get("diagnosis") or meta.get("diagnosis"),
                 diagnosis_report=rec.get("diagnosis_report") or meta.get("diagnosis_report"),
                 complete=bool(rec.get("complete")),
+                mood_route_version=meta.get("mood_route_version") or "legacy_mood_v1",
+                assessment_config=rec.get("assessment_config") or meta.get("assessment_config"),
             )
         flags = set(rec.get("safety_flags") or [])
         triggered = bool(
@@ -1114,27 +1116,44 @@ async def clinician_psychosis_congruence(
 ):
     from copy import deepcopy
     from datetime import datetime, timezone
-    from karma.psychosis import MOOD_CONGRUENCE_VALUES
+    from karma.psychosis import MOOD_CONGRUENCE_VALUES, valid_phenomenology
     from karma.notes import refresh_and_save
     user = require_staff(authorization, x_karma_token)
     session = _load_session(session_id)
     _clinician_owns(user, session)
     if user.role != "clinician":
         raise HTTPException(403, "Mood congruence requires a clinician")
+    if not session.assessment_configuration()["specifiers"]["psychotic_features"]["enabled"]:
+        raise HTTPException(409, "Psychotic-features assessment is deferred for this interview")
     payload = payload or {}
     finding, rationale = payload.get("finding"), payload.get("rationale")
     if not isinstance(finding, str) or finding not in MOOD_CONGRUENCE_VALUES or not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
         raise HTTPException(400, "A valid P04 mood-congruence finding and rationale are required")
     timing = session.mood_assessment()["psychosis_timing"]
     context = timing.get("mood_congruence")
-    if not context or timing.get("during_depression_state") != "PRESENT":
-        raise HTTPException(409, "Establish psychosis during the assessed depressive episode before recording P04")
+    scope = (context or {}).get("episode_scope", "assessed_depression")
+    if not context or context.get("status") == "not_applicable" or timing.get("during_activation_state" if scope == "assessed_activation" else "during_depression_state") != "PRESENT":
+        raise HTTPException(409, "Establish psychosis during the assessed episode before recording P04")
+    if payload.get("episode_scope", "assessed_depression") != scope:
+        raise HTTPException(409, "The assessed episode changed; reload before recording P04")
+    details = payload.get("phenomenology")
+    if context.get("requires_phenomenology"):
+        if not valid_phenomenology(details):
+            raise HTTPException(400, "Record hallucinations, delusions and their clinical content for this episode")
+        if finding != "UNCLEAR" and (not details["content"].strip() or not any(details[key] == "PRESENT" for key in ("hallucinations", "delusions"))):
+            raise HTTPException(400, "Establish hallucinations or delusions and describe their content before determining mood congruence")
+        if context.get("pdd_relationship_required") and payload.get("pdd_period_relation") not in ("YES", "NO", "UNSURE"):
+            raise HTTPException(400, "Clarify whether this depressive episode belongs to the chronic presentation")
     if payload.get("evidence_hash") != context["evidence_hash"] or payload.get("context_hash") != context["context_hash"]:
         raise HTTPException(409, "Evidence or psychosis review changed; reload before recording P04")
-    review = {"source": "clinician", "question_id": "P04", "episode_scope": "assessed_depression",
+    review = {"source": "clinician", "question_id": "P04", "episode_scope": scope,
         "finding": finding, "rationale": rationale.strip(), "clinician_id": user.id, "clinician_name": user.name,
         "reviewed_at": datetime.now(timezone.utc).isoformat(),
         "evidence_hash": context["evidence_hash"], "context_hash": context["context_hash"]}
+    if context.get("requires_phenomenology"):
+        review["phenomenology"] = deepcopy(details)
+        if context.get("pdd_relationship_required"):
+            review["pdd_period_relation"] = payload["pdd_period_relation"]
     staged = deepcopy(session)
     staged.causality_reviews["psychosis_congruence"] = review
     assessment_before = deepcopy(session.diagnosis_report or session.mood_assessment())
@@ -1155,6 +1174,66 @@ async def clinician_psychosis_congruence(
     return {"ok": True, "assessment": report, "review": review}
 
 
+@app.post("/api/clinician/session/{session_id}/specifier-review")
+async def clinician_additional_specifier_review(
+    session_id: str, payload: dict | None = None,
+    authorization: str | None = Header(default=None), x_karma_token: str | None = Header(default=None),
+):
+    from copy import deepcopy
+    from datetime import datetime, timezone
+    from karma.notes import refresh_and_save
+    from karma.specifier_review import SUPPORTED, determination_errors, field_errors
+    user = require_staff(authorization, x_karma_token)
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
+    if user.role != "clinician":
+        raise HTTPException(403, "Specifier establishment requires a clinician")
+    payload = payload or {}
+    identifier, decision, rationale = payload.get("specifier"), payload.get("decision"), payload.get("rationale")
+    if not isinstance(identifier, str) or identifier not in SUPPORTED:
+        raise HTTPException(400, "Unsupported clinician assessment")
+    if decision not in ("CONFIRM", "NOT_SUPPORTED", "DEFER") or not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
+        raise HTTPException(400, "Choose a determination and provide a clinical rationale")
+    before = session.mood_assessment()
+    context = next((finding for finding in (before.get("additional_specifiers") or {}).values()
+        if finding.get("id") == identifier and finding.get("target_disorder") == payload.get("target_disorder")), {})
+    if context.get("status") == "deferred" or not context.get("applicable"):
+        raise HTTPException(409, "This specifier is deferred or not applicable to the assessed disorder")
+    if payload.get("evidence_hash") != context.get("evidence_hash") or payload.get("target_disorder") != context.get("target_disorder"):
+        raise HTTPException(409, "Evidence or the underlying disorder changed; reload before reviewing")
+    findings = payload.get("findings", {})
+    if not isinstance(findings, dict):
+        raise HTTPException(400, "Clinical findings must be supplied as an object")
+    invalid_fields = field_errors(findings, context.get("review_fields") or [])
+    if invalid_fields:
+        raise HTTPException(400, " ".join(invalid_fields))
+    errors = determination_errors(identifier, decision, findings, context)
+    if errors:
+        raise HTTPException(400, " ".join(errors))
+    review = {"source": "clinician", "specifier": identifier, "decision": decision, "rationale": rationale.strip(),
+        "findings": deepcopy(findings), "target_disorder": context["target_disorder"], "evidence_hash": context["evidence_hash"],
+        "episode_scope": context.get("episode_scope"),
+        "window_end": context.get("window_end"), "clinician_id": user.id, "clinician_name": user.name,
+        "reviewed_at": datetime.now(timezone.utc).isoformat()}
+    staged = deepcopy(session)
+    staged.causality_reviews[context.get("review_key", "specifier_" + identifier)] = review
+    staged.cds_ai_rationale = None
+    staged.doctor_packet = None
+    staged.patient_summary = ""
+    staged.patient_topic = ""
+    report = staged.finalize_diagnosis()
+    staged.causality_reviews.setdefault("_specifier_review_history", []).append({
+        **deepcopy(review), "assessment_before": deepcopy(before), "assessment_after": deepcopy(report)})
+    try:
+        refresh_and_save(staged, require_persistence=True)
+    except Exception as exc:
+        raise HTTPException(503, "Specifier review could not be confirmed saved; reload before retrying") from exc
+    session.__dict__.update(staged.__dict__)
+    RECORD_CACHE.pop(session.id, None)
+    return {"ok": True, "assessment": report, "review": review}
+
+
+@app.post("/api/clinician/session/{session_id}/remission-review")
 @app.post("/api/clinician/session/{session_id}/bipolar-remission-review")
 async def clinician_bipolar_remission_review(
     session_id: str, payload: dict | None = None,
@@ -1175,20 +1254,34 @@ async def clinician_bipolar_remission_review(
     if not isinstance(decision, str) or decision not in DECISIONS or not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
         raise HTTPException(400, "A valid remission determination and clinical rationale are required")
     before = session.mood_assessment()
-    if not (before.get("remission_assessment") or {}).get("applicable"):
+    extended = "remission_assessments" in before
+    context = next((c for c in before.get("remission_assessments", []) if c["target_disorder"] == payload.get("target_disorder")), None) if extended else before.get("remission_assessment")
+    if extended and context is None:
+        raise HTTPException(409, "Select an applicable enabled disorder remission assessment")
+    if (context or {}).get("status") == "deferred":
+        raise HTTPException(409, "Remission assessment is deferred for this interview")
+    if not (context or {}).get("applicable"):
         raise HTTPException(409, "Remission review is not applicable to this assessed episode")
     snapshot = evidence_hash(session.answers)
     if payload.get("evidence_hash") != snapshot:
         raise HTTPException(409, "Evidence changed; reload before reviewing remission")
     no_episode, no_residual = payload.get("current_full_episode_absent"), payload.get("residual_symptoms_absent")
-    if not confirmation_ready(session.answers, decision, no_episode, no_residual):
+    if extended:
+        from karma.remission_extensions import validation_errors
+        errors = validation_errors(decision, payload.get("findings"), context)
+        if errors:
+            raise HTTPException(400, " ".join(errors))
+    elif not confirmation_ready(session.answers, decision, no_episode, no_residual):
         raise HTTPException(400, "Confirmation requires residual-symptom and duration evidence and clinician confirmation that no current full episode is present; full remission also requires no significant residual symptoms")
     review = {"source": "clinician", "decision": decision, "rationale": rationale.strip(),
         "current_full_episode_absent": no_episode is True, "residual_symptoms_absent": no_residual is True,
         "clinician_id": user.id, "clinician_name": user.name, "reviewed_at": datetime.now(timezone.utc).isoformat(),
         "evidence_hash": snapshot, "basis": "clinician_determination"}
     staged = deepcopy(session)
-    staged.causality_reviews["bipolar_remission"] = review
+    if extended:
+        review.update(ruleset=context["ruleset"], target_disorder=context["target_disorder"], episode_scope=context["episode_scope"],
+            episode_type=context["episode_type"], findings=deepcopy(payload["findings"]))
+    staged.causality_reviews[context["review_key"] if extended else "bipolar_remission"] = review
     staged.cds_ai_rationale = None
     staged.doctor_packet = None
     staged.patient_summary = ""
@@ -1205,6 +1298,7 @@ async def clinician_bipolar_remission_review(
     return {"ok": True, "assessment": report, "review": review}
 
 
+@app.post("/api/clinician/session/{session_id}/context-specifier-review")
 @app.post("/api/clinician/session/{session_id}/mdd-context-specifier-review")
 async def clinician_mdd_context_specifier_review(
     session_id: str, payload: dict | None = None,
@@ -1226,11 +1320,26 @@ async def clinician_mdd_context_specifier_review(
         raise HTTPException(400, "A valid seasonal/peripartum specifier, decision and clinical rationale are required")
     before = session.mood_assessment()
     finding = (before.get("context_specifiers") or {}).get(specifier)
-    if not finding or finding["status"] == "not_applicable":
-        raise HTTPException(409, "Establish the assessed depressive episode before determining this specifier")
+    if finding and finding["status"] == "deferred":
+        raise HTTPException(409, "This specifier assessment is deferred for this interview")
+    if not finding or finding["status"] in {"not_applicable", "deferred"}:
+        raise HTTPException(409, "Establish the applicable mood disorder/episode before determining this specifier")
     snapshot = evidence_hash(session.answers)
     if payload.get("evidence_hash") != snapshot:
         raise HTTPException(409, "Evidence changed; reload before reviewing this specifier")
+    structured = finding.get("requires_structured_findings") is True
+    findings = payload.get("findings", {})
+    if structured:
+        from karma.specifier_review import determination_errors, field_errors
+        if payload.get("target_disorder") != finding.get("target_disorder"):
+            raise HTTPException(409, "The underlying disorder changed; reload before reviewing")
+        if not isinstance(findings, dict):
+            raise HTTPException(400, "Clinical findings must be supplied as an object")
+        if specifier == "peripartum_onset":
+            findings = {**findings, **{key: payload.get(key) for key in ("onset_phase", "onset_interval", "onset_unit")}}
+        errors = field_errors(findings, finding.get("review_fields") or []) + determination_errors(specifier, decision, findings, finding)
+        if errors:
+            raise HTTPException(400, " ".join(errors))
     phase, interval, unit = payload.get("onset_phase"), payload.get("onset_interval"), payload.get("onset_unit")
     if specifier == "peripartum_onset" and decision == "CONFIRM":
         if not onset_timing_valid(phase, interval, unit):
@@ -1239,6 +1348,11 @@ async def clinician_mdd_context_specifier_review(
         "decision": decision, "rationale": rationale.strip(), "ruleset": RULESET,
         "clinician_id": user.id, "clinician_name": user.name,
         "reviewed_at": datetime.now(timezone.utc).isoformat(), "evidence_hash": snapshot}
+    if structured:
+        review.update(episode_scope=finding["episode_scope"], target_disorder=finding["target_disorder"],
+            ruleset=finding["ruleset"], findings=deepcopy(findings), window_end=finding.get("window_end"))
+        if specifier == "peripartum_onset":
+            review["episode_type"] = finding["episode_type"]
     if specifier == "peripartum_onset" and decision == "CONFIRM":
         anchor = "into pregnancy" if phase == "PREGNANCY" else "after delivery"
         review.update(onset_phase=phase, onset_interval=interval, onset_unit=unit,

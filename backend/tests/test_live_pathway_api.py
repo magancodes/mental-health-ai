@@ -70,6 +70,10 @@ def interview_values(**overrides):
         "AGE01":"UNSURE",
         "ST01":"NO", "ST02":"UNSURE", "ST03":"UNSURE", "ST04":"UNSURE",
         "SEA01": "NO", "PP01": "NO", "REM01": "UNSURE", "REM02": "UNSURE",
+        "RC01": "FEWER_THAN_FOUR", "E06": "Not sure",
+        "MEL01": "NO", "MEL02": "NO", "MEL03": "NO",
+        "AT01": "NO", "AT04": "NO", "AT05": "NO",
+        "CAT01": "ABSENT", "CAT02": "ABSENT", "CAT03": "ABSENT", "CAT04": "UNCERTAIN",
     })
     for suffix in ("DEP", "ACT"):
         for base in ("A01", "A02", "A03", "A04", "A05"):
@@ -118,9 +122,20 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
             return value
         for key in ("course_assessment", "depressive_details", "specifiers", "context_specifiers", "psychotic_features", "module_routes", "assessed_activation_episode", "remission_assessment", "depressive_period_explanation","chronic_mood","pdd_assessment","chronic_exclusions","adjustment_assessment","diagnostic_completion","menstrual_timing","menstrual_symptoms","menstrual_impact","menstrual_differentiation","menstrual_exclusions","pmdd_assessment","consolidated_formulation"):
             self.assertEqual(stable(actual.get(key)), stable(expected.get(key)), key)
-        self.assertEqual(stable(actual),stable(expected),"Complete published diagnosis report")
+        # Historical snapshots predate the additive diagnostic-boundary fields.
+        # Keep exact comparison of all original clinical findings, while checking
+        # the current ruleset version rather than its historical identifier.
+        actual_report, expected_report = deepcopy(actual), deepcopy(expected)
+        for key in ("primary_diagnosis_label", "activation_history", "assessment_config", "assessment_coverage", "specifier_assessments", "disorder_specifiers"):
+            if key not in expected_report:
+                actual_report.pop(key, None)
+        if "assessment_version" in expected_report:
+            from karma.mood_rules import ASSESSMENT_VERSION
+            self.assertEqual(actual_report.get("assessment_version"), ASSESSMENT_VERSION)
+            expected_report["assessment_version"] = ASSESSMENT_VERSION
+        self.assertEqual(stable(actual_report),stable(expected_report),"Complete published diagnosis report")
 
-    async def run_interview(self, values, expected_primary, expected_suffix="", review=None, expected_demo=None, expected_patient_suffix=None, mood_route_version=None, patient_age=None, resume_on_form=False, resume_on_question=None):
+    async def run_interview(self, values, expected_primary, expected_suffix="", review=None, expected_demo=None, expected_patient_suffix=None, mood_route_version=None, patient_age=None, resume_on_form=False, resume_on_question=None, assessment_overrides=None, first_review_only=False):
         patient = SimpleNamespace(id="synthetic-patient", role="patient", name="Synthetic Patient")
         doctor = SimpleNamespace(id="synthetic-doctor", role="clinician", name="Synthetic Doctor")
         language = OfflineLanguageClient()
@@ -147,6 +162,11 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     if mood_route_version:
                         # Published traces retain their versioned interview route.
                         SESSIONS[sid].mood_route_version = mood_route_version
+                        from karma.specifier_config import make_config
+                        SESSIONS[sid].assessment_config = make_config(mood_route_version)
+                    if assessment_overrides is not None:
+                        from karma.specifier_config import make_config
+                        SESSIONS[sid].assessment_config = make_config(SESSIONS[sid].mood_route_version, assessment_overrides)
                     self.assertEqual(SESSIONS[sid].current_qid, "M00")
                     seen = []
                     trace = []
@@ -207,6 +227,12 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                                 if field["id"] in values.get("__form_values",{}).get(qid,{}):
                                     selections[field["id"]]=values["__form_values"][qid][field["id"]]
                                     continue
+                                if form.get("kind") == "mixed_pdd_period":
+                                    selections[field["id"]] = desired if field["id"] == "episode" else values.get("__mixed_pdd_relation", "UNSURE")
+                                    continue
+                                elif form.get("kind") == "anxious_chronic":
+                                    selections[field["id"]] = desired if field["id"] == "episode" else values.get("__chronic_anxiety", {}).get(qid, "ABSENT")
+                                    continue
                                 if field.get("scope") == "menstrual_exposure":
                                     default="None" if field.get("type")=="text" else "UNSURE" if field["id"].startswith("known_") else "NO"
                                     selections[field["id"]]=values.get("__menstrual_exposure",{}).get(qid,{}).get(field["key"],default)
@@ -244,7 +270,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                                 selections[field["id"]] = next(option["value"] for option in field["options"] if
                                     (option.get("episode_value") == desired if field["id"] == "episode" else option["value"] == chronic_value))
                             reply = serialize_form(form, selections)
-                            if form.get("kind")=="menstrual_timing" or qid in values.get("__form_values",{}):
+                            if form.get("kind") in {"menstrual_timing", "anxious_chronic", "mixed_pdd_period"} or qid in values.get("__form_values",{}):
                                 from karma.chronic_features import parse_form_reply
                                 desired = parse_form_reply(form,reply)["normalized"]
                             if form.get("kind") == "shared_symptoms" and not form.get("base_form"):
@@ -252,7 +278,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                                 desired = primary_value({f["domain"]:{"value":selections[f["id"]]} for f in form["fields"]})
                             if form.get("kind") == "adjustment":
                                 desired = reply
-                        elif MVP_QUESTIONS[qid].answer_kind == AnswerKind.FREE_TEXT:
+                        elif MVP_QUESTIONS[qid].answer_kind == AnswerKind.FREE_TEXT and qid not in {"RC01", "CAT01", "CAT02", "CAT03", "CAT04"}:
                             reply = desired
                         else:
                             options = [label for label, value in chip_options_for(qid) if value == desired]
@@ -261,7 +287,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                             self.assertIn(reply, body["chips"])
                         if form and form.get("kind")=="menstrual_exposure_details":
                             desired=reply
-                        trace.append(dict(id=qid, text=patient_facing_text(qid, lifetime_mania_period=session.answers.get("B27", {}).get("value") == "YES", patient_age=session.patient_age, answers=session.answers, mood_route_version=session.mood_route_version),
+                        trace.append(dict(id=qid, text=patient_facing_text(qid, lifetime_mania_period=session.answers.get("B27", {}).get("value") == "YES", patient_age=session.patient_age, answers=session.answers, mood_route_version=session.mood_route_version, assessment_config=session.assessment_config),
                                           prompt=body["assistant"], category=module["title"],
                                           options=[] if form else list(chip_options_for(qid)), selected=reply, value=desired,
                                           feature=MVP_QUESTIONS[qid].feature,
@@ -314,7 +340,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     from karma.notes import _patient_provisional
                     patient_view=_patient_provisional(session)
                     patient_summary = body["session"].get("patient_summary")
-                    if expected_demo:
+                    if expected_demo and not first_review_only:
                         self.assertEqual(patient_view,expected_demo["patient_view"],"Published patient outcome")
                         self.assertEqual(patient_summary,expected_demo["patient_summary"],"Published patient summary")
                     if review:
@@ -325,7 +351,10 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                             updated.json()["record"]["mvp_cds"]["primary"],
                             session.diagnosis_report["primary"],
                         )
-                    if expected_primary not in {"Safety urgent", "Safety triggered"}:
+                    if first_review_only:
+                        self.assertIsNone(review, "First-open simulations must not submit clinician reviews")
+                        self.assertFalse(session.causality_reviews)
+                    if not first_review_only and expected_primary not in {"Safety urgent", "Safety triggered"}:
                         original = deepcopy(session.diagnosis_report)
                         signed = await client.post(f"/api/clinician/session/{sid}/sign-off", json={
                             "decision": "modify", "comment": "Synthetic clinician correction",
@@ -338,7 +367,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     saved = json.loads((Path(directory) / "notes.json").read_text())
                     self.assertIn(sid, saved["by_session"])
                     self.assertEqual(len(saved["by_session"][sid]["transcript"]), len(session.turns))
-                    return {"record_cds":record.json()["record"]["mvp_cds"],"packet":packet.json(),"questions": len(seen), "resumed": resumed, "steps": trace, "report": before_review, "reviewed_report": deepcopy(session.diagnosis_report), "patient_summary": patient_summary,"patient_view":patient_view}
+                    return {"record_cds":record.json()["record"]["mvp_cds"],"record_safety":record.json()["record"].get("safety"),"packet":packet.json(),"questions": len(seen), "resumed": resumed, "steps": trace, "report": before_review, "reviewed_report": deepcopy(session.diagnosis_report), "patient_summary": patient_summary,"patient_view":patient_view}
             finally:
                 if sid:
                     SESSIONS.pop(sid, None)
@@ -369,12 +398,13 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
             patch("karma.adjustment.reference_date",return_value=reference),
             patch("karma.normalizer._end_date_reference",side_effect=lambda spec:date.fromisoformat(spec.metadata.get("end_date_reference") or reference)),
         ):
-            return await self.run_interview(values, scenario["report"]["primary"], review=review, expected_demo=scenario, mood_route_version=version)
+            return await self.run_interview(values, scenario["report"]["primary"], review=None if scenario.get("first_review_only") else review, expected_demo=scenario, mood_route_version=version, assessment_overrides=scenario.get("assessment_overrides"), first_review_only=scenario.get("first_review_only",False))
 
     async def test_all_published_demo_scenarios_match_live_http_pathway(self):
         from mood_demo_data import read_page
         data = read_page(Path(__file__).resolve().parents[2] / "public/mood-module-testing.html")
-        self.assertGreaterEqual(len(data["scenarios"]), 100)
+        self.assertGreaterEqual(len(data["scenarios"]), 50)
+        self.assertLessEqual(len(data["scenarios"]), 100)
         from datetime import datetime
         from zoneinfo import ZoneInfo
         reference=datetime.fromisoformat(data["generated_at"]).astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()
