@@ -1182,6 +1182,13 @@ INVENTORY: list[Item] = [
         criterion="Pregnancy stage or postpartum onset interval for clinician determination; do not assume a timing window"),
     # -- SECTION W - Menstrual / PMDD Pathway ---------------------------
     Item(
+        id="PM00",
+        text="Have you had menstrual periods within the past year?",
+        section="premenstrual",
+        criterion="Applicability of menstrual-pattern screening; not a PMDD criterion",
+        gate=True,
+    ),
+    Item(
         id="PM01",
         text=(
             "Do these mood, irritability, sleep, appetite or energy changes repeatedly "
@@ -1219,6 +1226,30 @@ INVENTORY: list[Item] = [
             "syndrome is separately established."
         ),
     ),
+    Item(id="PM05", section="premenstrual",
+        text="In the final week before your period, do you experience marked mood swings, sudden sadness or tearfulness, or increased sensitivity to rejection?",
+        criterion="Premenstrual affective lability; one core affective domain"),
+    Item(id="PM06", section="premenstrual",
+        text="In the final week before your period, do you feel overwhelmed or out of control?",
+        criterion="Premenstrual sense of being overwhelmed or out of control"),
+    Item(id="PM07", section="premenstrual",
+        text="In the final week before your period, do you have breast tenderness or swelling, joint or muscle pain, bloating, or weight gain?",
+        criterion="Premenstrual physical symptoms; multiple complaints count as one domain"),
+    Item(id="PM_REVIEW", section="premenstrual",
+        text="For the symptoms shown, which occur in the final week before your period, and what happens to them afterward?",
+        criterion="Focused confirmation of menstrual context missing from shared symptom turns"),
+    Item(id="PM_COMPARE",section="premenstrual",
+        text="Outside the premenstrual/early-menstrual symptom window, which mood or anxiety symptoms remain clinically important, and do they worsen premenstrually?",
+        criterion="Whole-cycle symptom comparison; does not establish an underlying disorder"),
+    Item(id="PM_DEP_REL",section="premenstrual",
+        text="Did the particular low-mood period we assessed also occur outside the menstrual symptom window?",
+        criterion="Cycle independence of the already assessed depressive period"),
+    Item(id="PM_ACT_REL",section="premenstrual",
+        text="Did the particular high-energy or irritable period we assessed also occur outside the menstrual symptom window?",
+        criterion="Cycle independence of the already assessed activation period; not new mania/hypomania criteria"),
+    Item(id="PM_CHRONIC_REL",section="premenstrual",
+        text="Did the longer-term mood pattern we assessed also occur outside the menstrual symptom windows?",
+        criterion="Cycle independence of the already assessed chronic period; not a PDD diagnosis"),
     # -- SECTION X - Catatonia ------------------------------------------
     Item(
         id="CAT01",

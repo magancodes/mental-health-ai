@@ -54,6 +54,13 @@ def derive_episode_classification(features: dict, bundle: dict) -> dict:
         "type": "not_yet_determined", "temporal_status": "unresolved",
         "reason": "insufficient_episode_timing", "evidence_question_ids": ["D21", "B23"],
     }
+    # Client Bipolar I precedence: a fully qualifying, explicitly current
+    # manic period remains the index episode even when depression is also
+    # current or its timing is unresolved. The independent MDE finding stays
+    # in the report; this does not establish mixed features or clear causes.
+    if bundle["mania"]["met"] and act_timing == "CURRENT":
+        return {**result, "type":"manic", "temporal_status":"current",
+            "reason":"current_mania_precedes_current_depression" if depression and dep_timing=="CURRENT" else "qualifying_current_activation"}
     if depression and dep_timing == "CURRENT" and (not activation or act_timing == "PAST"):
         return {**result, "type": "depressed", "temporal_status": "current", "reason": "qualifying_current_depression"}
     if depression and dep_timing == "PAST" and not activation:

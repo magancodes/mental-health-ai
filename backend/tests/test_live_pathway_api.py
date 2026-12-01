@@ -38,7 +38,7 @@ class OfflineLanguageClient:
             qid = re.search(r"question_id: (\S+)", prompt)[1]
             if qid in getattr(self, "scripted", {}):
                 item = self.scripted[qid]
-                return {"normalized": item["value"], "evidence": item["raw"], "details": item.get("details", {})}
+                return {"normalized": item["value"], "evidence": item["raw"], "details": item.get("details", {}), "menstrual_timing": item.get("menstrual_timing", {}), "menstrual_symptoms": item.get("menstrual_symptoms", {}), "menstrual_impact": item.get("menstrual_impact", {}), "menstrual_comparison": item.get("menstrual_comparison", {})}
             if "answer_kind: free_text\n" in messages[-1]["content"]:
                 reply = messages[-1]["content"].split("patient_reply:\n", 1)[1]
                 self.free_text_normalizations += 1
@@ -59,6 +59,10 @@ def interview_values(**overrides):
         "MX02_DEP": "YES", "MX03_DEP": "YES", "MX03_ACT": "YES",
         "E04": "NO",
         "F08": "NO",
+        "PM00": "NO",
+        "PM01": "NO", "PM02": "UNSURE", "PM03": "UNSURE", "PM04": "UNSURE",
+        "PM05": "ABSENT", "PM06": "ABSENT", "PM07": "ABSENT", "PM_REVIEW": "ABSENT",
+        "PM_COMPARE":"RECORDED", "PM_DEP_REL":"RECORDED", "PM_ACT_REL":"RECORDED", "PM_CHRONIC_REL":"RECORDED",
         "PDD01": "NO",
         "PDD02": "UNSURE",
         "PDD03": "UNSURE",
@@ -75,6 +79,10 @@ def interview_values(**overrides):
     for qid in ("SR02", "SR03", "SR04", "SR05", "SR06", "SR07", "SR08", "SR10", "SR11", "SR12"):
         values[qid] = "ABSENT"
     values["SR13"] = "PRESENT"
+    from karma.mood_mvp_questions import SCOPED_RULE_OUT_QUESTIONS
+    for qid in SCOPED_RULE_OUT_QUESTIONS:
+        if qid.endswith("_PM"):
+            values[qid]="NO" if qid[:-3] in {"SUB01","MED01","MEDC01"} else "UNSURE"
     values.update(overrides)
     return values
 
@@ -108,10 +116,11 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
             if isinstance(value, list):
                 return [stable(v) for v in value]
             return value
-        for key in ("course_assessment", "depressive_details", "specifiers", "context_specifiers", "psychotic_features", "module_routes", "assessed_activation_episode", "remission_assessment", "depressive_period_explanation","chronic_mood","pdd_assessment","chronic_exclusions","adjustment_assessment","diagnostic_completion"):
+        for key in ("course_assessment", "depressive_details", "specifiers", "context_specifiers", "psychotic_features", "module_routes", "assessed_activation_episode", "remission_assessment", "depressive_period_explanation","chronic_mood","pdd_assessment","chronic_exclusions","adjustment_assessment","diagnostic_completion","menstrual_timing","menstrual_symptoms","menstrual_impact","menstrual_differentiation","menstrual_exclusions","pmdd_assessment","consolidated_formulation"):
             self.assertEqual(stable(actual.get(key)), stable(expected.get(key)), key)
+        self.assertEqual(stable(actual),stable(expected),"Complete published diagnosis report")
 
-    async def run_interview(self, values, expected_primary, expected_suffix="", review=None, expected_demo=None, expected_patient_suffix=None, mood_route_version=None, patient_age=None, resume_on_form=False):
+    async def run_interview(self, values, expected_primary, expected_suffix="", review=None, expected_demo=None, expected_patient_suffix=None, mood_route_version=None, patient_age=None, resume_on_form=False, resume_on_question=None):
         patient = SimpleNamespace(id="synthetic-patient", role="patient", name="Synthetic Patient")
         doctor = SimpleNamespace(id="synthetic-doctor", role="clinician", name="Synthetic Doctor")
         language = OfflineLanguageClient()
@@ -153,6 +162,20 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                                 self.assertEqual(demo_step["prompt"], body["assistant"], qid)
                             self.assertEqual(body["chips"], [label for label, _ in demo_step["options"]], qid)
                             self.assertEqual(body["module"]["title"], demo_step["category"], qid)
+                        if qid == resume_on_question and not resumed:
+                            pending_prompt = body["assistant"]
+                            stored_answers = deepcopy(session.answers)
+                            SESSIONS.pop(sid)
+                            response = await client.post("/api/session/start", json={"session_id": sid})
+                            self.assertEqual(response.status_code, 200, response.text)
+                            body = response.json()
+                            session = SESSIONS[sid]
+                            self.assertTrue(body["resumed"])
+                            self.assertEqual(session.current_qid, qid)
+                            self.assertEqual(session.answers, stored_answers)
+                            self.assertEqual(body["assistant"], pending_prompt)
+                            self.assertEqual(session.mood_route_version, mood_route_version or CURRENT_MOOD_ROUTE)
+                            resumed = True
                         form = body["session"].get("answer_form")
                         if form and resume_on_form and not resumed and (resume_on_form is True or form["question_id"] == resume_on_form):
                             pending, prompt = qid, body["assistant"]
@@ -181,7 +204,32 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                             from karma.chronic_features import serialize_form
                             selections = {}
                             for field in form["fields"]:
-                                if form.get("kind")=="exposure":
+                                if field["id"] in values.get("__form_values",{}).get(qid,{}):
+                                    selections[field["id"]]=values["__form_values"][qid][field["id"]]
+                                    continue
+                                if field.get("scope") == "menstrual_exposure":
+                                    default="None" if field.get("type")=="text" else "UNSURE" if field["id"].startswith("known_") else "NO"
+                                    selections[field["id"]]=values.get("__menstrual_exposure",{}).get(qid,{}).get(field["key"],default)
+                                    if qid.endswith("_PM") and field["key"]=="exposure":
+                                        selections[field["id"]]=desired
+                                    continue
+                                if field.get("scope") == "menstrual_comparison":
+                                    selections[field["id"]] = (values.get("__outside_window", {}).get(field["id"], "CLEAR") if qid=="PM_COMPARE"
+                                        else values.get("__cycle_relations", {}).get(qid,"UNSURE"))
+                                    continue
+                                if field.get("scope") == "menstrual_impact":
+                                    selections[field["id"]] = values.get("__menstrual_impact", {}).get(field["impact_kind"], "NONE_OR_MINIMAL" if field["impact_kind"] == "functioning" else "NO")
+                                    continue
+                                if field.get("scope") == "premenstrual":
+                                    selections[field["id"]] = values.get("__menstrual", {}).get(field["domain"], "ABSENT")
+                                    continue
+                                if form.get("kind") == "menstrual_timing":
+                                    from karma.menstrual_timing import broad_value
+                                    override = values.get("__menstrual_timing", {}).get(qid)
+                                    selections[field["id"]] = override or next(option["value"] for option in field["options"]
+                                        if broad_value(qid, {"value": option["value"]}) == desired)
+                                    continue
+                                if form.get("kind")=="exposure" or (form.get("base_form") or {}).get("kind")=="exposure":
                                     selections[field["id"]]=desired if field["id"]=="episode" else values.get("__chronic_exposure",{}).get(qid,{}).get(field["id"],"None" if field["id"]=="timeline" else "NO")
                                     continue
                                 if form.get("kind") == "adjustment":
@@ -189,13 +237,19 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                                     continue
                                 if form.get("kind") == "course":
                                     chronic_value = desired
-                                elif form.get("kind") == "impact":
+                                elif form.get("kind") == "impact" or (form.get("base_form") or {}).get("kind") == "impact":
                                     chronic_value = values.get("__chronic_impact", {}).get(field["id"], "NONE_OR_MINIMAL" if field["id"] == "functioning" else "NO")
                                 else:
                                     chronic_value = values.get("__chronic", {}).get(field["id"], "ABSENT")
                                 selections[field["id"]] = next(option["value"] for option in field["options"] if
                                     (option.get("episode_value") == desired if field["id"] == "episode" else option["value"] == chronic_value))
                             reply = serialize_form(form, selections)
+                            if form.get("kind")=="menstrual_timing" or qid in values.get("__form_values",{}):
+                                from karma.chronic_features import parse_form_reply
+                                desired = parse_form_reply(form,reply)["normalized"]
+                            if form.get("kind") == "shared_symptoms" and not form.get("base_form"):
+                                from karma.menstrual_symptoms import primary_value
+                                desired = primary_value({f["domain"]:{"value":selections[f["id"]]} for f in form["fields"]})
                             if form.get("kind") == "adjustment":
                                 desired = reply
                         elif MVP_QUESTIONS[qid].answer_kind == AnswerKind.FREE_TEXT:
@@ -205,6 +259,8 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                             self.assertTrue(options, f"No button mapping for {qid}={desired}")
                             reply = options[0]
                             self.assertIn(reply, body["chips"])
+                        if form and form.get("kind")=="menstrual_exposure_details":
+                            desired=reply
                         trace.append(dict(id=qid, text=patient_facing_text(qid, lifetime_mania_period=session.answers.get("B27", {}).get("value") == "YES", patient_age=session.patient_age, answers=session.answers, mood_route_version=session.mood_route_version),
                                           prompt=body["assistant"], category=module["title"],
                                           options=[] if form else list(chip_options_for(qid)), selected=reply, value=desired,
@@ -222,7 +278,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                         trace[-1]["next_question_id"]=session.current_qid
                         if qid not in {"D22", "B30"}:
                             self.assertEqual(session.answers[qid]["value"], desired, qid)
-                        if qid == "MEDC01_ACT" and not resumed and not body["done"]:
+                        if qid == "MEDC01_ACT" and not resumed and not body["done"] and not resume_on_question and not resume_on_form:
                             pending = session.current_qid
                             turn_count = len(session.turns)
                             SESSIONS.pop(sid)
@@ -258,6 +314,9 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     from karma.notes import _patient_provisional
                     patient_view=_patient_provisional(session)
                     patient_summary = body["session"].get("patient_summary")
+                    if expected_demo:
+                        self.assertEqual(patient_view,expected_demo["patient_view"],"Published patient outcome")
+                        self.assertEqual(patient_summary,expected_demo["patient_summary"],"Published patient summary")
                     if review:
                         await review(client, session)
                         updated = await client.get(f"/api/clinician/session/{sid}/record")
@@ -279,28 +338,280 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     saved = json.loads((Path(directory) / "notes.json").read_text())
                     self.assertIn(sid, saved["by_session"])
                     self.assertEqual(len(saved["by_session"][sid]["transcript"]), len(session.turns))
-                    return {"questions": len(seen), "resumed": resumed, "steps": trace, "report": before_review, "reviewed_report": deepcopy(session.diagnosis_report), "patient_summary": patient_summary,"patient_view":patient_view}
+                    return {"record_cds":record.json()["record"]["mvp_cds"],"packet":packet.json(),"questions": len(seen), "resumed": resumed, "steps": trace, "report": before_review, "reviewed_report": deepcopy(session.diagnosis_report), "patient_summary": patient_summary,"patient_view":patient_view}
             finally:
                 if sid:
                     SESSIONS.pop(sid, None)
                     RECORD_CACHE.pop(sid, None)
 
+    async def replay_published_scenario(self, scenario, version, reference_date=None):
+        from datetime import date
+        values = {step["id"]: step["value"] for step in scenario["steps"]}
+        values.update(scenario.get("inputs",{}))
+        values["__responses"] = scenario.get("responses", {})
+        async def review(client, session):
+            if not scenario["after"]:
+                return
+            from mood_demo_reviews import apply_actions
+            trail=await apply_actions(client, session, scenario["actions"])
+            self.assertEqual(len(trail),len(scenario["after"]["trail"]),"Review stage count")
+            for actual,expected in zip(trail,scenario["after"]["trail"]):
+                self.assert_demo_report(actual["report"],expected["report"])
+                self.assertEqual(actual["patient_view"],expected["patient_view"],"Patient outcome at clinician review stage")
+            self.assert_demo_report(session.diagnosis_report, scenario["after"]["report"])
+        # These are historical snapshots. Replay relative windows at their own
+        # assessment date, while preserving every date/criterion assertion.
+        from karma.chronic_duration import reference_date as current_reference_date
+        reference=(((scenario["report"].get("chronic_mood") or {}).get("course_assessment") or {}).get("review_window") or {}).get("end") or reference_date or current_reference_date()
+        with (
+            patch("karma.chronic_duration.reference_date",return_value=reference),
+            patch("karma.chronic_course.reference_date",return_value=reference),
+            patch("karma.adjustment.reference_date",return_value=reference),
+            patch("karma.normalizer._end_date_reference",side_effect=lambda spec:date.fromisoformat(spec.metadata.get("end_date_reference") or reference)),
+        ):
+            return await self.run_interview(values, scenario["report"]["primary"], review=review, expected_demo=scenario, mood_route_version=version)
+
     async def test_all_published_demo_scenarios_match_live_http_pathway(self):
-        page = (Path(__file__).resolve().parents[2] / "public/mood-module-testing.html").read_text()
-        data = json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', page, re.S).group(1))
+        from mood_demo_data import read_page
+        data = read_page(Path(__file__).resolve().parents[2] / "public/mood-module-testing.html")
         self.assertGreaterEqual(len(data["scenarios"]), 100)
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        reference=datetime.fromisoformat(data["generated_at"]).astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()
         for scenario in data["scenarios"]:
             with self.subTest(scenario=scenario["title"]):
-                values = {step["id"]: step["value"] for step in scenario["steps"]}
-                values.update(scenario.get("inputs",{}))
-                values["__responses"] = scenario.get("responses", {})
-                async def review(client, session):
-                    if not scenario["after"]:
-                        return
-                    from mood_demo_reviews import apply_actions
-                    await apply_actions(client, session, scenario["actions"])
-                    self.assert_demo_report(session.diagnosis_report, scenario["after"]["report"])
-                await self.run_interview(values, scenario["report"]["primary"], review=review, expected_demo=scenario, mood_route_version=data["version"])
+                await self.replay_published_scenario(scenario,data["version"],reference_date=reference)
+
+    async def test_menstrual_applicability_and_pattern_gates_through_http(self):
+        cases = (
+            ("NO", "YES", ["PM00"]),
+            ("YES", "NO", ["PM00", "PM01"]),
+            ("YES", "YES", ["PM00", "PM01", "PM02", "PM03", "PM04"]),
+            ("YES", "UNSURE", ["PM00", "PM01", "PM02", "PM03", "PM04"]),
+            ("UNSURE", "YES", ["PM00", "PM01", "PM02", "PM03", "PM04"]),
+        )
+        for applicable, pattern, expected in cases:
+            with self.subTest(applicable=applicable, pattern=pattern):
+                result = await self.run_interview(
+                    interview_values(PM00=applicable, PM01=pattern, PM02="YES", PM03="NO", PM04="UNSURE"),
+                    "Bipolar II", resume_on_question="PM03" if len(expected) == 5 else None,
+                )
+                rows = [row for row in result["steps"] if row["id"] in {"PM00","PM01","PM02","PM03","PM04"}]
+                self.assertEqual([row["id"] for row in rows], expected)
+                for row in rows:
+                    self.assertEqual(row["category"], "Menstrual pattern")
+                    self.assertEqual(row["stored"]["value"], row["value"])
+                    self.assertEqual(row["stored"]["evidence"], row["selected"])
+                    self.assertEqual(row["stored"]["raw"], row["selected"])
+                self.assertNotIn("PMDD", result["report"]["diagnosis_label"])
+                if len(expected) == 5:
+                    self.assertTrue(result["resumed"])
+
+    async def test_exact_menstrual_timing_context_and_legacy_resume_through_http(self):
+        from karma.mood_mvp_questions import PMDD_INTAKE_ROUTE
+        cases = (
+            ({}, "supported"),
+            ({"PM01": "WORSEN_FINAL_WEEK"}, "supported"),
+            ({"PM01": "OTHER_TIMING"}, "not_met"),
+            ({"PM03": "MILDER_BUT_SIGNIFICANT"}, "not_met"),
+            ({"PM04": "INSUFFICIENT_CYCLES"}, "unresolved"),
+        )
+        from karma.menstrual_timing import broad_value
+        for changes, expected in cases:
+            with self.subTest(changes=changes):
+                selections = {"PM01": "ONSET_FINAL_WEEK", "PM02": "WITHIN_FEW_DAYS",
+                              "PM03": "MINIMAL_OR_ABSENT", "PM04": "MAJORITY", **changes}
+                values = interview_values(PM00="YES", **{qid: broad_value(qid, {"value": code}) for qid, code in selections.items()})
+                values["__menstrual_timing"] = selections
+                result = await self.run_interview(values, "Bipolar II", resume_on_question="PM03")
+                context = result["report"]["menstrual_context"]
+                self.assertEqual(context["status"], expected)
+                self.assertFalse(context["establishes_pmdd"])
+                self.assertEqual([row["value"] for row in context["findings"]], list(selections.values()))
+                for step in result["steps"]:
+                    if step["id"] in selections:
+                        self.assertEqual(step["stored"]["menstrual_timing"]["value"], selections[step["id"]])
+                        self.assertEqual(step["stored"]["asked"], step["text"])
+        legacy = await self.run_interview(interview_values(PM00="YES", PM01="YES", PM02="YES", PM03="YES", PM04="YES"),
+            "Bipolar II", mood_route_version=PMDD_INTAKE_ROUTE, resume_on_question="PM03")
+        self.assertEqual(legacy["report"]["menstrual_context"]["status"], "legacy_screen_only")
+        step = next(row for row in legacy["steps"] if row["id"] == "PM03")
+        self.assertIn("much milder", step["text"])
+        self.assertIsNone(step["answer_form"])
+        self.assertNotIn("menstrual_timing", step["stored"])
+
+    async def test_premenstrual_symptom_counts_reuse_shared_turns_through_http(self):
+        positives = {"depressed_mood", "energy", "sleep", "appetite", "physical"}
+        values = interview_values(PM00="YES", PM01="YES", PM02="YES", PM03="YES", PM04="YES")
+        values["__menstrual"] = {domain: "CYCLICAL" for domain in positives}
+        result = await self.run_interview(values, "Bipolar II", resume_on_form="D03")
+        symptoms = result["report"]["menstrual_symptoms"]
+        self.assertEqual((symptoms["confirmed_count"], symptoms["core_count"], symptoms["status"]), (5,1,"met"))
+        self.assertFalse(symptoms["establishes_pmdd"])
+        self.assertNotIn("PM_REVIEW", [step["id"] for step in result["steps"]])
+        for qid in ("D01", "D02", "D03", "D04", "D10", "D12", "B16", "A01_DEP"):
+            rows = [step for step in result["steps"] if step["id"] == qid]
+            self.assertEqual(len(rows), 1, qid)
+            self.assertEqual(rows[0]["answer_form"]["kind"], "shared_symptoms")
+            self.assertTrue(any(field.get("scope")=="premenstrual" for field in rows[0]["answer_form"]["fields"]))
+        baseline = await self.run_interview(interview_values(), "Bipolar II")
+        for criterion in ("major_depressive_episode", "manic_episode", "hypomanic_episode"):
+            for key in ("met", "symptom_met", "associated_count", "domain_count"):
+                self.assertEqual(result["report"]["criteria"][criterion].get(key), baseline["report"]["criteria"][criterion].get(key))
+
+    async def test_pmdd_result_and_consolidated_formulation_through_live_pathway(self):
+        scenarios=(("YES","CLEAR","provisional_pattern_pending_confirmation"),
+                   ("MILD","CLEAR","criteria_not_supported_for_assessed_pattern"),
+                   ("YES","PERSISTENT_WORSENING","alternative_pathway_review"))
+        for distress,outside,status in scenarios:
+            with self.subTest(status=status):
+                values=interview_values(PM00="YES",PM01="YES",PM02="YES",PM03="YES",PM04="YES",
+                    B01="NO",B26="NO",PDD01="NO",D19="NO",D20="NO",F07="NONE_OR_MINIMAL",F08="NO")
+                for qid in ("D01","D02","D03","D04","D10","D11","D12","D14","D16","D17"):
+                    values[qid]="ABSENT"
+                values["__menstrual"]={domain:"CYCLICAL" for domain in ("lability","energy","sleep","appetite","physical")}
+                values["__menstrual_impact"]={"distress":distress}
+                values["__outside_window"]={"energy":outside}
+                result=await self.run_interview(values,"Criteria not established",resume_on_form="PM_COMPARE")
+                p=result["report"]["pmdd_assessment"]
+                self.assertEqual(p["status"],status)
+                self.assertTrue(p["interview_complete"])
+                self.assertFalse(p["diagnostically_complete"])
+                self.assertFalse(p["diagnosis_established"])
+                self.assertIsNone(p["prospective_support"]["confirmed_symptomatic_cycles"])
+                self.assertEqual(result["record_cds"]["pmdd_assessment"],p)
+                self.assertEqual(result["packet"]["pmdd_assessment"],p)
+                self.assertEqual(result["packet"]["consolidated_formulation"],result["report"]["consolidated_formulation"])
+                self.assertEqual(result["reviewed_report"]["pmdd_assessment"],p)
+                if status=="provisional_pattern_pending_confirmation":
+                    self.assertEqual(result["report"]["consolidated_formulation"]["selected_focus"],"PMDD_pattern")
+                    self.assertIn("provisional premenstrual",result["patient_summary"])
+                    self.assertIn("not a confirmed diagnosis",result["patient_summary"])
+                self.assertNotIn("F32.81",result["patient_summary"])
+
+    async def test_menstrual_comparison_reuses_options_and_existing_bipolar_assessment_through_http(self):
+        values=interview_values(PM00="YES",PM01="YES",PM02="YES",PM03="YES",PM04="YES")
+        values["__menstrual"]={"energy":"CONFINED_TO_WINDOW","depressed_mood":"CYCLICAL"}
+        values["__cycle_relations"]={"PM_ACT_REL":"INDEPENDENT","PM_DEP_REL":"NO_TIMING"}
+        result=await self.run_interview(values,"Bipolar II",resume_on_form="PM_ACT_REL")
+        r=result["report"]["menstrual_differentiation"]
+        self.assertEqual(r["status"],"bipolar_pathway")
+        self.assertTrue(result["resumed"])
+        steps={step["id"]:step for step in result["steps"]}
+        fields={f["id"] for f in steps["PM_COMPARE"]["answer_form"]["fields"]}
+        self.assertNotIn("energy",fields)
+        self.assertIn("depressed_mood",fields)
+        self.assertIn("other_mood",fields)
+        self.assertEqual(next(p for p in r["period_relations"] if p["id"]=="depression")["value"],"NO_TIMING")
+        self.assertFalse(r["establishes_underlying_disorder"])
+        self.assertFalse(r["establishes_pmdd"])
+        self.assertEqual(len([s for s in result["steps"] if s["id"]=="B03"]),1)
+
+    async def test_chronic_cycle_relation_uses_existing_duration_without_assigning_pdd_through_http(self):
+        values=interview_values(PM00="YES",PM01="YES",PM02="YES",PM03="YES",PM04="YES",PDD01="YES",PDD02="3 years")
+        values["__menstrual"]={"energy":"PERSISTENT_WORSENING"}
+        values["__chronic"]={"energy":"PRESENT"}
+        values["__cycle_relations"]={"PM_CHRONIC_REL":"INDEPENDENT"}
+        result=await self.run_interview(values,"Bipolar II",patient_age=30,resume_on_form="PM_CHRONIC_REL")
+        r=result["report"]["menstrual_differentiation"]
+        self.assertTrue(next(p for p in r["period_relations"] if p["id"]=="chronic")["independent"])
+        self.assertTrue(r["premenstrual_exacerbation_pattern"])
+        self.assertFalse(r["establishes_underlying_disorder"])
+        self.assertEqual(result["report"]["chronic_mood"]["duration"]["status"],"met")
+        self.assertEqual(len([step for step in result["steps"] if step["id"]=="PDD02"]),1)
+        compare_step=next(step for step in result["steps"] if step["id"]=="PM_COMPARE")
+        self.assertNotIn("energy",{field["id"] for field in compare_step["answer_form"]["fields"]})
+
+    async def test_persistent_menstrual_comparisons_do_not_invent_an_underlying_diagnosis_through_http(self):
+        for outside,expected in (("PERSISTENT_WORSENING",True),("PERSISTENT_NO_WORSENING",False),("SEPARATE_EPISODES",False)):
+            with self.subTest(outside=outside):
+                values=interview_values(PM00="YES",PM01="YES",PM02="YES",PM03="YES",PM04="YES",
+                    B01="NO",B26="NO",PDD01="NO",D19="NO",D20="NO",F07="NONE_OR_MINIMAL",F08="NO")
+                for qid in ("D01","D02","D03","D04","D10","D11","D12","D14","D16","D17"):
+                    values[qid]="ABSENT"
+                values["__menstrual"]={"energy":"CYCLICAL","lability":"CYCLICAL"}
+                values["__outside_window"]={"energy":outside}
+                result=await self.run_interview(values,"Criteria not established",resume_on_question="PM_COMPARE")
+                r=result["report"]["menstrual_differentiation"]
+                self.assertIs(r["premenstrual_exacerbation_pattern"],expected)
+                self.assertEqual(r["status"],"premenstrual_exacerbation_pattern" if expected else "underlying_disorder_review")
+                self.assertFalse(r["establishes_underlying_disorder"])
+                ids={step["id"] for step in result["steps"]}
+                self.assertTrue(ids.isdisjoint({"PM_ACT_REL","PM_DEP_REL","PM_CHRONIC_REL"}))
+
+    async def test_premenstrual_only_symptoms_do_not_create_an_mde_or_need_other_pathways(self):
+        values = interview_values(PM00="YES", PM01="YES", PM02="YES", PM03="YES", PM04="YES",
+            B01="NO", B26="NO", PDD01="NO", D19="NO", D20="NO", F07="NONE_OR_MINIMAL", F08="NO")
+        for qid in ("D01","D02","D03","D04","D10","D11","D12","D14","D16","D17"):
+            values[qid]="ABSENT"
+        values["__menstrual"] = {domain:"CYCLICAL" for domain in ("lability","irritability","anxiety","energy","appetite")}
+        result=await self.run_interview(values,"Criteria not established",resume_on_question="PM_REVIEW")
+        self.assertEqual(result["report"]["menstrual_symptoms"]["confirmed_count"],5)
+        self.assertEqual(result["report"]["menstrual_symptoms"]["core_count"],3)
+        self.assertEqual(result["report"]["criteria"]["major_depressive_episode"]["domain_count"],0)
+        ids=[step["id"] for step in result["steps"]]
+        self.assertNotIn("B16",ids)
+        self.assertFalse(any(qid.startswith("A01_") for qid in ids))
+        review=next(step for step in result["steps"] if step["id"]=="PM_REVIEW")
+        self.assertEqual({field["domain"] for field in review["answer_form"]["fields"]},{"irritability","anxiety"})
+
+    async def test_three_context_controls_and_early_activation_scope_followup_through_http(self):
+        values=interview_values(PM00="YES",PM01="YES",PM02="YES",PM03="YES",PM04="YES",PDD01="YES",PDD02="3 years")
+        values["__chronic"]={"energy":"PRESENT"}
+        values["__menstrual"]={"energy":"PERSISTS","lability":"CYCLICAL"}
+        result=await self.run_interview(values,"Bipolar II",patient_age=30,resume_on_form="D03")
+        step=next(step for step in result["steps"] if step["id"]=="D03")
+        self.assertEqual([field["id"] for field in step["answer_form"]["fields"]],["episode","energy","menstrual_energy"])
+        self.assertEqual(step["stored"]["chronic_features"]["energy"]["state"],"PRESENT")
+        self.assertEqual(step["stored"]["menstrual_symptoms"]["energy"]["value"],"PERSISTS")
+        self.assertIn("energy",result["report"]["menstrual_symptoms"]["conflicts"])
+        early=interview_values(B26="YES",B27="YES",PM00="YES",PM01="YES",PM02="YES",PM03="YES",PM04="YES")
+        early["__menstrual"]={"irritability":"CYCLICAL"}
+        result=await self.run_interview(early,None)
+        step=next(step for step in result["steps"] if step["id"]=="B16")
+        self.assertIsNone(step["answer_form"])
+        review=next(step for step in result["steps"] if step["id"]=="PM_REVIEW")
+        self.assertIn("irritability",{field["domain"] for field in review["answer_form"]["fields"]})
+
+    async def test_menstrual_impact_truth_states_through_live_f07_f08(self):
+        cases = (("SIGNIFICANT_INTERFERENCE","NO","met"),
+                 ("NONE_OR_MINIMAL","YES","met"),
+                 ("NOTICEABLE_NOT_SIGNIFICANT","MILD","not_met"),
+                 ("NONE_OR_MINIMAL","UNSURE","unresolved"),
+                 ("UNCERTAIN","NO","unresolved"))
+        for functioning, distress, expected in cases:
+            with self.subTest(functioning=functioning,distress=distress):
+                values=interview_values(PM00="YES",PM01="YES",PM02="YES",PM03="YES",PM04="YES")
+                values["__menstrual_impact"]={"functioning":functioning,"distress":distress}
+                result=await self.run_interview(values,"Bipolar II",resume_on_form="F08")
+                impact=result["report"]["menstrual_impact"]
+                self.assertEqual(impact["status"],expected)
+                self.assertFalse(impact["establishes_pmdd"])
+                for qid,kind,value in (("F07","functioning",functioning),("F08","distress",distress)):
+                    rows=[step for step in result["steps"] if step["id"]==qid]
+                    self.assertEqual(len(rows),1)
+                    self.assertEqual(rows[0]["answer_form"]["kind"],"shared_impact")
+                    self.assertEqual(rows[0]["stored"]["menstrual_impact"][kind]["value"],value)
+
+    async def test_three_impact_contexts_are_independent_and_survive_resume(self):
+        values=interview_values(PM00="YES",PM01="YES",PM02="YES",PM03="YES",PM04="YES",PDD01="YES",PDD02="3 years",
+            F07="CLEAR_BUT_MANAGEABLE",F08="NO")
+        values["__chronic_impact"]={"functioning":"MAJOR_DISRUPTION","distress":"YES"}
+        values["__menstrual_impact"]={"functioning":"NOTICEABLE_NOT_SIGNIFICANT","distress":"MILD"}
+        result=await self.run_interview(values,"Bipolar II",patient_age=30,resume_on_form="F07")
+        self.assertEqual(result["report"]["menstrual_impact"]["status"],"not_met")
+        self.assertTrue(result["report"]["chronic_mood"]["impact"]["distress_or_impairment"])
+        step=next(step for step in result["steps"] if step["id"]=="F07")
+        self.assertEqual([f["id"] for f in step["answer_form"]["fields"]],["episode","functioning","menstrual_functioning"])
+        self.assertEqual(step["stored"]["value"],"CLEAR_BUT_MANAGEABLE")
+        self.assertEqual(step["stored"]["chronic_impact"]["functioning"]["value"],"MAJOR_DISRUPTION")
+        # The same menstrual positives cannot supply the episode's impact criterion.
+        values=interview_values(PM00="YES",PM01="YES",PM02="YES",PM03="YES",PM04="YES",B01="NO",B26="NO",
+            F07="NONE_OR_MINIMAL",F08="NO")
+        values["__menstrual_impact"]={"functioning":"SIGNIFICANT_INTERFERENCE","distress":"YES"}
+        result=await self.run_interview(values,None)
+        self.assertFalse(result["report"]["criteria"]["major_depressive_episode"]["distress_or_impairment"])
+        self.assertEqual(result["report"]["menstrual_impact"]["status"],"met")
 
     async def test_chronic_mood_frequency_age_scope_through_http(self):
         reply = "I felt irritable all day every day."

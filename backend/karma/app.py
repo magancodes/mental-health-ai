@@ -985,6 +985,7 @@ async def clinician_causality_review(
     source, decision = payload.get("source"), payload.get("decision")
     scope = payload.get("episode_scope")
     chronic_scope=scope=="chronic_pattern"
+    menstrual_scope=scope=="menstrual_pattern"
     from karma.chronic_exclusions import REVIEW_SOURCES,review_hash
     allowed_sources=REVIEW_SOURCES if chronic_scope else SOURCES
     allowed_decisions={"BETTER_EXPLANATION","NO_BETTER_EXPLANATION","UNRESOLVED"} if chronic_scope and source=="psychosis" else DECISIONS
@@ -992,7 +993,12 @@ async def clinician_causality_review(
     rationale = rationale.strip() if isinstance(rationale, str) else ""
     if not isinstance(source, str) or not isinstance(decision, str) or source not in allowed_sources or decision not in allowed_decisions or not rationale or len(rationale) > 2000:
         raise HTTPException(400, "valid source, LIKELY/UNLIKELY/UNRESOLVED decision and rationale (1–2000 characters) required")
-    if chronic_scope:
+    if menstrual_scope:
+        from karma.menstrual_exclusions import active as menstrual_active,review_hash as menstrual_review_hash
+        if not menstrual_active(session.answers,session.mood_route_version):
+            raise HTTPException(409,"Establish an applicable menstrual presentation before menstrual causal review")
+        snapshot=menstrual_review_hash(session.answers)
+    elif chronic_scope:
         view=session.mood_assessment().get("chronic_exclusions") or {}
         if not view.get("applicable"):
             raise HTTPException(409,"Establish the chronic pattern and duration before whole-period exclusion review")
@@ -1261,7 +1267,7 @@ async def clinician_adjustment_review(session_id:str,payload:dict|None=None,
     authorization:str|None=Header(default=None),x_karma_token:str|None=Header(default=None)):
     from copy import deepcopy
     from datetime import datetime,timezone
-    from karma.mood_mvp_questions import PDD_REVIEW_ROUTE
+    from karma.mood_mvp_questions import PDD_REVIEW_ROUTES
     from karma.adjustment import adjustment_review_hash,supported_review_ready
     from karma.notes import refresh_and_save
     user=require_staff(authorization,x_karma_token)
@@ -1269,7 +1275,7 @@ async def clinician_adjustment_review(session_id:str,payload:dict|None=None,
     _clinician_owns(user,session)
     if user.role!="clinician":
         raise HTTPException(403,"Adjustment determinations require a clinician")
-    if session.mood_route_version!=PDD_REVIEW_ROUTE or (session.answers.get("ST01") or {}).get("value")!="YES":
+    if session.mood_route_version not in PDD_REVIEW_ROUTES or (session.answers.get("ST01") or {}).get("value")!="YES":
         raise HTTPException(409,"A reported stressor reaction in the current pathway is required")
     payload=payload or {}
     decision,rationale=payload.get("decision"),payload.get("rationale")

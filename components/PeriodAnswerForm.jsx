@@ -9,6 +9,7 @@ export default function PeriodAnswerForm({ form, busy, onSubmit }) {
   return (
     <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (answer && !busy) onSubmit(answer); }}>
       <p className="text-[13px] text-dim">{["adjustment","exposure"].includes(form.kind) ? "Use your own wording for dates or events. You can write or select “Not sure”." : "Choose what fits each description. You can select “Not sure” when needed."}</p>
+      {form.context_evidence?.length ? <div className="text-[12px] text-dim space-y-2">{form.context_evidence.map((item,index) => <p key={index}>Previously recorded {index + 1}: {item.value}</p>)}</div> : null}
       {form.fields.map(field => (
         <label key={field.id} className="block text-[13px] text-fg">
           <span className="block mb-2">{field.label}</span>

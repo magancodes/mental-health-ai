@@ -4,7 +4,179 @@ FastAPI service for the mood pre-consult. The live interview is the Mood MVP in 
 
 Nothing here diagnoses. Outputs are provisional and keep the question ids they came from.
 
-New interviews use `pdd_chronic_impact_v1`. PDD01 separately asks whether
+New interviews use `pmdd_menstrual_exclusions_v1`, retaining the PDD review pathway and
+menstrual applicability screening after the existing safety/lifetime-mania priority.
+PM00 asks “Have you had menstrual periods within the past year?”; applicability
+is not inferred from age, sex or gender. YES or UNSURE opens PM01. No repeated
+menstrual relationship skips PM02–PM04; other timing or uncertainty retains them.
+
+The existing PM01–PM04 turns now use the shared form component with detailed
+options: final-week onset versus worsening, improvement within a few days versus
+later/none, minimal postmenstrual symptoms versus milder but still significant,
+and a majority of cycles during the previous year versus half/fewer or uncertainty.
+The exact questions/options are supplied by `menstrual_timing.py` only for the
+new route. Saved `pmdd_intake_v1` interviews retain their original Yes/No/Not sure
+questions, wording and screening meanings; broad historical YES answers never
+become exact timing evidence.
+
+Detailed `menstrual_timing` findings, quotes and context hashes survive save/resume.
+The report, clinician CDS and packet expose `menstrual_context`, with each timing
+finding met/not-met/unresolved/not-assessed. Changed applicability or onset-pattern
+evidence makes dependent timing answers stale without erasing them. Uncertainty
+counts as answered but never as an established timing criterion. Typed/voice replies
+use scoped normalization; vague “soon”, “much milder” or “most months” cannot establish
+the stronger timing requirements. The context is retrospective and does not establish
+PMDD, PME, symptom thresholds or prospective confirmation. Daily ratings, new safety
+policy and clinician-validation changes are not added.
+
+The symptom route adds independent premenstrual fields to D01/D02/D03/D04/D10/D12,
+and to B16 or A01_DEP/A01_ACT when those mood branches are asked. Existing episode
+and chronic values, directional details and quotes stay separate. The shared form
+works without a chronic pattern or a qualifying MDE. An explicit existing quoted
+finding with the required menstrual scope and symptom qualifier can be reused;
+a bare episode score never supplies menstrual evidence. Otherwise PM_REVIEW asks
+only the missing menstrual domains, including irritability/anxiety when their
+ordinary mood branches are closed or were already asked before menstrual screening.
+It never writes another question's episode answer.
+
+PM05 (marked lability), PM06 (overwhelmed/out of control) and PM07 (physical symptoms)
+cover the remaining content. Shared appetite wording includes food cravings.
+Each premenstrual field records qualifying final-week presence and whether that
+symptom clears, persists or has an unclear postmenstrual course. Options can refer
+to the timing pattern already reported. Changed timing makes menstrual evidence
+stale while preserving episode/chronic findings; focused clarification replaces
+repeating the full episode symptom interview. UNCERTAIN remains distinct from ABSENT.
+
+`menstrual_symptoms` in the report, clinician CDS and packet exposes eleven grouped
+domains, total/core confirmed and possible counts, per-source quotes and conflicts.
+At least five domains including one of the four core affective domains supports
+the symptom threshold only. Multiple physical complaints count once; depressed
+mood/hopelessness/self-deprecation form one core domain. Additional MDE domains
+such as suicidality, guilt or psychomotor changes never inflate this count.
+A clinician panel shows the findings. Symptom counts do not establish PMDD/PME,
+impairment, causal exclusions or prospective confirmation. Older intake/timing
+routes keep their original forms and question sequence.
+
+F07/F08 now append a menstrual-pattern interference/distress field when attribution
+is missing. The original episode and conditional chronic controls stay independent.
+Menstrual options distinguish no/minimal impact, noticeable but not significant
+interference, significant interference and major disruption; distress distinguishes
+significant, mild, absent and uncertain. Existing episode/chronic thresholds are
+unchanged. Three-valued OR is reused: either supported finding meets the impact
+criterion, both explicitly absent fail it, and remaining combinations are unresolved.
+
+Explicit, symptom-attributed premenstrual impact in already captured quotes can
+supply the finding without asking again; unscoped impact, symptom severity alone
+and unrelated work difficulties cannot. If only menstrual attribution needs later
+clarification, the same F07/F08 turn shows only that field and preserves the original
+episode/chronic values, questions and quotes. Changed menstrual context makes the
+scoped finding stale and reopens this clarification. Save/resume, the report,
+clinician CDS and packet retain `menstrual_impact` and its sources. The clinician
+view displays the significant-impact criterion separately from symptom counts.
+Older saved symptom routes retain their original F07/F08 forms.
+
+The differentiation route reuses the same symptom forms with two additional mood
+options: symptoms confined to the premenstrual/early-menstrual window with minimal
+symptoms throughout the rest of the cycle, or clinically important persistent
+symptoms with premenstrual worsening. The older postmenstrual-improvement option
+keeps its original meaning and never proves whole-cycle remission. Physical
+complaints alone cannot establish an underlying mood disorder or mood PME.
+
+PM_COMPARE asks only unresolved outside-window relations for already reported
+mood/anxiety domains, plus a catch-all for other clinically important mood/anxiety
+symptoms. Options distinguish minimal/absent, persistence with/without extra
+premenstrual worsening, unclear worsening, separate outside-window episodes and
+uncertainty. PM_DEP_REL, PM_ACT_REL and PM_CHRONIC_REL compare the same already
+assessed mood period/pattern with the menstrual window when the relevant findings
+exist. No MDD/PDD/bipolar interview restarts. Explicit prior period-specific cycle
+relations are reused; historical episode presence or duration never proves cycle
+independence. Unavailable menstrual timing and uncertainty remain unresolved.
+
+`menstrual_differentiation` in reports, clinician CDS, packets and the clinician
+view preserves symptom sources, period relations and the existing assessments.
+Persistent symptoms with explicit worsening support a PME pattern; persistence
+alone or separate episodes do not establish PME or identify the underlying disorder.
+Cycle-independent activation flags the bipolar pathway. Depressive/chronic findings
+retain their existing MDD/PDD assessment and exclusions. Confined or contradictory
+period relations require review without discarding the original evidence. Existing
+primary labels are preserved; these routes do not create PMDD or a new underlying
+diagnosis. Context changes invalidate comparisons while retaining saved quotes.
+Older routes retain their previous questions/options. The consolidated PMDD result
+and menstrual-specific exclusions are described below. Prospective tracking remains
+deferred; no YMRS, QIDS, diagnosis codes or safety/validation policy changes are added.
+
+`pmdd_assessment` now consolidates the existing timing, symptom, impact and
+outside-window evidence into independent criterion states, quoted sources,
+confirmed/possible symptom counts, missing information and alternative routes.
+It uses the complete differentiation route without adding any interview questions
+or changing old answer meanings. Final-week worsening alone does not establish
+onset of the qualifying syndrome. Contradictory symptom-specific course remains
+unresolved even when a broad timing answer is positive. Ordinary or low-impact
+premenstrual symptoms do not produce a PMDD pattern label.
+
+A supported retrospective pattern has status
+`provisional_pattern_pending_confirmation`; this is distinct from a diagnosis.
+Point 6 remains deferred: prospective evidence is `not_assessed`, the confirmed
+cycle count is null (not a fabricated zero), and retrospective answers cannot
+produce prospective confirmation. On saved pre-exclusion routes, menstrual-specific causal exclusions remain
+unresolved; existing episode negatives are supporting evidence only. No PMDD diagnosis is established or confirmed, and
+interview completion never clears these outstanding requirements.
+
+`consolidated_formulation` preserves the mood-episode, PDD, adjustment and PMDD
+assessments and explains the working review focus and outstanding alternatives.
+The existing primary mood label and criteria remain intact. A separate PMDD or
+PME pattern can supply the review focus when no primary mood outcome is supported,
+or appear alongside the existing mood formulation. Safety retains priority.
+Clinician CDS, the record, packets and patient summary reflect the provisional
+menstrual finding. Patient summaries omit diagnosis codes. An assessment-version
+upgrade refreshes cached reports/narratives on restoration without replacing
+answers or clinician corrections. Prospective tracking, YMRS/QIDS and clinician-validation policy changes remain deferred.
+
+The menstrual exclusion route adds `menstrual_pattern` as an explicit causal
+scope alongside assessed activation/depression. SUB*/MED*/MEDC* prompts use
+menstrual-specific wording and their existing response controls. Unsupported
+scope names fail instead of silently selecting depression. On a live exposure
+screen, applicable menstrual attribution is added alongside the existing episode
+and conditional chronic fields, once per source. When those earlier screens were
+already answered before menstrual applicability was known, only the missing
+menstrual screen is asked at the end of the same pathway.
+
+Previously recorded exposure/condition details (including names and dates) are
+shown verbatim with their source IDs. Patients indicate whether each recorded
+item overlapped the menstrual presentation and add only missing/corrected details.
+Original episode/chronic answers are preserved. Menstrual-specific onset,
+previous cessation/treatment response, persistence and unexposed-cycle evidence
+are collected through the existing conditional causal question sequence. Exposure
+or chronological overlap never assigns causation. No cessation/recovery follow-up
+is asked when the relevant change or recovery did not occur.
+
+`menstrual_exclusions` reuses `evaluate_exclusions()`: scoped negative screens can
+clear a source; positive/uncertain exposure requires clinician interpretation.
+The existing causality-review endpoint and clinician controls now accept the
+menstrual scope, with evidence hashes, audit history and persistence safeguards.
+Names/dates, symptom context or menstrual timeline changes invalidate that review.
+Menstrual-only causal answers do not invalidate episode/chronic causal reviews.
+A clinician-supported causal alternative holds primary PMDD and supplies a secondary
+review route without changing the existing mood diagnosis. Negative episode screens
+and episode/chronic clinician decisions never clear menstrual exclusions.
+
+PMDD criterion states, consolidated formulation, clinician CDS, packets and patient
+summaries read the menstrual-specific result. Older saved routes retain their
+previous questions and pending menstrual exclusions. Prospective confirmation
+remains deferred, and cleared exclusions alone do not establish PMDD. No YMRS/QIDS,
+diagnosis codes, safety policy or general validation-policy changes are added.
+
+Current full mania has priority in episode selection when a separately assessed
+depressive period is also current. This requires the existing full mania criteria
+and explicit CURRENT activation timing; a lifetime screen, hypomania or uncertain
+mania timing does not establish this priority. The depressive findings and their
+causal evidence stay independent. Existing activation-scoped anxiety/mixed-feature
+questions supply specifier evidence; co-current MDE does not establish mixed features.
+The assessment version refreshes cached classifications without changing answers
+or clinician audit history. Safety, causal holds and clinician validation retain
+priority over the final diagnosis.
+
+PDD01 separately asks whether
 mood was low, sad or empty for most of
 the day, more days than not throughout a sustained period. Known ages under 18
 receive wording that also permits persistent irritability; adult and unknown-age

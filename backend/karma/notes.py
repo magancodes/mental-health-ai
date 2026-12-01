@@ -168,6 +168,15 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         "qids": ["B13", "B20", "B21", "B22", "B25", "P01", "P02", "P03", "P05", "P06"],
     },
     {
+        "id": "menstrual",
+        "title": "Menstrual pattern",
+        "blurb": "If you have menstrual periods, we’ll ask whether your symptoms change around them.",
+        "demy": "If you have menstrual periods, we’ll ask whether your symptoms change around them.",
+        "points": 15,
+        "size": "square",
+        "qids": ["PM00", "PM01", "PM02", "PM03", "PM04", "PM05", "PM06", "PM07", "PM_REVIEW", "PM_COMPARE", "PM_DEP_REL", "PM_ACT_REL", "PM_CHRONIC_REL"],
+    },
+    {
         "id": "health",
         "title": "Health background",
         "blurb": (
@@ -238,7 +247,7 @@ def is_module_start_qid(
             continue
         if item == key:
             return True
-        if not is_answered(answers, item):
+        if not is_answered(answers, item, mood_route_version=mood_route_version):
             # An earlier module item is still pending — not a fresh module start.
             return False
     return False
@@ -247,9 +256,12 @@ def is_module_start_qid(
 def _patient_answer_display(payload: dict[str, Any] | None) -> str:
     if not isinstance(payload, dict):
         return ""
-    raw = str(payload.get("raw") or "").strip()
+    raw = str(payload.get("period_answer_text") or payload.get("raw") or "").strip()
+    impact_text = str(payload.get("menstrual_impact_answer_text") or "").strip()
+    if impact_text and impact_text != raw:
+        raw = (raw + "\n" + impact_text).strip()
     if raw:
-        return raw[:400]
+        return raw if payload.get("menstrual_impact") else raw[:400]
     evidence = str(payload.get("evidence") or "").strip()
     if evidence:
         return evidence[:400]
@@ -451,7 +463,7 @@ def _label(qid: str) -> str:
 
 
 def _answered(session: Session, qid: str) -> bool:
-    return is_answered(session.answers, qid)
+    return is_answered(session.answers, qid, mood_route_version=session.mood_route_version)
 
 
 def _required(session: Session) -> list[str]:
@@ -474,14 +486,14 @@ def _compact_answers(session: Session) -> dict[str, Any]:
         if a.get("feature"):
             row["feature"] = a.get("feature")
         if a.get("asked"):
-            row["asked"] = str(a.get("asked")) if qid in {"PDD04","ST01","ST02","ST03","ST04"} else str(a.get("asked"))[:400]
+            row["asked"] = str(a.get("asked")) if qid in {"PDD04","ST01","ST02","ST03","ST04"} or a.get("menstrual_symptoms") or a.get("menstrual_impact") or a.get("menstrual_comparison") or a.get("menstrual_exposure") else str(a.get("asked"))[:400]
         if a.get("evidence"):
-            row["evidence"] = str(a.get("evidence"))[:400]
+            row["evidence"] = str(a.get("evidence")) if a.get("menstrual_exposure") else str(a.get("evidence"))[:400]
         if a.get("raw"):
             row["raw"] = str(a.get("raw"))[:400]
         if a.get("source"):
             row["source"] = a.get("source")
-        for key in ("details", "detail_parent_hash", "remission_parent_hash", "chronic_features", "chronic_context_hash", "chronic_impact", "chronic_impact_context_hash", "period_answer_text", "course_parent_hash", "course_reference_date", "adjustment_details", "stressor_parent_hash", "stressor_reference_date", "chronic_exposure", "chronic_exposure_context_hash"):
+        for key in ("menstrual_exposure","menstrual_exposure_context_hash","menstrual_reused_records","details", "detail_parent_hash", "remission_parent_hash", "menstrual_comparison", "menstrual_comparison_context_hash", "menstrual_impact", "menstrual_impact_context_hash", "menstrual_impact_question", "menstrual_impact_answer_text", "menstrual_symptoms", "menstrual_symptom_context_hash", "menstrual_timing", "menstrual_timing_context_hash", "menstrual_timing_reference_date", "chronic_features", "chronic_context_hash", "chronic_impact", "chronic_impact_context_hash", "period_answer_text", "course_parent_hash", "course_reference_date", "adjustment_details", "stressor_parent_hash", "stressor_reference_date", "chronic_exposure", "chronic_exposure_context_hash"):
             if key in a:
                 row[key] = a[key]
         for key in ("episode_scope", "base_question_id"):
@@ -608,7 +620,7 @@ def open_gates(session: Session) -> list[dict[str, Any]]:
         ]
         gates.append({
             "id": qid.lower(), "label": "Health history follow-up",
-            "why": f"Your answer added questions about contributors to the {scope.replace('assessed_', '')} period.",
+            "why": "Your answer added questions about contributors to the menstrual presentation." if scope=="menstrual_pattern" else f"Your answer added questions about contributors to the {scope.replace('assessed_', '')} period.",
             "question_ids": added, "questions_added": len(added),
         })
     return gates
@@ -997,6 +1009,13 @@ def _patient_provisional(session: Session) -> dict[str, str]:
                 sentence += " Your longer-term mood pattern also needs clinician review."
         if (report.get("adjustment_assessment") or {}).get("status") == "possible_adjustment_requires_clinician_review":
             sentence += " Your clinician will also review how these symptoms relate to the stressful circumstances you described."
+        pmdd=report.get("pmdd_assessment") or {}
+        if pmdd.get("applicable"):
+            if key in {"None","Criteria not established","Incomplete assessment"} and pmdd.get("retrospective_pattern_supported"):
+                short="Premenstrual pattern review"
+                sentence=pmdd["patient_message"]
+            else:
+                sentence += " " + pmdd["patient_message"]
         return {"key": key, "short_label": short, "impression_sentence": sentence}
 
     # Unknown engine label — use the clinician direction wording gently.
@@ -1763,6 +1782,9 @@ def _cds_rationale_context(session: Session) -> dict[str, Any]:
         "episode_classification": cds.get("episode_classification"),
         "course": cds.get("course"),
         "course_assessment": cds.get("course_assessment"),
+        "menstrual_exclusions": cds.get("menstrual_exclusions"),
+        "pmdd_assessment": cds.get("pmdd_assessment"),
+        "consolidated_formulation": cds.get("consolidated_formulation"),
         "pdd_assessment": cds.get("pdd_assessment"),
         "adjustment_assessment": cds.get("adjustment_assessment"),
         "chronic_exclusions": cds.get("chronic_exclusions"),

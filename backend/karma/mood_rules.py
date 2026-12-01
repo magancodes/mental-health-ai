@@ -8,7 +8,7 @@ from .causality import SOURCES, evaluate_exclusions, effective_reviews, evidence
 from .psychosis import evaluate_psychosis_timing, evaluate_episode_psychosis
 from .chronic_impact import combine_distress_or_impairment
 
-ASSESSMENT_VERSION = "mood-pdd-result-adjustment-1"
+ASSESSMENT_VERSION = "mood-current-mania-priority-3"
 
 from .mood_mvp_questions import (
     ACTIVATION_ASSOCIATED_DOMAINS,
@@ -36,7 +36,7 @@ from .mood_mvp_questions import (
     PDD_COURSE_ROUTES,
     PDD_RESULT_ROUTE,
     PDD_RESULT_ROUTES,
-    PDD_REVIEW_ROUTE,
+    PDD_REVIEW_ROUTES,
     MANIA_SCREEN_ROUTES,
     get_question_spec,
     opens_bipolar_block,
@@ -748,7 +748,7 @@ def mood_route_is_complete(
     if not has_qid_payload:
         return False
     required = mvp_required_ids(answers, mood_route_version=mood_route_version)
-    return bool(required) and all(is_answered(answers, qid) for qid in required)
+    return bool(required) and all(is_answered(answers, qid, mood_route_version=mood_route_version) for qid in required)
 
 
 def _resolve_incomplete_when_route_complete(bundle: dict[str, Any]) -> list[str]:
@@ -1290,12 +1290,12 @@ def build_diagnosis_report(
     from .adjustment import assess_adjustment
     result_enabled = mood_route_version in PDD_RESULT_ROUTES
     from .chronic_exclusions import assess_exclusions
-    chronic_exclusions=assess_exclusions(answers,causality_reviews,enabled=mood_route_version==PDD_REVIEW_ROUTE,age=patient_age)
+    chronic_exclusions=assess_exclusions(answers,causality_reviews,enabled=mood_route_version in PDD_REVIEW_ROUTES,age=patient_age)
     pdd = assess_pdd(chronic_mood,enabled=result_enabled,bundle=bundle,episode_exclusions=episode_exclusions,
         psychosis=psychosis_timing,primary=storage_primary,route_complete=mood_route_is_complete(answers,mood_route_version=mood_route_version),
-        chronic_exclusions=chronic_exclusions if mood_route_version==PDD_REVIEW_ROUTE else None)
+        chronic_exclusions=chronic_exclusions if mood_route_version in PDD_REVIEW_ROUTES else None)
     adjustment = assess_adjustment(answers,enabled=result_enabled,chronic=chronic_mood,mde=mde,primary=storage_primary,pdd_core_met=pdd["core_criteria_met"])
-    if mood_route_version==PDD_REVIEW_ROUTE:
+    if mood_route_version in PDD_REVIEW_ROUTES:
         from .adjustment import apply_adjustment_review
         adjustment=apply_adjustment_review(adjustment,answers,causality_reviews,enabled=True)
     if result_enabled:
@@ -1312,11 +1312,50 @@ def build_diagnosis_report(
         "reason":"Clinician reviewed stressor timing, clinical significance and competing explanations." if adjustment.get("route_ready") else "Stressor timing and attributed impairment support review, not a diagnosis; competing explanations require clinician adjudication.",
         "evidence_question_ids":["ST01","ST02","ST03","ST04"],"next_discriminators":adjustment["missing_information"]}]
         if result_enabled and adjustment["status"] in {"possible_adjustment_requires_clinician_review","clinician_supported"} else [])
+    from .menstrual_timing import assess_timing
+    menstrual_context = assess_timing(answers, mood_route_version)
+    clinical_missing.extend("Menstrual timing unresolved: " + item for item in menstrual_context["missing_information"])
+    from .menstrual_symptoms import assess_symptoms
+    menstrual_symptoms = assess_symptoms(answers, mood_route_version)
+    clinical_missing.extend("Premenstrual symptom unresolved: " + item for item in menstrual_symptoms["missing_information"])
+    from .menstrual_impact import assess_impact as assess_menstrual_impact
+    menstrual_impact = assess_menstrual_impact(answers, mood_route_version)
+    clinical_missing.extend(menstrual_impact["missing_information"])
+    from .menstrual_differentiation import assess_differentiation
+    menstrual_differentiation = assess_differentiation(answers,mood_route_version,bundle=bundle,
+        chronic=chronic_mood,pdd=pdd,primary=storage_primary,episode_exclusions=episode_exclusions,timing=menstrual_context)
+    clinical_missing.extend(menstrual_differentiation["missing_information"])
+    menstrual_differential = ([{"diagnosis":"Premenstrual exacerbation of an underlying disorder","module":"Mood","priority":3,
+        "status":"PATTERN_SUPPORTED_DIAGNOSIS_REQUIRES_REVIEW","criteria_established":False,"requires_clinician_validation":True,
+        "reason":"Clinically important symptoms persist outside the menstrual symptom window and worsen premenstrually. Underlying disorder criteria and exclusions must be assessed separately.",
+        "evidence_question_ids":sorted({source["question_id"] for row in menstrual_differentiation["symptom_comparisons"] if row["value"]=="PERSISTENT_WORSENING" for source in row["sources"]}),"next_discriminators":menstrual_differentiation["missing_information"]}]
+        if menstrual_differentiation["premenstrual_exacerbation_pattern"] is True else [])
+    from .menstrual_exclusions import assess_exclusions as assess_menstrual_exclusions
+    menstrual_exclusions=assess_menstrual_exclusions(answers,mood_route_version,causality_reviews)
+    clinical_missing.extend(menstrual_exclusions["missing_information"])
+    from .pmdd_result import assess_pmdd
+    pmdd = assess_pmdd(answers,mood_route_version,timing=menstrual_context,symptoms=menstrual_symptoms,
+        impact=menstrual_impact,differentiation=menstrual_differentiation,episode_exclusions=episode_exclusions,
+        menstrual_exclusions=menstrual_exclusions if menstrual_exclusions["applicable"] else None,
+        route_complete=mood_route_is_complete(answers,mood_route_version=mood_route_version))
+    clinical_missing.extend(pmdd["missing_information"])
+    if pmdd["applicable"]:
+        menstrual_differential.append({"diagnosis":"Premenstrual dysphoric disorder","module":"Reproductive/Mood","priority":3,
+            "status":pmdd["status"],"criteria_established":False,"requires_clinician_validation":True,
+            "reason":pmdd["label"],"evidence_question_ids":sorted({qid for row in pmdd["criteria"] for qid in row["evidence_question_ids"]}),
+            "next_discriminators":pmdd["missing_information"]})
     report = {
+        "menstrual_exclusions":menstrual_exclusions,
+        "pmdd_assessment":pmdd,
+        "menstrual_differentiation": menstrual_differentiation,
+        "menstrual_impact": menstrual_impact,
+        "menstrual_symptoms": menstrual_symptoms,
+        "menstrual_context": menstrual_context,
         "chronic_exclusions":chronic_exclusions,
         "pdd_assessment":pdd,
         "adjustment_assessment":adjustment,
         "diagnostic_completion":{"interview_complete":pdd["interview_complete"],"PDD_diagnosis_validated":False,
+            **({"PMDD_diagnostically_complete":pmdd["diagnostically_complete"],"PMDD_diagnosis_validated":False} if pmdd["criteria"] else {}),
             "label":"Interview completion records answers; diagnostic certainty and clinician validation are separate."},
         "chronic_mood": chronic_mood,
         "primary": storage_primary,
@@ -1346,7 +1385,7 @@ def build_diagnosis_report(
         }[assessment_status],
         "missing_information": list(dict.fromkeys(list(exclusions["missing_information"]) + depression_missing + clinical_missing + psychosis_timing["missing_information"])) if result_enabled else list(exclusions["missing_information"]) + depression_missing + clinical_missing + psychosis_timing["missing_information"],
         "psychosis_timing": psychosis_timing,
-        "differential": psychosis_timing["differential"] + mixed_differential + _subthreshold_bipolar_differential(features, bundle, mood_route_version) + adjustment_differential,
+        "differential": psychosis_timing["differential"] + mixed_differential + _subthreshold_bipolar_differential(features, bundle, mood_route_version) + adjustment_differential + menstrual_differential,
         "contradictory_evidence": psychosis_timing["contradictory_evidence"] + (mania_review["conflicts"] if mania_review else []) + (mixed_features["conflicts"] if mixed_features else []),
         "mania_review": mania_review,
         "episode_exclusions": episode_exclusions,
@@ -1382,6 +1421,8 @@ def build_diagnosis_report(
     }
     from .mdd_specifiers import build_mdd_specifiers
     report["specifiers"] = build_mdd_specifiers(report, answers)
+    from .pmdd_result import consolidate_formulation
+    report["consolidated_formulation"] = consolidate_formulation(report)
     return report
 
 
@@ -1575,6 +1616,30 @@ def _decisions_for_qid(
 ) -> list[str]:
     """What this answer contributed to routing / criteria (clinician-readable)."""
     decisions: list[str] = []
+    if qid in {"PM01", "PM02", "PM03", "PM04"} and (payload or {}).get("menstrual_timing"):
+        detail = payload["menstrual_timing"]
+        decisions.append(f"Retrospective menstrual timing: {detail.get('value', 'UNSURE')}; exact timing evidence remains separate from the broad screen. Timing alone does not establish PMDD or PME.")
+    if qid in {"PM_COMPARE","PM_DEP_REL","PM_ACT_REL","PM_CHRONIC_REL"}:
+        decisions.append("Compares whole-cycle persistence/worsening or independence of the already assessed period. Existing disorder criteria and exclusions remain separate; no automatic diagnosis is assigned.")
+    if (payload or {}).get("menstrual_impact"):
+        decisions.append("Records clinically significant distress or interference attributable to the premenstrual symptoms, independently of episode/chronic impact; does not establish PMDD.")
+    if (payload or {}).get("menstrual_symptoms"):
+        decisions.append("Records independent premenstrual symptom domains and postmenstrual course; does not copy them into episode or chronic counts or establish PMDD.")
+    if qid in {"PM05", "PM06", "PM07", "PM_REVIEW"}:
+        decisions.append("Assesses qualifying premenstrual symptom content; each domain counts at most once and the full PMDD diagnosis remains unestablished.")
+    if qid == "PM00":
+        decisions.append({
+            "YES": "Menstrual screening applies; opens PM01 without establishing a cyclical pattern",
+            "NO": "Menstrual screening does not apply for the reported past year; skips PM01–PM04",
+        }.get(str(value).upper(), "Menstrual applicability unresolved; opens PM01 without inferring absence"))
+    elif qid == "PM01" and not (payload or {}).get("menstrual_timing"):
+        decisions.append("Screens for repeated premenstrual worsening; YES or UNSURE opens PM02–PM04, NO skips those follow-ups. Screening alone does not establish PMDD.")
+    elif qid in {"PM02", "PM03", "PM04"} and not (payload or {}).get("menstrual_timing"):
+        decisions.append({
+            "PM02": "Records reported improvement after menstruation begins for clinician review",
+            "PM03": "Records reported postmenstrual symptom reduction; does not establish minimal symptoms or exclude an underlying disorder",
+            "PM04": "Records recurrence screening; use versioned menstrual timing evidence for the previous-year criterion. Does not establish prospective confirmation",
+        }[qid] + "; screening evidence only, no PMDD diagnosis assigned")
     if qid=="AGE01":
         decisions.append("Records completed age at assessment for the child/adolescent versus adult chronic-duration threshold and age-appropriate wording; unknown age is never treated as adult and does not add a depressive symptom")
     if qid == "PDD01":
@@ -2333,7 +2398,7 @@ def build_clinician_cds(
     answered_n = sum(
         1
         for qid in required
-        if is_answered(answers, qid)
+        if is_answered(answers, qid, mood_route_version=mood_route_version)
     )
     completeness = answered_n / max(len(required), 1)
     finalized = primary in {"MDD", "Bipolar I", "Bipolar II"}
@@ -2477,7 +2542,7 @@ def build_clinician_cds(
         missing = [
             qid
             for qid in required
-            if not is_answered(answers, qid)
+            if not is_answered(answers, qid, mood_route_version=mood_route_version)
         ]
         if missing:
             unresolved.append(
@@ -2520,6 +2585,8 @@ def build_clinician_cds(
     if (report.get("remission_assessment") or {}).get("remission"):
         current_state = "Clinician-confirmed " + report["remission_assessment"]["remission"] + " remission; historical manic episode retained"
         direction = report["diagnosis_label"]
+    if report["consolidated_formulation"]["includes_menstrual_finding"]:
+        direction = report["consolidated_formulation"]["summary"]
     mood_now = features.get("presenting_mood_concern") or features.get("current_mood") or "—"
     domain_rows = _domain_rows(answers, features)
     present_n = sum(1 for r in domain_rows if r["status"] == "present")
@@ -2540,6 +2607,13 @@ def build_clinician_cds(
 
     return {
         "title": "Mood MVP — Clinical Decision Support",
+        "menstrual_differentiation": report.get("menstrual_differentiation"),
+        "menstrual_impact": report.get("menstrual_impact"),
+        "menstrual_symptoms": report.get("menstrual_symptoms"),
+        "menstrual_context": report.get("menstrual_context"),
+        "menstrual_exclusions":report.get("menstrual_exclusions"),
+        "pmdd_assessment":report.get("pmdd_assessment"),
+        "consolidated_formulation":report.get("consolidated_formulation"),
         "pdd_assessment":report.get("pdd_assessment"),
         "adjustment_assessment":report.get("adjustment_assessment"),
         "diagnostic_completion":report.get("diagnostic_completion"),

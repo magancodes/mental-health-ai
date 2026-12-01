@@ -3,21 +3,16 @@
 The CLI verifies the published artifact through isolated production HTTP handlers.
 The build() helper alone creates an unverified seed for that verification step.
 """
-import json
-from pathlib import Path
-
 from karma.mood_mvp_questions import (
     CURRENT_MOOD_ROUTE, MIXED_SYMPTOMS, MVP_QUESTIONS,
     chip_options_for, patient_facing_text,
 )
 from karma.notes import module_spec_for_qid
-from karma.session import Session
-from karma.causality import evidence_hash, scoped_evidence_hash
 
 
 def base_values():
     values = dict(M00="I've been feeling low", M03=14, D19="YES", D20="YES",
-                  D21="CURRENT", F07="CLEAR_BUT_MANAGEABLE", B01="YES", B03=4, PDD01="NO", PDD02="UNSURE", PDD03="UNSURE", PDD04="UNSURE", ST01="NO",
+                  D21="CURRENT", F07="CLEAR_BUT_MANAGEABLE", B01="YES", B03=4, PM00="NO", PM01="NO", PM02="UNSURE", PM03="UNSURE", PM04="UNSURE", PM05="ABSENT", PM06="ABSENT", PM07="ABSENT", PM_REVIEW="ABSENT", PM_COMPARE="RECORDED", PM_DEP_REL="RECORDED", PM_ACT_REL="RECORDED", PM_CHRONIC_REL="RECORDED", PDD01="NO", PDD02="UNSURE", PDD03="UNSURE", PDD04="UNSURE", ST01="NO",
                   AGE01="UNSURE", ST02="UNSURE",ST03="UNSURE",ST04="UNSURE", B26="NO", B27="YES", B28="The high-energy period in June 2024, when work and relationships were seriously disrupted.",
                   B04="YES", B29="YES", B23="PAST", B25="NO", P01="ABSENT",
                   D22="2025-03", B30="2025-09", MX01_DEP="NO", MX01_ACT="NO",
@@ -42,16 +37,30 @@ def base_values():
             values[f"{base}_{suffix}"] = "ABSENT"
         for base in MIXED_SYMPTOMS[suffix]:
             values[f"MX_{base}_{suffix}"] = "ABSENT"
+    from karma.mood_mvp_questions import SCOPED_RULE_OUT_QUESTIONS
+    for qid in SCOPED_RULE_OUT_QUESTIONS:
+        if qid.endswith("_PM"):
+            values[qid]="NO" if qid[:-3] in {"SUB01","MED01","MEDC01"} else "UNSURE"
     return values
 
 
 def explanation(qid):
+    if qid=="PM00":
+        return "Initial applicability opens the menstrual branch after the existing safety/mania priority. YES and UNSURE collect further evidence; NO skips it."
+    if qid in {"PM01","PM02","PM03","PM04"}:
+        return "Exact versioned menstrual timing controls distinguish final-week onset from worsening, early improvement from later improvement, minimal symptoms from merely milder symptoms, and most cycles in the previous year from uncertain frequency. Historical answers retain their original meaning."
+    if qid in {"PM05","PM06","PM07","PM_REVIEW"}:
+        return "Collects remaining menstrual symptom domains alongside the shared symptom turns. Each of eleven domains counts once; a core affective domain is required. These retrospective answers never establish prospective confirmation."
+    if qid in {"PM_COMPARE","PM_DEP_REL","PM_ACT_REL","PM_CHRONIC_REL"}:
+        return "Compares existing findings outside the premenstrual window and their independence from it. Persistence alone does not establish a particular disorder; worsening and persistence together support PME review."
+    if qid.endswith("_PM"):
+        return "Exposure details are reused when recorded. This turn adds only menstrual overlap, onset, treatment/cessation and independent-pattern evidence. Causality is reviewed separately for the menstrual presentation."
     if qid=="AGE01":
         return "Collects completed age only when demographics are unavailable. Age changes both chronic duration requirements and child/adolescent wording; uncertainty never defaults to adult."
     if qid in {"SUB01_DEP","MED01_DEP","MEDC01_DEP"}:
-        return "When chronic mood and duration are established, this same turn captures episode exposure and chronic exposure separately, with timing evidence. Chronic-only exposure never becomes episode exposure or proves causation. Clinicians review the whole chronic period separately."
+        return "The same turn captures episode, eligible chronic and applicable menstrual exposure independently. Recorded names/dates are reused; exposure alone never establishes causation. Each presentation has its own causal review."
     if qid in {"D03","D04","D10","D12","D14","F07","F08"}:
-        return "With an established chronic pattern, existing controls collect episode and chronic findings separately in one turn. Otherwise the original episode-only question remains. The six PDD symptom domains and attributable impact never substitute for MDE counts."
+        return "Existing controls collect episode findings alongside eligible chronic and applicable menstrual findings. Menstrual controls do not depend on PDD eligibility. Each disorder uses only its own symptom context, domain counts and attributed impact."
     if qid in {"ST01","ST02","ST03","ST04"}:
         return "Checks stressor-related onset and continuation only when indicated; competing explanations and any adjustment diagnosis require clinician review."
     if qid == "PDD04":
@@ -197,7 +206,7 @@ for marker in ("B20","B21","B22"):
     add("BP I · "+marker+" boundary", "One mania boundary with full mood/energy and associated symptoms. Short duration may qualify only under current exception rules.", {"B26":"YES","B03":2,marker:"PRESENT","P01":"PRESENT" if marker=="B22" else "ABSENT","P02":"YES" if marker=="B22" else "NO"})
 add("BP I · current mania", "Qualifying current mania with a past depressive episode.", dict(B26="YES",B03=14,B20="PRESENT",B23="CURRENT",D21="PAST"))
 add("BP I · past mania without MDE", "Qualifying past mania, but depressive core is negative. Check historical episode selection and specifier routing.", dict(B26="YES",B03=14,B20="PRESENT",D01="ABSENT",D02="ABSENT"))
-add("BP I · both periods current", "Both independently assessed qualifying periods are reported current. Timing ambiguity should remain visible for review.", dict(B26="YES",B03=14,B20="PRESENT",B23="CURRENT"))
+add("BP I · both periods current", "Both qualifying periods are reported current. Full current mania takes priority; depressive evidence is retained and activation-scoped specifiers require their own answers.", dict(B26="YES",B03=14,B20="PRESENT",B23="CURRENT"))
 add("BP II · hypomania without MDE", "Qualifying hypomania without a qualifying depressive episode should not automatically establish Bipolar II.", dict(D01="ABSENT",D02="ABSENT",B23="CURRENT"))
 add("BP II · activation mixed and anxious", "Current hypomania with three depressive features and two anxiety features, scoped to activation.", dict(D21="PAST",B23="CURRENT",MX01_ACT="YES",MX_D01_ACT="PRESENT",MX_D02_ACT="PRESENT",MX_D03_ACT="PRESENT",A01_ACT="PRESENT",A02_ACT="PRESENT"))
 for suffix in ("DEP","ACT"):
@@ -241,94 +250,33 @@ from mood_demo_chronic_cases import add_chronic_cases
 add_chronic_cases(add)
 
 
-def demo_reply(session,qid,values):
-    from karma.chronic_features import period_answer_form,serialize_form,parse_form_reply
-    value=values[qid]
-    scripted=values.get("__responses",{}).get(qid)
-    form=period_answer_form(qid,session.answers,session.mood_route_version,session.patient_age)
-    if scripted:
-        return scripted["raw"],value,{"details":scripted.get("details")},form
-    if form:
-        selections={}
-        for field in form["fields"]:
-            key=field["id"]
-            if form.get("kind")=="adjustment":
-                selections[key]=values["__stressor"][qid][key]
-            elif form.get("kind")=="exposure":
-                selections[key]=value if key=="episode" else values.get("__chronic_exposure",{}).get(qid,{}).get(key,"None" if key=="timeline" else "NO")
-            elif form.get("kind")=="course":
-                selections[key]=value
-            elif key=="episode":
-                selections[key]=next(o["value"] for o in field["options"] if o.get("episode_value")==value)
-            else:
-                selections[key]=values.get("__chronic_impact",{}).get(key,"NONE_OR_MINIMAL" if key=="functioning" else "NO") if form.get("kind")=="impact" else values.get("__chronic",{}).get(key,"ABSENT")
-        reply=serialize_form(form,selections)
-        result=parse_form_reply(form,reply)
-        return reply,result["normalized"],result,form
-    options=list(chip_options_for(qid))
-    return next((label for label,normalized in options if normalized==value),str(value)),value,{},None
-
-
-def build(*, publish_seed=True):
-    scenarios = []
-    seen = set()
-    for index, (title, story, overrides, expected, review) in enumerate(SCENARIOS):
-        values = {**base_values(), **overrides}
-        session = Session(id=f"fictional-demo-{index}", mood_route_version=CURRENT_MOOD_ROUTE)
-        steps = []
-        while qid := session.next_question_id():
-            assert len(steps) < 200 and qid not in [s["id"] for s in steps], qid
-            selected,value,extra,form=demo_reply(session,qid,values)
-            options = [] if form else list(chip_options_for(qid))
-            text = patient_facing_text(qid, lifetime_mania_period=values["B26"] != "NO" and values["B27"] == "YES",patient_age=session.patient_age,answers=session.answers,mood_route_version=session.mood_route_version)
-            spec = MVP_QUESTIONS[qid]
-            module = module_spec_for_qid(qid)
-            assert module, qid
-            steps.append(dict(id=qid, text=text, category=module["title"], options=options,
-                              selected=selected, value=value, feature=spec.feature,
-                              answer_form=form,
-                              scope=spec.metadata.get("episode_scope", ""), processing=explanation(qid)))
-            seen.add(qid)
-            session.store_normalized_answer(qid,normalized=value,raw=selected,evidence=extra.get("evidence",selected),asked=text,source="fictional_demo",
-                **{key:extra.get(key) for key in ("details","chronic_features","chronic_impact","chronic_exposure","adjustment_details")})
-            session.update_clinical_state()
-        report = session.finalize_diagnosis()
-        if expected:
-            assert report["primary"] == expected, (title, report["primary"])
-        after = None
+def build(*, publish_seed=False):
+    """Describe fixtures only. Outcomes are populated exclusively by HTTP replay."""
+    from mood_demo_menstrual_cases import add_menstrual_cases
+    definitions = list(SCENARIOS)
+    add_menstrual_cases(lambda *case: definitions.append((*case, *([None] * (5-len(case))))))
+    scenarios=[]
+    for title,story,overrides,expected,review in definitions:
+        legacy_review = None
         if review:
-            record = dict(source="clinician", clinician_id="fictional-reviewer", rationale="Fictional review: depressive symptoms preceded the alcohol exposure, similar episodes occurred without it, and symptoms continued after cessation. Alcohol was judged unlikely to be the primary cause of this period.", decision="UNLIKELY")
-            if review == "cause":
-                record.update(episode_scope="assessed_depression", evidence_hash=scoped_evidence_hash(session.answers, "assessed_depression"))
-                session.causality_reviews["assessed_depression"] = {"substance": record}
-            else:
-                record.update(decision="NO_BETTER_EXPLANATION", rationale="Fictional clinician review of the outside-mood experiences and longitudinal history found no better competing psychotic explanation for the mood episodes; this is an illustrative adjudication, not an automatic conclusion from P01-P06.", timing_findings={}, evidence_hash=evidence_hash(session.answers))
-                session.causality_reviews["psychosis"] = record
-            after = dict(review=record, report=session.mood_assessment())
-            assert after["report"]["primary"] == "Bipolar II"
-        scenarios.append(dict(title=title, story=story, steps=steps, report=report, after=after, expected_primary=expected, responses=values.get("__responses", {}), inputs=overrides))
-    catalog = []
-    for qid, spec in MVP_QUESTIONS.items():
-        module = module_spec_for_qid(qid)
-        if module:
-            catalog.append(dict(id=qid, category=module["title"], text=patient_facing_text(qid),
-                                options=list(chip_options_for(qid)), feature=spec.feature,
-                                scope=spec.metadata.get("episode_scope", ""), processing=explanation(qid)))
-    # Unscoped cause items remain readable for historical routes, but new
-    # intakes use only the episode-scoped instances (and one medication onset).
+            legacy_review={"decision":"UNLIKELY" if review=="cause" else "NO_BETTER_EXPLANATION",
+                "rationale":"Fictional clinician reviewed the timeline and competing explanations."}
+            if review=="cause":
+                legacy_review["episode_scope"]="assessed_depression"
+        scenarios.append(dict(title=title,story=story,inputs=overrides,steps=[],report=None,
+            expected_primary=expected,responses=overrides.get("__responses",{}),
+            after={"review":legacy_review} if legacy_review else None))
+    catalog=[]
     from karma.mood_mvp_questions import RULE_OUT_QUESTIONS
-    catalog = [q for q in catalog if q["id"] not in {*RULE_OUT_QUESTIONS, "MED02_ACT", "MED02_DEP"}]
-    data = dict(version=CURRENT_MOOD_ROUTE, scenarios=scenarios, catalog=catalog,
-                coverage=dict(scenarios=len(scenarios), demonstrated=len(seen), registered=len(catalog),
-                              unvisited=[q["id"] for q in catalog if q["id"] not in seen]),
-                issues=[])
-    root = Path(__file__).resolve().parent.parent
-    template = (root / "docs/qa/mood-module-testing.template.html").read_text()
-    output = root / "public/mood-module-testing.html"
-    if publish_seed:
-        output.write_text(template.replace("__DEMO_DATA__", json.dumps(data, ensure_ascii=False, default=str).replace("<", "\\u003c")))
-    print(f"Seeded {len(scenarios)} router scenarios; {len(catalog)} registered questions; {len(seen)} distinct questions demonstrated", flush=True)
-    return data
+    excluded={*RULE_OUT_QUESTIONS,"MED02_ACT","MED02_DEP","MED02_PM"}
+    for qid,spec in MVP_QUESTIONS.items():
+        module=module_spec_for_qid(qid)
+        if module and qid not in excluded:
+            catalog.append(dict(id=qid,category=module["title"],text=patient_facing_text(qid),
+                options=list(chip_options_for(qid)),feature=spec.feature,
+                scope=spec.metadata.get("episode_scope",""),processing=explanation(qid)))
+    return dict(version=CURRENT_MOOD_ROUTE,scenarios=scenarios,catalog=catalog,
+        coverage=dict(scenarios=len(scenarios),registered=len(catalog)),issues=[])
 
 
 if __name__ == "__main__":

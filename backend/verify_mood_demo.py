@@ -79,57 +79,162 @@ def add_review_cases(data):
         dict(endpoint='adjustment-review',payload=supported),chronic('medication','LIKELY')])
     clone('MDD · current single episode','Clinician · MDD sign-off',[dict(endpoint='sign-off',payload=dict(decision='confirm',comment='Fictional clinician reviewed the supplied episode evidence and recorded this determination.',checklist=['episode criteria','safety','exclusions']))])
 
+    for source in ('substance','medication','medical'):
+        for decision in ('LIKELY','UNLIKELY','UNRESOLVED'):
+            clone('PMDD · '+source+' exposure YES','PMDD review · '+source+' '+decision,
+                [dict(endpoint='causality-review',payload=dict(source=source,episode_scope='menstrual_pattern',decision=decision))])
+    clone('PMDD · provisional pattern','PMDD review · exclusions cleared',
+        [dict(endpoint='causality-review',payload=dict(source=source,episode_scope='menstrual_pattern',decision='UNLIKELY')) for source in ('substance','medication','medical')])
 
-async def verify():
-    data = build(publish_seed=False)
-    add_review_cases(data)
-    tester = LivePathwayApiTests()
-    seen = set()
-    total = resumed = 0
-    for i,s in enumerate(data['scenarios']):
-        values = {q['id']:q['value'] for q in s['steps']}
-        # The HTTP safety handler can interrupt beyond the direct router replay.
-        values = {**base_values(),**values,**s.get('inputs',{}),'__responses':s.get('responses',{})}
-        actions = actions_for(s)
-        trail = []
-        async def review(client,session):
-            trail.extend(await apply_actions(client,session,actions))
-        result = await tester.run_interview(values, s.get('expected_primary'), review=review if actions else None,
-            resume_on_form=True if s['title'].startswith(('PDD','Adjustment')) else False)
-        for q in result['steps']:
-            q['processing'] = explanation(q['id'])
-            q.setdefault("stored", {"value": result["report"].get("features", {}).get(q["feature"], q["value"])})
-            assert q['text'] in q['prompt'], (s['title'],q['id'],q['text'],q['prompt'])
-            seen.add(q['id'])
-        s.update(steps=result['steps'],report=result['report'],patient_summary=result['patient_summary'],
-                 patient_view=result['patient_view'],
-                 after=dict(review=trail[-1]['review'], report=result['reviewed_report'], trail=trail) if trail else None,
-                 actions=actions, verified_via='production ASGI HTTP endpoints; isolated external services')
-        total += result['questions']; resumed += result['resumed']
-        check_chronic_outcomes(s)
-        print(f'{i+1}/{len(data["scenarios"])} {s["title"]}: {result["report"]["primary"]} ({result["questions"]} questions)',flush=True)
-    assert set(seen) == {q["id"] for q in data["catalog"]}, "Uncovered registered question"
-    data['coverage'].update(scenarios=len(data['scenarios']),demonstrated=len(seen),
-        unvisited=[q['id'] for q in data['catalog'] if q['id'] not in seen],
-        http_verified=True,answers=total,resumed_sessions=resumed)
-    data['coverage']['clinician_actions']=sum(len((s.get('after') or {}).get('trail',[])) for s in data['scenarios'])
+
+def publication(data):
     from datetime import datetime,timezone
+    from mood_demo_option_coverage import inventory
+    seen={q['id'] for s in data['scenarios'] for q in s['steps']}
+    registered={q['id'] for q in data['catalog']}
+    assert not seen-registered, ("Live questions missing from catalog",sorted(seen-registered))
+    # These compatibility screen IDs are shadowed by shared DEP/ACT exposure
+    # controls in fresh current-route interviews. Never force extra questions
+    # into a fixture merely to claim registry coverage.
+    fallback_only={'SUB01_PM','MED01_PM','MEDC01_PM'}
+    assert registered-seen==fallback_only, ('Unexpected live coverage gap',sorted(registered-seen))
+    for q in data['catalog']:
+        if q['id'] in fallback_only:q['coverage_note']='Compatibility fallback screen. Fresh intakes capture menstrual exposure in the shared depression/activation exposure turn.'
+    data['coverage'].update(scenarios=len(data['scenarios']),demonstrated=len(seen),registered=len(registered),unvisited=sorted(fallback_only),fallback_only=sorted(fallback_only),
+        http_verified=True,answers=sum(len(s['steps']) for s in data['scenarios']),
+        resumed_sessions=sum(bool(s.get('resumed')) for s in data['scenarios']),
+        clinician_actions=sum(len((s.get('after') or {}).get('trail',[])) for s in data['scenarios']),
+        categorical_controls=inventory(data['scenarios']))
     data['generated_at']=datetime.now(timezone.utc).isoformat()
-    data['default_scenario']='PDD · pure dysthymic candidate'
-    issues_file=ROOT/'docs/qa/mood-module-issues.json'
-    data['issues']=json.loads(issues_file.read_text()) if issues_file.exists() else []
+    from mood_demo_client_cases import CLIENT_SCENARIOS
+    assert len(CLIENT_SCENARIOS)==len(set(CLIENT_SCENARIOS))
+    assert set(CLIENT_SCENARIOS)<={s['title'] for s in data['scenarios']}, 'Unverified client scenario'
+    data['client_scenarios']=CLIENT_SCENARIOS
+    data['default_scenario']='PMDD · provisional pattern'
+    data['coverage']['client_scenarios']=len(CLIENT_SCENARIOS)
+    data['issues']=json.loads((ROOT/'docs/qa/mood-module-issues.json').read_text())
+    for scenario in data['scenarios']:
+        for question in scenario['steps']:
+            question['processing']=explanation(question['id'])
     template=(ROOT/'docs/qa/mood-module-testing.template.html').read_text()
-    PAGE.write_text(template.replace('__DEMO_DATA__',json.dumps(data,ensure_ascii=False,default=str,separators=(",",":")).replace('<','\\u003c')))
+    from mood_demo_data import pack,unpack
+    packed=pack(data)
+    assert json.dumps(unpack(packed),ensure_ascii=False,default=str)==json.dumps(data,ensure_ascii=False,default=str), 'Fixture dictionary must preserve every captured JSON value'
+    output=template.replace('__DEMO_DATA__',json.dumps(packed,ensure_ascii=False,default=str,separators=(",",":")).replace('<','\\u003c'))
+    temporary=PAGE.with_suffix('.html.tmp');temporary.write_text(output);temporary.replace(PAGE)
     (ROOT/'docs/qa/mood-module-test-results.json').write_text(json.dumps(dict(version=data['version'],coverage=data['coverage'],
         issues=data['issues'],scenarios=[dict(title=s['title'],primary=s['report']['primary'],questions=len(s['steps']),
-        episode=s['report'].get('episode_classification'),after=(s['after'] or {}).get('review',{}).get('decision')) for s in data['scenarios']]),indent=2)+'\n')
-    print('VERIFIED',data['coverage'])
+        episode=s['report'].get('episode_classification'),pmdd=(s['report'].get('pmdd_assessment') or {}).get('status'),
+        after=(s['after'] or {}).get('review',{}).get('decision')) for s in data['scenarios']]),indent=2)+'\n')
+    print('VERIFIED',data['coverage'],flush=True)
+
+
+async def replay_case(tester,scenario,version):
+    values={**base_values(),**scenario.get('inputs',{}),'__responses':scenario.get('responses',{})}
+    # Supply unresolved defaults only for newly reachable conditional questions.
+    from karma.mood_mvp_questions import MVP_QUESTIONS,chip_options_for
+    for qid,spec in MVP_QUESTIONS.items():
+        if qid not in values:
+            options=list(chip_options_for(qid))
+            values[qid]=next((v for _,v in options if v in ('UNSURE','UNCERTAIN')),options[0][1] if options else 'Not sure')
+    actions=actions_for(scenario);trail=[]
+    async def review(client,session):
+        trail.extend(await apply_actions(client,session,actions))
+    result=await tester.run_interview(values,scenario.get('expected_primary'),review=review if actions else None,
+        resume_on_form=True if scenario['title'].startswith(('PDD','Adjustment','PMDD','Option')) else False,
+        mood_route_version=version)
+    for q in result['steps']:
+        q['processing']=explanation(q['id'])
+        assert q['text'] in q['prompt'], (scenario['title'],q['id'])
+    if 'source_prefix' in scenario:
+        actual=[(q['id'],q['selected']) for q in result['steps'][:len(scenario['source_prefix'])]]
+        assert actual==scenario['source_prefix'],(scenario['title'],'Source prefix changed')
+    scenario.update(inputs=values,steps=result['steps'],report=result['report'],patient_summary=result['patient_summary'],
+        patient_view=result['patient_view'],resumed=result['resumed'],
+        after=dict(review=trail[-1]['review'],report=result['reviewed_report'],trail=trail) if trail else None,
+        actions=actions,verified_via='production ASGI HTTP endpoints; isolated external services')
+    if scenario.get('coverage_target'):
+        from mood_demo_option_coverage import choices
+        target=scenario['coverage_target']
+        assert any(c['question_id']==target['question_id'] and c['field']==target['field'] and json.dumps(target['value']) in c['selected'] for c in choices([scenario]).values()), (scenario['title'],'Target choice was not submitted')
+    if not scenario['title'].startswith('Option'):
+        check_chronic_outcomes(scenario)
+    # Preserve endpoint differences as findings, never silently reconcile them.
+    projection_keys=('pmdd_assessment','consolidated_formulation','menstrual_exclusions','episode_classification')
+    projections={name:{key:result[name].get(key) for key in projection_keys} for name in ('record_cds','packet')}
+    differences=[dict(endpoint=name,field=key) for name,projection in projections.items() for key,value in projection.items()
+        if value!=result['report'].get(key)]
+    if differences:
+        scenario['endpoint_discrepancies']=differences
+        scenario['endpoint_projections']=projections
+    print(scenario['title']+': '+result['report']['primary']+f" ({result['questions']} questions)",flush=True)
+    return scenario
+
+
+def replay_worker(scenario,version):
+    # Each process owns its application state and patched external services.
+    return asyncio.run(replay_case(LivePathwayApiTests(),scenario,version))
+
+
+async def verify(*, extend=False, option_coverage=True):
+    import re,hashlib
+    from mood_demo_option_coverage import variants
+    if extend:
+        from mood_demo_data import read_page
+        data=read_page(PAGE)
+        from karma.mood_mvp_questions import CURRENT_MOOD_ROUTE
+        assert data['version']==CURRENT_MOOD_ROUTE, 'Refresh seed scenarios before extending an older route'
+    else:
+        data=build(publish_seed=False);add_review_cases(data)
+    from concurrent.futures import ProcessPoolExecutor
+    import multiprocessing
+    executor=ProcessPoolExecutor(max_workers=4,mp_context=multiprocessing.get_context("spawn"))
+    # Interrupted verification can resume completed cases only under identical
+    # production code, test adapter, inputs, route and assessment date.
+    from karma.chronic_duration import reference_date
+    source_files=sorted((ROOT/'backend/karma').glob('*.py'))+[ROOT/'backend/tests/test_live_pathway_api.py',ROOT/'backend/mood_demo_reviews.py']
+    fingerprint=hashlib.sha256(b''.join(p.read_bytes() for p in source_files)+reference_date().encode()).hexdigest()
+    cache_path=Path('/private/tmp/mood-demo-http-checkpoints')/fingerprint
+    cache_path.mkdir(parents=True,exist_ok=True)
+    async def cached(s):
+        token=hashlib.sha256(json.dumps(dict(title=s['title'],inputs=s['inputs'],responses=s.get('responses'),actions=actions_for(s),version=data['version']),sort_keys=True,default=str).encode()).hexdigest()
+        saved=cache_path/(token+'.json')
+        if saved.exists():
+            print('Cached verified: '+s['title'],flush=True)
+            return json.loads(saved.read_text())
+        result=await asyncio.get_running_loop().run_in_executor(executor,replay_worker,s,data['version'])
+        temp=saved.with_suffix('.tmp');temp.write_text(json.dumps(result,default=str));temp.replace(saved)
+        return result
+    async def batch(cases):
+        results=[]
+        for index in range(0,len(cases),8):
+            results.extend(await asyncio.gather(*(cached(s) for s in cases[index:index+8])))
+        return results
+    try:
+        if not extend:
+            data['scenarios']=await batch(data['scenarios'])
+        if option_coverage:
+            attempted=set()
+            for sweep in range(4):
+                additions=list(variants(data['scenarios'],attempted))
+                if not additions:break
+                print(f'Categorical coverage sweep {sweep+1}: {len(additions)} additional cases',flush=True)
+                data['scenarios'].extend(await batch(additions))
+    finally:
+        executor.shutdown(wait=True,cancel_futures=True)
+    publication(data)
     return data
 
 
 def check_chronic_outcomes(s):
     r=s['report']; title=s['title']; ids={q['id'] for q in s['steps']}
     assert not (r.get('adjustment_assessment') or {}).get('conflicts'),(title,'Unexpected conflict in the synthetic stressor timeline')
+    if title.startswith('PMDD · ') and ' exposure ' in title:
+        source,expected=title.removeprefix('PMDD · ').split(' exposure ')
+        assert r['menstrual_exclusions']['details'][source]['exposure']==expected,(title,'Menstrual exposure must be captured through the live shared control')
+    if title.startswith('PMDD review · ') and any(source+' ' in title for source in ('substance','medication','medical')):
+        source=title.removeprefix('PMDD review · ').split()[0]
+        assert r['menstrual_exclusions']['details'][source]['exposure']=='YES',(title,'Review must match a recorded positive menstrual exposure')
     if title.startswith('PDD review · ') and title.endswith(' causal alternative'):
         source=title.removeprefix('PDD review · ').removesuffix(' causal alternative')
         row=s['after']['report']['chronic_exclusions']['details'][source]
@@ -162,4 +267,5 @@ def check_chronic_outcomes(s):
 
 
 if __name__=='__main__':
-    asyncio.run(verify())
+    import sys
+    asyncio.run(verify(extend='--extend' in sys.argv,option_coverage='--no-options' not in sys.argv))

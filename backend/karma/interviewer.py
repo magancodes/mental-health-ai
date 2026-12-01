@@ -1060,6 +1060,11 @@ async def _normalize_current_only(
         chronic_impact=result.get("chronic_impact"),
         adjustment_details=result.get("adjustment_details"),
         chronic_exposure=result.get("chronic_exposure"),
+        menstrual_timing=result.get("menstrual_timing"),
+        menstrual_symptoms=result.get("menstrual_symptoms"),
+        menstrual_impact=result.get("menstrual_impact"),
+        menstrual_comparison=result.get("menstrual_comparison"),
+        menstrual_exposure=result.get("menstrual_exposure"),
     )
     _record_safety_from_normalized(session, qid, normalized)
     session.update_clinical_state()

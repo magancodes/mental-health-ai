@@ -38,8 +38,15 @@ Hard rules:
 
 def _look_for(spec: QuestionSpec) -> str:
     """What the model should attend to for this clinical feature."""
+    if (spec.metadata.get("period_form") or {}).get("kind") == "menstrual_timing":
+        return "Assess only the exact timing described in this versioned question and its detailed options. Broad screening answers never establish the stricter timing finding. Preserve uncertainty and the distinction between onset and worsening."
     feature = spec.feature.split("__")[-1]
     hints = {
+        "menstrual_screen_applicable": "Assess whether the patient has had menstrual periods within the past year. YES includes irregular periods. An explicit no or never having periods is NO. Unclear, declined or unaddressed applicability is UNSURE. Do not infer applicability from age, sex, gender or mood symptoms.",
+        "premenstrual_worsening_screen": "Assess repeated worsening before menstruation only. Do not infer this from having periods, ordinary mood symptoms, or a diagnosis label. Unclear timing or recurrence is UNSURE. This is a screen, not a PMDD diagnosis.",
+        "premenstrual_improvement_screen": "Assess improvement soon after menstruation begins. Do not infer improvement from premenstrual worsening alone. Unclear timing is UNSURE.",
+        "postmenstrual_reduction_screen": "Assess whether symptoms are mostly gone or much milder in the week after the period, exactly as asked. This screening answer does not establish a formal minimal-symptom interval or exclude an underlying disorder.",
+        "premenstrual_recurrence_screen": "Assess whether this same pattern occurs most months. Do not infer this from one cycle or establish a previous-year criterion that was not asked.",
         "chronic_mood_frequency": (
             "Assess a sustained mood pattern over time, not just the worst days or a brief recent episode. "
             "YES requires most of the day AND more days than not throughout the reported period. "
@@ -235,6 +242,34 @@ def _normalized_schema_for(spec: QuestionSpec) -> dict[str, Any]:
 
 
 def build_normalize_json_schema(spec: QuestionSpec) -> dict[str, Any]:
+    form = spec.metadata.get("period_form") or {}
+    if form.get("kind") in {"shared_exposure","menstrual_exposure_details"}:
+        from .menstrual_exclusions import field_schema
+        base=spec.model_copy(update={"text":form.get("base_form",{}).get("question",spec.text) if form.get("base_form") else spec.text,
+            "metadata":{**spec.metadata,"period_form":form.get("base_form")}})
+        schema=build_normalize_json_schema(base)
+        schema["schema"]["properties"]["menstrual_exposure"]=field_schema(form)
+        schema["schema"]["required"].append("menstrual_exposure")
+        return schema
+    if form.get("kind") == "menstrual_comparison":
+        from .menstrual_differentiation import field_schema
+        schema = build_normalize_json_schema(spec.model_copy(update={"metadata":{**spec.metadata,"period_form":None}}))
+        schema["schema"]["properties"]["menstrual_comparison"] = field_schema(form)
+        schema["schema"]["required"].append("menstrual_comparison")
+        return schema
+    if form.get("kind") == "shared_impact":
+        from .menstrual_symptoms import primary_spec
+        from .menstrual_impact import field_schema
+        schema = build_normalize_json_schema(primary_spec(spec, form))
+        schema["schema"]["properties"]["menstrual_impact"] = field_schema(form)
+        schema["schema"]["required"].append("menstrual_impact")
+        return schema
+    if form.get("kind") == "shared_symptoms":
+        from .menstrual_symptoms import primary_spec, field_schema
+        schema = build_normalize_json_schema(primary_spec(spec, form))
+        schema["schema"]["properties"]["menstrual_symptoms"] = field_schema(form)
+        schema["schema"]["required"].append("menstrual_symptoms")
+        return schema
     """
     OpenAI-compatible json_schema wrapper so the model can only emit allowed values.
     """
@@ -262,7 +297,11 @@ def build_normalize_json_schema(spec: QuestionSpec) -> dict[str, Any]:
         schema["schema"]["required"].append("details")
     if spec.metadata.get("period_form"):
         form = spec.metadata["period_form"]
-        if form.get("kind") in {"adjustment","exposure"}:
+        if form.get("kind") == "menstrual_timing":
+            from .menstrual_timing import timing_schema
+            schema["schema"]["properties"]["menstrual_timing"] = timing_schema(spec.id)
+            schema["schema"]["required"].append("menstrual_timing")
+        elif form.get("kind") in {"adjustment","exposure"}:
             from .adjustment import details_schema
             key="chronic_exposure" if form["kind"]=="exposure" else "adjustment_details"
             schema_form={**form,"fields":[f for f in form["fields"] if f["id"]!="episode"]}
@@ -285,8 +324,48 @@ def build_normalize_json_schema(spec: QuestionSpec) -> dict[str, Any]:
 
 
 def _kind_instructions(spec: QuestionSpec) -> str:
+    form = spec.metadata.get("period_form") or {}
+    if form.get("kind") in {"shared_exposure","menstrual_exposure_details"}:
+        base=spec.model_copy(update={"metadata":{**spec.metadata,"period_form":form.get("base_form")}})
+        return (_kind_instructions(base)+" Separately return menstrual_exposure only for the fields shown, with contiguous verbatim quotes. "
+            "Attribute these findings to the menstrual symptom pattern; episode/chronic exposure does not establish menstrual overlap or causation. "
+            "Reuse displayed records only when the patient attributes them to that pattern; do not invent names, dates or clinician decisions. "
+            "A bare yes/no is ambiguous when multiple contexts are shown. Unknown relationship is UNSURE. Additional details must be verbatim.")
+    if form.get("kind") == "menstrual_comparison":
+        return ("Return menstrual_comparison only for the fields shown, using each field's allowed values and contiguous verbatim evidence. "
+            "A symptom being milder in the week after menses does NOT establish its absence throughout the rest of the cycle. "
+            "Persistent symptoms and additional premenstrual worsening are separate findings. Separate outside-window episodes do not establish PME. "
+            "For period-relation questions, refer only to the particular depressive, activation or chronic period already assessed; dates, duration or a historical label alone do not establish cycle independence. "
+            "Unavailable menstrual timing remains NO_TIMING/UNSURE, never independent or confined. Do not infer an underlying diagnosis, PMDD, PME or causal exclusions. "
+            "Unqualified yes/no is ambiguous for the alternative period descriptions and remains UNSURE. Multi-symptom comparison fields require explicit symptom and whole-cycle attribution. normalized is only RECORDED.")
+    if form.get("kind") == "shared_impact":
+        from .menstrual_symptoms import primary_spec
+        base = _kind_instructions(primary_spec(spec, form)) if form.get("base_form") else "This turn only clarifies menstrual attribution; the earlier episode and chronic answers must remain unchanged."
+        return (base + " Separately return menstrual_impact for the requested functioning or distress field, using only its allowed options. "
+            "Each finding requires its own verbatim quote linking the impact to premenstrual symptoms. Clinically significant interference or significant emotional distress qualifies; noticeable difficulties without significant interference and mild distress do not. "
+            "Never infer impact from symptom number or severity alone, or copy episode/chronic impact into the menstrual field. A bare yes/no or 'both' is ambiguous with multiple contexts. "
+            "On a single menstrual-only clarification question, a direct yes/no can answer the explicitly significant, symptom-attributed question. Unaddressed evidence stays uncertain. This does not establish PMDD or PME.")
+    if form.get("kind") == "shared_symptoms":
+        from .menstrual_symptoms import primary_spec
+        base = _kind_instructions(primary_spec(spec, form)) if form.get("base_form") else "There is no episode finding on this turn; normalized summarizes only the menstrual fields."
+        return (base + " Separately return menstrual_symptoms for each requested domain. Allowed values: CONFINED_TO_WINDOW (qualifying symptom confined to the premenstrual/early-menstrual window, minimal throughout the rest of the cycle), PERSISTENT_WORSENING (clinically important throughout the rest of the cycle and worse premenstrually), CYCLICAL (qualifying final-week symptom, minimal/absent afterward only), PERSISTS (qualifying final-week symptom, still significant afterward), AFTER_UNCLEAR (qualifying final-week symptom, postmenstrual course unclear), ABSENT (absent/below the described criterion level), UNCERTAIN. "
+            "Each field needs its own contiguous verbatim quote explicitly naming the symptom and menstrual window. Marked affective symptoms require marked severity; mild mood changes are insufficient. "
+            "Appetite includes marked appetite change, overeating or specific food cravings; physical complaints form ONE domain. Do not count guilt, suicidal thoughts or psychomotor changes as extra PMDD domains. "
+            "Keep episode, chronic and premenstrual findings independent. With multiple contexts or symptoms, an unqualified yes or 'both' is uncertain. On a single menstrual-only symptom question, a direct yes can affirm the described symptom in that question's final-week window, but leaves postmenstrual course unclear. Never copy menstrual-only evidence into normalized, episode details or chronic_features. "
+            "Record only this question's fields. Timing alone, five symptoms alone, or an existing diagnosis does not establish PMDD or PME.")
+    if (spec.metadata.get("period_form") or {}).get("kind") == "menstrual_timing":
+        from .menstrual_timing import ITEMS
+        choices = "; ".join(f"{value}: {label}" for label, value, _ in ITEMS[spec.id]["options"])
+        return ("Capture ONLY this question's retrospective menstrual timing in menstrual_timing.value and menstrual_timing.evidence. "
+            "Use a verbatim contiguous quote. Options: " + choices + ". "
+            "Unclear timing is UNSURE. A bare yes/no to a when/which-description question is insufficient. "
+            "Before a period does not establish the final week; soon does not establish a few days; milder does not establish minimal; a pattern described only for a few recent months does not establish the previous-year pattern. The current PM04 question supplies the previous-year window, so a direct majority-of-cycles answer need not repeat that window. "
+            "Do not infer other timing fields, symptom counts, PMDD or PME. Distinguish onset from worsening of existing symptoms. "
+            "normalized is only the broad screening answer; the detailed finding supplies the exact timing criterion.")
     if (spec.metadata.get("period_form") or {}).get("kind")=="exposure":
-        return "Normalize ONLY the particular depressive-period exposure into normalized. Separately return chronic_exposure.exposure and chronic_exposure.timeline with verbatim period-specific quotes. Unknown attribution stays UNSURE; never infer causation, chronic exposure from episode exposure, or an absence from silence."
+        subject="activation" if spec.metadata.get("episode_scope")=="assessed_activation" else "depressive"
+        chronic=" Separately return chronic_exposure.exposure and chronic_exposure.timeline with verbatim period-specific quotes." if any(f['id']!='episode' for f in form['fields']) else " Return an empty chronic_exposure object; no chronic context is being asked."
+        return f"Normalize ONLY the particular {subject}-period exposure into normalized."+chronic+" Unknown attribution stays UNSURE; never infer causation, chronic exposure from episode exposure, or an absence from silence."
     if spec.id in {"ST02","ST04"}:
         return ("Preserve the patient's stressor timeline verbatim. Return adjustment_details for explicitly provided fields, "
             "each with a verbatim evidence quote. Never invent dates, estimate onset from a stressor mention, or infer causality. "
@@ -841,6 +920,60 @@ def _guard_activation_period(spec: QuestionSpec, normalized: Any, reply: str, ev
 
 
 def parse_normalize_payload(spec: QuestionSpec, data: Any, reply: str) -> dict[str, Any]:
+    form = spec.metadata.get("period_form") or {}
+    if form.get("kind") in {"shared_exposure","menstrual_exposure_details"}:
+        from .menstrual_exclusions import validate_findings
+        data=data if isinstance(data,dict) else {}
+        if form.get("base_form"):
+            base=spec.model_copy(update={"metadata":{**spec.metadata,"period_form":form["base_form"]}})
+            result=parse_normalize_payload(base,data,reply)
+            if not re.search(r'particular|episode|assessed.*period|activation.period|depressive.period|low.mood.period',result.get('evidence',''),re.I):
+                result['normalized']='UNSURE'
+            result['chronic_exposure']={k:v for k,v in result.get('chronic_exposure',{}).items() if re.search(r'longer.term|chronic',v.get('evidence',''),re.I)}
+        else:
+            result={"question_id":spec.id,"normalized":form.get("primary_value") or data.get('normalized') or 'UNSURE',"evidence":form.get('primary_evidence') or reply}
+        findings=validate_findings(form,data.get('menstrual_exposure'),reply)
+        if spec.id.endswith('_PM'):
+            result['normalized']=findings.get('exposure',{}).get('value') or reply
+        result['menstrual_exposure']=findings
+        return result
+    if form.get("kind") == "menstrual_comparison":
+        from .menstrual_differentiation import validate_findings
+        findings = validate_findings(form,data.get("menstrual_comparison") if isinstance(data,dict) else None,reply)
+        return {"question_id":spec.id,"normalized":"RECORDED","evidence":reply,"menstrual_comparison":findings}
+    if form.get("kind") == "shared_impact":
+        from .menstrual_symptoms import primary_spec
+        from .menstrual_impact import validate_findings
+        if form.get("base_form"):
+            result = parse_normalize_payload(primary_spec(spec, form), data, reply)
+            quote = result.get("evidence", "")
+            if result["normalized"] not in {"UNCERTAIN", "UNSURE"} and not re.search(r"particular|episode|assessed|selected.*period|low.mood period", quote, re.I):
+                result["normalized"] = "UNCERTAIN" if spec.id=="F07" else "UNSURE"
+            result["chronic_impact"] = {k:v for k,v in result.get("chronic_impact", {}).items()
+                if re.search(r"longer.term|chronic|throughout|over the years", v.get("evidence", ""), re.I)}
+        else:
+            result = {"question_id":spec.id,"normalized":form["primary_value"],"evidence":form["primary_evidence"]}
+        result["menstrual_impact"] = validate_findings(form, data.get("menstrual_impact") if isinstance(data,dict) else None, reply)
+        return result
+    if form.get("kind") == "shared_symptoms":
+        from .menstrual_symptoms import primary_spec, validate_findings, primary_value
+        result = (parse_normalize_payload(primary_spec(spec, form), data, reply) if form.get("base_form")
+            else {"question_id": spec.id, "normalized": "UNCERTAIN", "evidence": ""})
+        findings = validate_findings(form, data.get("menstrual_symptoms") if isinstance(data, dict) else None, reply)
+        if form.get("base_form"):
+            quote = result.get("evidence", "")
+            if result["normalized"] in {"PRESENT", "ABSENT"} and not re.search(r"particular|episode|assessed|selected.*period|low.mood period|high.energy.*period", quote, re.I):
+                result["normalized"] = "UNCERTAIN"
+                result["details"] = {}
+            if spec.id.startswith("D") and result["normalized"] == "PRESENT" and not re.search(r"(?:nearly |almost )?every day|daily", quote, re.I):
+                result["normalized"] = "UNCERTAIN"
+            result["chronic_features"] = {k:v for k,v in result.get("chronic_features", {}).items()
+                if re.search(r"longer.term|chronic|throughout|over the years", v.get("evidence", ""), re.I)}
+        else:
+            result["normalized"] = primary_value(findings)
+            result["evidence"] = next((v["evidence"] for v in findings.values() if v["evidence"]), "")
+        result["menstrual_symptoms"] = findings
+        return result
     """
     Structured-output parsing: coerce normalized into allowed values and
     bind evidence to a verbatim patient quote.
@@ -912,7 +1045,12 @@ def parse_normalize_payload(spec: QuestionSpec, data: Any, reply: str) -> dict[s
         result["normalized"] = guard_reported_pattern(result["normalized"],evidence)
     if spec.metadata.get("period_form"):
         form = spec.metadata["period_form"]
-        if form.get("kind") in {"adjustment","exposure"}:
+        if form.get("kind") == "menstrual_timing":
+            from .menstrual_timing import normalize_finding, broad_value
+            result["menstrual_timing"] = normalize_finding(spec.id, payload.get("menstrual_timing"), reply)
+            result["normalized"] = broad_value(spec.id, result["menstrual_timing"])
+            result["evidence"] = result["menstrual_timing"]["evidence"]
+        elif form.get("kind") in {"adjustment","exposure"}:
             from .adjustment import validate_details
             key="chronic_exposure" if form["kind"]=="exposure" else "adjustment_details"
             schema_form={**form,"fields":[f for f in form["fields"] if f["id"]!="episode"]}

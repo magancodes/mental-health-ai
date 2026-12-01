@@ -85,6 +85,9 @@ def simple_impression(session: Session) -> tuple[str, str]:
     """Working label for caseload / headers — prefers Mood MVP rule-engine primary."""
     from karma.mood_rules import _DIRECTION_LABELS
 
+    formulation=(session.diagnosis_report or {}).get("consolidated_formulation") or {}
+    if formulation.get("includes_menstrual_finding") and session.safety_disposition != "urgent_stop" and not session.safety_triggered:
+        return formulation["summary"], "Consolidated provisional screening findings — clinician verification required."
     if session.diagnosis and session.diagnosis != "None":
         dx = _DIRECTION_LABELS.get(session.diagnosis, session.diagnosis)
         if session.diagnosis == "Bipolar II" and (session.diagnosis_report or {}).get("episode_classification"):

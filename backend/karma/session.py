@@ -99,7 +99,7 @@ class Session:
 
     def unanswered(self, ids: list[str] | None = None) -> list[str]:
         want = ids if ids is not None else list(MVP_QUESTIONS)
-        return [qid for qid in want if not is_answered(self.answers, qid)]
+        return [qid for qid in want if not is_answered(self.answers, qid, mood_route_version=self.mood_route_version)]
 
     def record_question_shown(self, qid: str | None) -> None:
         """Append qid the first time it is presented to the patient."""
@@ -170,6 +170,11 @@ class Session:
         chronic_impact: dict[str, Any] | None = None,
         adjustment_details: dict[str, Any] | None = None,
         chronic_exposure: dict[str, Any] | None = None,
+        menstrual_timing: dict[str, Any] | None = None,
+        menstrual_symptoms: dict[str, Any] | None = None,
+        menstrual_impact: dict[str, Any] | None = None,
+        menstrual_comparison: dict[str, Any] | None = None,
+        menstrual_exposure: dict[str, Any] | None = None,
     ) -> None:
         """
         Persist exactly one question's normalized result.
@@ -179,6 +184,9 @@ class Session:
         if question_id not in MVP_QUESTIONS:
             raise KeyError(f"Unknown Mood MVP question: {question_id}")
         spec = MVP_QUESTIONS[question_id]
+        from .chronic_features import period_answer_form, validate_features, context_hash
+        form = period_answer_form(question_id, self.answers, self.mood_route_version, self.patient_age)
+        previous_answer = dict(self.answers.get(question_id) or {})
         if question_id == "AGE01":
             from .demographics import age_years
             self.patient_age = age_years(normalized)
@@ -199,6 +207,8 @@ class Session:
             "feature": feature or spec.feature,
             "asked": asked or spec.text,
         }
+        if form and form.get("kind") in {"shared_impact","shared_exposure"} and form.get("preserve_primary"):
+            self.answers[question_id] = previous_answer
         if question_id == "PDD01":
             from .mood_mvp_questions import patient_facing_text
             self.answers[question_id]["asked"] = asked or patient_facing_text(question_id, patient_age=self.patient_age)
@@ -227,11 +237,68 @@ class Session:
             from .chronic_duration import reference_date
             self.answers[question_id]["stressor_parent_hash"] = parent_hash(self.answers,question_id)
             self.answers[question_id]["stressor_reference_date"] = reference_date()
-        from .chronic_features import period_answer_form, validate_features, context_hash
-        form = period_answer_form(question_id, self.answers, self.mood_route_version, self.patient_age)
         if form:
-            self.answers[question_id]["period_answer_text"] = raw or evidence
-            if form.get("kind") == "exposure":
+            if not form.get("preserve_primary"):
+                self.answers[question_id]["period_answer_text"] = raw or evidence
+            if form.get("kind") in {"shared_exposure","menstrual_exposure_details"}:
+                from .menstrual_exclusions import parse_selection,validate_findings
+                selected=parse_selection(form,raw or evidence)
+                self.answers[question_id]['menstrual_exposure']=(selected['menstrual_exposure'] if selected else validate_findings(form,menstrual_exposure,raw or evidence))
+                self.answers[question_id]['menstrual_exposure_context_hash']=form['context_hash']
+                if form.get('base_form',{}):
+                    if form['base_form'].get('kind')=='exposure':
+                        from .chronic_exclusions import validate_exposure
+                        self.answers[question_id]['chronic_exposure']=selected.get('chronic_exposure',{}) if selected else validate_exposure(form['base_form'],chronic_exposure,raw or evidence)
+                        self.answers[question_id]['chronic_exposure_context_hash']=context_hash(self.answers)
+                if form.get('kind')=='menstrual_exposure_details':
+                    self.answers[question_id]['menstrual_reused_records']=[f['reference'] for f in form['fields'] if f.get('reference')]
+            elif form.get("kind") == "menstrual_comparison":
+                from .menstrual_differentiation import parse_selection, validate_findings, parent_hash as comparison_hash
+                selected = parse_selection(form,raw or evidence)
+                self.answers[question_id]["menstrual_comparison"] = (selected["menstrual_comparison"] if selected
+                    else validate_findings(form,menstrual_comparison,raw or evidence))
+                self.answers[question_id]["menstrual_comparison_context_hash"] = comparison_hash(self.answers,question_id)
+                self.answers[question_id]["asked"] = asked or form["question"]
+                self.answers[question_id]["value"] = "RECORDED"
+            elif form.get("kind") == "shared_impact":
+                from .menstrual_impact import validate_findings, parse_selection, context_hash as impact_hash
+                selected = parse_selection(form, raw or evidence)
+                self.answers[question_id]["menstrual_impact"] = (selected["menstrual_impact"] if selected
+                    else validate_findings(form, menstrual_impact, raw or evidence))
+                self.answers[question_id]["menstrual_impact_context_hash"] = impact_hash(self.answers)
+                self.answers[question_id]["menstrual_impact_question"] = asked or form["question"]
+                self.answers[question_id]["menstrual_impact_answer_text"] = raw or evidence
+                base = form.get("base_form")
+                if base and not base.get("synthetic_primary"):
+                    from .chronic_impact import validate_impact
+                    self.answers[question_id]["chronic_impact"] = validate_impact(base, chronic_impact, raw or evidence)
+                    self.answers[question_id]["chronic_impact_context_hash"] = base["context_hash"]
+                if not form.get("preserve_primary"):
+                    self.answers[question_id]["asked"] = asked or form["question"]
+            elif form.get("kind") == "shared_symptoms":
+                from .menstrual_symptoms import validate_findings, context_hash as menstrual_hash, parse_shared_selection
+                selected = parse_shared_selection(form, raw or evidence)
+                self.answers[question_id]["menstrual_symptoms"] = (selected["menstrual_symptoms"] if selected
+                    else validate_findings(form, menstrual_symptoms, raw or evidence))
+                self.answers[question_id]["menstrual_symptom_context_hash"] = menstrual_hash(self.answers)
+                self.answers[question_id]["asked"] = asked or form["question"]
+                base = form.get("base_form")
+                if base and not base.get("synthetic_primary"):
+                    self.answers[question_id]["chronic_features"] = validate_features(base, chronic_features, raw or evidence)
+                    self.answers[question_id]["chronic_context_hash"] = context_hash(self.answers)
+            elif form.get("kind") == "menstrual_timing":
+                from .menstrual_timing import normalize_finding, parse_timing_selection, broad_value
+                reply = raw or evidence
+                selected = parse_timing_selection(form, reply)
+                finding = selected["menstrual_timing"] if selected else normalize_finding(question_id, menstrual_timing, reply)
+                self.answers[question_id]["menstrual_timing"] = finding
+                self.answers[question_id]["menstrual_timing_context_hash"] = form["context_hash"]
+                self.answers[question_id]["value"] = broad_value(question_id, finding)
+                self.answers[question_id]["asked"] = asked or form["question"]
+                if question_id == "PM04":
+                    from .chronic_duration import reference_date
+                    self.answers[question_id]["menstrual_timing_reference_date"] = reference_date()
+            elif form.get("kind") == "exposure":
                 from .chronic_exclusions import validate_exposure
                 self.answers[question_id]["chronic_exposure"]=validate_exposure(form,chronic_exposure,raw or evidence)
                 self.answers[question_id]["chronic_exposure_context_hash"]=context_hash(self.answers)
@@ -245,6 +312,9 @@ class Session:
             elif form.get("kind") != "course":
                 self.answers[question_id]["chronic_features"] = validate_features(form, chronic_features, raw or evidence)
                 self.answers[question_id]["chronic_context_hash"] = context_hash(self.answers)
+        if spec.metadata.get('episode_scope')=='menstrual_pattern':
+            from .menstrual_exclusions import context_hash as menstrual_context_hash
+            self.answers[question_id]['menstrual_exposure_context_hash']=menstrual_context_hash(self.answers,spec.metadata['base_question_id'])
         from .depressive_details import parent_id, chip_details, validate_details, parent_hash
         from .mood_mvp_questions import chip_normalized_value
         parent = parent_id(question_id)

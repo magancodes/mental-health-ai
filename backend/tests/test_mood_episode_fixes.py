@@ -94,10 +94,19 @@ class MoodEpisodeFixesTests(unittest.TestCase):
         self.assertEqual(restored.mood_assessment()['remission_assessment']['duration'],'A few months')
         self.assertEqual(restored.answers,s.answers)
 
-    @unittest.expectedFailure
-    def test_open_issue_current_full_mania_precedes_current_full_depression(self):
+    def test_current_full_mania_precedes_current_full_depression(self):
         s=mania_session(B23='CURRENT',D01='PRESENT',D02='PRESENT',D21='CURRENT')
-        self.assertEqual(s.mood_assessment()['episode_classification']['type'],'manic')
+        original=deepcopy(s.answers)
+        report=s.mood_assessment()
+        self.assertEqual(report['episode_classification']['type'],'manic')
+        self.assertEqual(report['episode_classification']['temporal_status'],'current')
+        self.assertEqual(report['episode_classification']['reason'],'current_mania_precedes_current_depression')
+        self.assertEqual(report['primary'],'Bipolar I')
+        self.assertTrue(report['criteria']['major_depressive_episode']['symptom_met'])
+        self.assertEqual(report['episode_context']['depression_timing'],'current')
+        self.assertEqual(report['anxious_distress']['episode_scope'],'assessed_activation')
+        self.assertEqual(report['mixed_features']['episode_scope'],'assessed_activation')
+        self.assertEqual(s.answers,original)
 
 
 class RemissionApiTests(unittest.IsolatedAsyncioTestCase):

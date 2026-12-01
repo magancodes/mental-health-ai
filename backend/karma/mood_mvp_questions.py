@@ -502,7 +502,20 @@ PDD_IMPACT_ROUTE = "pdd_chronic_impact_v1"
 PDD_COURSE_ROUTE = "pdd_mde_course_v1"
 PDD_RESULT_ROUTE = "pdd_result_adjustment_v1"
 PDD_REVIEW_ROUTE = "pdd_chronic_review_v1"
-PDD_RESULT_ROUTES = {PDD_RESULT_ROUTE, PDD_REVIEW_ROUTE}
+PMDD_INTAKE_ROUTE = "pmdd_intake_v1"
+PMDD_TIMING_ROUTE = "pmdd_timing_v1"
+PMDD_SYMPTOM_ROUTE = "pmdd_shared_symptoms_v1"
+PMDD_IMPACT_ROUTE = "pmdd_shared_impact_v1"
+PMDD_DIFFERENTIATION_ROUTE = "pmdd_differentiation_v1"
+PMDD_EXCLUSIONS_ROUTE = "pmdd_menstrual_exclusions_v1"
+PMDD_EXCLUSIONS_ROUTES = {PMDD_EXCLUSIONS_ROUTE}
+PMDD_DIFFERENTIATION_ROUTES = {PMDD_DIFFERENTIATION_ROUTE,*PMDD_EXCLUSIONS_ROUTES}
+PMDD_IMPACT_ROUTES = {PMDD_IMPACT_ROUTE, *PMDD_DIFFERENTIATION_ROUTES}
+PMDD_SYMPTOM_ROUTES = {PMDD_SYMPTOM_ROUTE, *PMDD_IMPACT_ROUTES}
+PMDD_TIMING_ROUTES = {PMDD_TIMING_ROUTE, *PMDD_SYMPTOM_ROUTES}
+PMDD_INTAKE_ROUTES = {PMDD_INTAKE_ROUTE, *PMDD_TIMING_ROUTES}
+PDD_REVIEW_ROUTES = {PDD_REVIEW_ROUTE, *PMDD_INTAKE_ROUTES}
+PDD_RESULT_ROUTES = {PDD_RESULT_ROUTE, *PDD_REVIEW_ROUTES}
 PDD_COURSE_ROUTES = {PDD_COURSE_ROUTE, *PDD_RESULT_ROUTES}
 PDD_IMPACT_ROUTES = {PDD_IMPACT_ROUTE, *PDD_COURSE_ROUTES}
 PDD_GAPS_ROUTES = {PDD_GAPS_ROUTE, *PDD_IMPACT_ROUTES}
@@ -510,7 +523,7 @@ PDD_FEATURES_ROUTES = {PDD_FEATURES_ROUTE, *PDD_GAPS_ROUTES}
 PDD_DURATION_ROUTES = {PDD_DURATION_ROUTE, *PDD_FEATURES_ROUTES}
 PDD_FREQUENCY_ROUTES = {PDD_FREQUENCY_ROUTE, *PDD_DURATION_ROUTES}
 MOOD_EPISODE_ROUTES = {MOOD_EPISODE_ROUTE, *PDD_FREQUENCY_ROUTES}
-CURRENT_MOOD_ROUTE = PDD_REVIEW_ROUTE
+CURRENT_MOOD_ROUTE = PMDD_EXCLUSIONS_ROUTE
 MDD_CONTEXT_ROUTES = {MDD_CONTEXT_ROUTE, *MOOD_EPISODE_ROUTES}
 MDD_DETAILS_ROUTES = {MDD_DETAILS_ROUTE, *MDD_CONTEXT_ROUTES}
 MDD_DISTRESS_ROUTES = {MDD_DISTRESS_ROUTE, *MDD_DETAILS_ROUTES}
@@ -800,11 +813,12 @@ PSYCHOSIS_QUESTIONS: dict[str, QuestionSpec] = {
     ),
 }
 
-CAUSAL_SCOPES = ("assessed_activation", "assessed_depression")
+CAUSAL_SCOPES = ("assessed_activation", "assessed_depression", "menstrual_pattern")
 SCOPED_RULE_OUT_QUESTIONS: dict[str, QuestionSpec] = {}
 for _scope, _suffix, _period in (
     ("assessed_activation", "ACT", "the particular high-energy or irritable period"),
     ("assessed_depression", "DEP", "the particular low-mood period"),
+    ("menstrual_pattern", "PM", "the menstrual symptom pattern"),
 ):
     for _base_id, _base_spec in RULE_OUT_QUESTIONS.items():
         _instance_id = f"{_base_id}_{_suffix}"
@@ -826,6 +840,45 @@ for _suffix, _period in (("ACT", "high-energy or irritable"), ("DEP", "low-mood"
         SCOPED_RULE_OUT_QUESTIONS[_instance_id] = SCOPED_RULE_OUT_QUESTIONS[_instance_id].model_copy(update={
             "text": f"Thinking about the particular {_period} period we discussed, {_wording[0].lower()}{_wording[1:]}",
         })
+
+for _base_id, _wording in {'SUB01': 'During the menstrual symptom pattern, was there alcohol or other substance exposure?',
+ 'SUB05': 'Which substances were used, and when? Describe only details not already recorded for the '
+          'menstrual pattern.',
+ 'SUB02': 'Did the menstrual symptom pattern begin before or after the substance exposure or change?',
+ 'SUB03': 'Did a similar menstrual symptom pattern occur during cycles without this substance exposure?',
+ 'SUB04': 'If the substance was previously reduced or stopped, what happened to the menstrual symptom '
+          'pattern? Do not change substance use for this assessment.',
+ 'SUB06': 'After that reduction or cessation, did the menstrual pattern persist beyond the expected '
+          'substance effects? Choose not sure if this needs clinical interpretation.',
+ 'MED01': 'During the menstrual symptom pattern, was there medication use or a medication change, including '
+          'hormonal medicines?',
+ 'MED05': 'Which medications and changes overlapped the menstrual pattern, and when? Add only details not '
+          'already recorded.',
+ 'MED02': 'Did the menstrual symptom pattern begin after a medication change?',
+ 'MED07': 'Did the menstrual symptom pattern begin before or after the medication use or change?',
+ 'MED03': 'If medication was previously reduced, changed or stopped, what happened to the menstrual symptom '
+          'pattern? Do not change prescribed medication for this assessment.',
+ 'MED04': 'Did a similar menstrual symptom pattern occur during cycles without this medication exposure or '
+          'change?',
+ 'MED06': 'After that change or cessation, did the menstrual pattern persist beyond the expected medication '
+          'effects? Choose not sure if this needs clinical interpretation.',
+ 'MEDC01': 'During the menstrual symptom pattern, was there a medical, endocrine, neurological or '
+           'menopause-transition condition that needs assessment?',
+ 'MEDC06': 'Which conditions and dates overlapped the menstrual pattern? Add only details not already '
+           'recorded.',
+ 'MEDC02': 'During the menstrual pattern, were there thyroid, hormonal, endocrine, menopause-transition or '
+           'other significant medical conditions?',
+ 'MEDC03': 'During the menstrual pattern, were there new neurological symptoms such as confusion, fainting, '
+           'seizures or weakness?',
+ 'MEDC07': 'Did the menstrual symptom pattern begin before or after the medical condition?',
+ 'MEDC10': 'Was that medical condition treated during the menstrual pattern?',
+ 'MEDC04': 'Did treatment of the medical condition change the menstrual symptom pattern?',
+ 'MEDC11': 'Did the medical condition improve or resolve during the period assessed?',
+ 'MEDC08': 'Did the menstrual symptom pattern persist after the condition improved or resolved?',
+ 'MEDC05': 'Was this the first menstrual symptom pattern of this kind in your life?',
+ 'MEDC09': 'Did a similar menstrual symptom pattern occur during cycles without that medical condition?'}.items():
+    _instance_id = _base_id+"_PM"
+    SCOPED_RULE_OUT_QUESTIONS[_instance_id] = SCOPED_RULE_OUT_QUESTIONS[_instance_id].model_copy(update={"text":_wording})
 
 EPISODE_END_QUESTIONS = {
     qid: _make_spec(
@@ -973,7 +1026,42 @@ REMISSION_QUESTIONS["REM01"] = REMISSION_QUESTIONS["REM01"].model_copy(update={"
     "Thinking about recovery from the particular high-energy or irritable period we discussed: "
     + REMISSION_QUESTIONS["REM01"].text})
 
+# Screening evidence only: these questions do not establish PMDD criteria.
+PREMENSTRUAL_QUESTIONS: dict[str, QuestionSpec] = {
+    qid: _make_spec(
+        qid, block=QuestionBlock.RULE_OUT, answer_kind=AnswerKind.TRI_STATE,
+        allowed_values=TRI_STATE_VALUES, feature=feature,
+        gate=qid in {"PM00", "PM01"}, metadata={"premenstrual_screen": True},
+    )
+    for qid, feature in (
+        ("PM00", "menstrual_screen_applicable"),
+        ("PM01", "premenstrual_worsening_screen"),
+        ("PM02", "premenstrual_improvement_screen"),
+        ("PM03", "postmenstrual_reduction_screen"),
+        ("PM04", "premenstrual_recurrence_screen"),
+    )
+}
+
+
+MENSTRUAL_SYMPTOM_QUESTIONS = {
+    qid: _make_spec(qid, block=QuestionBlock.RULE_OUT, answer_kind=AnswerKind.SYMPTOM,
+        feature=feature, allowed_values=SYMPTOM_VALUES, metadata={"menstrual_symptom": True})
+    for qid, feature in (("PM05", "premenstrual_lability"), ("PM06", "premenstrual_overwhelmed"),
+                         ("PM07", "premenstrual_physical"), ("PM_REVIEW", "premenstrual_scope_review"))
+}
+
+MENSTRUAL_COMPARISON_QUESTIONS = {
+    qid: _make_spec(qid,block=QuestionBlock.RULE_OUT,answer_kind=AnswerKind.FREE_TEXT,
+        feature=feature,metadata={"menstrual_comparison":True})
+    for qid,feature in (("PM_COMPARE","outside_window_mood_comparison"),
+        ("PM_DEP_REL","depressive_period_cycle_relation"),("PM_ACT_REL","activation_period_cycle_relation"),
+        ("PM_CHRONIC_REL","chronic_pattern_cycle_relation"))
+}
+
 MVP_QUESTIONS: dict[str, QuestionSpec] = {
+    **MENSTRUAL_COMPARISON_QUESTIONS,
+    **MENSTRUAL_SYMPTOM_QUESTIONS,
+    **PREMENSTRUAL_QUESTIONS,
     "AGE01": _make_spec("AGE01",block=QuestionBlock.ENTRY,answer_kind=AnswerKind.FREE_TEXT,
         feature="assessment_age_years",metadata={"value_type":"age_years"}),
     **{qid: _make_spec(qid, block=QuestionBlock.DEPRESSION,
@@ -1204,7 +1292,7 @@ SOFT_PATIENT_ASK: dict[str, str] = {
 
 def patient_facing_text(qid: str, *, lifetime_mania_period: bool = False, patient_age: int | None = None, answers=None, mood_route_version=None) -> str:
     """What the patient hears for an MVP question id."""
-    if qid=="P03" and mood_route_version==PDD_REVIEW_ROUTE and answers is not None:
+    if qid=="P03" and mood_route_version in PDD_REVIEW_ROUTES and answers is not None:
         from .chronic_features import chronic_established
         if chronic_established(answers,patient_age):
             return get_question_text(qid)+" Count experiences outside all mood symptoms, including the longer-term mood pattern, rather than only outside the worst depressive episode."
@@ -1697,7 +1785,7 @@ def mvp_safety_route(
 _EMPTY_ANSWER_VALUES = (None, "", "unknown")
 
 
-def is_answered(answers: dict[str, Any], qid: str) -> bool:
+def is_answered(answers: dict[str, Any], qid: str, *, mood_route_version: str | None = None) -> bool:
     """
     True once this question has a stored normalized value.
 
@@ -1705,7 +1793,28 @@ def is_answered(answers: dict[str, Any], qid: str) -> bool:
     Empty free-text or null duration do not, so the same question is re-asked.
     """
 
+    if qid in {"F07", "F08"} and mood_route_version in PMDD_IMPACT_ROUTES:
+        from .menstrual_impact import active, scope_answered
+        if active(answers, mood_route_version) and not scope_answered(answers, qid):
+            return False
+    if qid in MENSTRUAL_COMPARISON_QUESTIONS and mood_route_version in PMDD_DIFFERENTIATION_ROUTES:
+        from .menstrual_differentiation import scope_answered
+        if not scope_answered(answers,qid,mood_route_version):
+            return False
+    if qid.endswith('_PM') and mood_route_version in PMDD_EXCLUSIONS_ROUTES:
+        from .menstrual_exclusions import context_hash
+        payload=answers.get(qid) or {}
+        if payload.get('menstrual_exposure_context_hash')!=context_hash(answers,qid[:-3]):
+            return False
     a = answers.get(qid)
+    if isinstance(a, dict) and qid in {"PM05", "PM06", "PM07", "PM_REVIEW"}:
+        from .menstrual_symptoms import scope_answered
+        if not scope_answered(answers, qid):
+            return False
+    if isinstance(a, dict) and a.get("menstrual_timing"):
+        from .menstrual_timing import parent_hash
+        if a.get("menstrual_timing_context_hash") != parent_hash(answers, qid):
+            return False
     if not a or not isinstance(a, dict):
         return False
     if qid in {"ST02","ST03","ST04"}:
@@ -1776,10 +1885,10 @@ def mvp_route(
         route.append(qid)
         if qid in {"D04", "D10", "D11"} and mood_route_version in MDD_DETAILS_ROUTES:
             from .depressive_details import detail_question_route
-            from .chronic_features import symptom_form
+            from .chronic_features import period_answer_form
             # Shared controls already offer direction/pattern and uncertainty.
             # Keep unresolved details for review rather than another symptom turn.
-            if not symptom_form(qid, answers, mood_route_version):
+            if not period_answer_form(qid, answers, mood_route_version):
                 route.extend(detail_question_route(answers, qid))
         if qid == "D10" and mood_route_version in PDD_GAPS_ROUTES:
             from .chronic_gaps import gap_question_route
@@ -1794,9 +1903,15 @@ def mvp_route(
                     route.append("B27")
                 if early_activation:
                     route.extend(("B28", *activation_order))
+            if mood_route_version in PMDD_INTAKE_ROUTES:
+                route.append("PM00")
+                if _answer_value(answers, "PM00") in {"YES", "UNSURE"}:
+                    route.append("PM01")
+                    if _answer_value(answers, "PM01") in {"YES", "UNSURE"}:
+                        route.extend(("PM02", "PM03", "PM04"))
             if mood_route_version in PDD_FEATURES_ROUTES:
                 from .chronic_duration import duration_question_route
-                if mood_route_version == PDD_REVIEW_ROUTE:
+                if mood_route_version in PDD_REVIEW_ROUTES:
                     from .demographics import known_age
                     if known_age(answers) is None:
                         route.append("AGE01")
@@ -1844,6 +1959,12 @@ def mvp_route(
     if mood_route_version in MOOD_EPISODE_ROUTES:
         from .bipolar_remission import remission_question_route
         route.extend(remission_question_route(answers))
+    from .menstrual_symptoms import supplemental_route
+    route.extend(supplemental_route(answers, mood_route_version))
+    from .menstrual_differentiation import question_route as comparison_route
+    route.extend(comparison_route(answers,mood_route_version))
+    from .menstrual_exclusions import question_route as exclusion_route
+    route.extend(exclusion_route(answers,mood_route_version))
     return tuple(route)
 
 
@@ -1881,7 +2002,9 @@ def causal_scopes_for_answers(answers: dict[str, Any]) -> list[str]:
 
 
 def scoped_rule_out_route(answers: dict[str, Any], scope: str, *, mood_route_version: str = EPISODE_REVIEW_ROUTE) -> list[str]:
-    suffix = "ACT" if scope == "assessed_activation" else "DEP"
+    suffix = {"assessed_activation":"ACT","assessed_depression":"DEP","menstrual_pattern":"PM"}.get(scope)
+    if suffix is None:
+        raise ValueError("Unsupported causal scope: "+str(scope))
     extra = {"SUB01": ("SUB06",), "MED01": ("MED06", "MED07"), "MEDC01": ("MEDC07", "MEDC08", "MEDC09")}
     route = []
     for base in RULE_OUT_ORDER:
@@ -1971,7 +2094,7 @@ def next_mvp_question(
     """
 
     for qid in mvp_route(answers, safety_only=safety_only, mood_route_version=mood_route_version):
-        if not is_answered(answers, qid):
+        if not is_answered(answers, qid, mood_route_version=mood_route_version):
             return qid
     return None
 
@@ -2003,6 +2126,9 @@ def _validate_registry() -> None:
         "F08",
         *DETAIL_QUESTIONS,
         *CONTEXT_SPECIFIER_QUESTIONS,
+        *PREMENSTRUAL_QUESTIONS,
+        *MENSTRUAL_SYMPTOM_QUESTIONS,
+        *MENSTRUAL_COMPARISON_QUESTIONS,
         "PDD01",
         "PDD02",
         "PDD03",

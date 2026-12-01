@@ -30,17 +30,19 @@ def chronic_established(answers, age=None):
 
 
 def chronic_mood_phrase(answers,version,age=None):
-    from .mood_mvp_questions import PDD_REVIEW_ROUTE
+    from .mood_mvp_questions import PDD_REVIEW_ROUTES
     if age is None:
         age=(answers.get("PDD01") or {}).get("age_at_assessment")
-    return "low mood or persistent irritability" if version==PDD_REVIEW_ROUTE and type(age) is int and 0<=age<18 else "low mood"
+    return "low mood or persistent irritability" if version in PDD_REVIEW_ROUTES and type(age) is int and 0<=age<18 else "low mood"
 
 
-def symptom_form(qid, answers, version, age=None):
+def symptom_form(qid, answers, version, age=None, *, episode_only=False):
     from .mood_mvp_questions import PDD_FEATURES_ROUTES
     domains = [key for key, (source, _) in DOMAINS.items() if source == qid]
-    if version not in PDD_FEATURES_ROUTES or not domains or not chronic_established(answers, age):
+    if not episode_only and (version not in PDD_FEATURES_ROUTES or not domains or not chronic_established(answers, age)):
         return None
+    if episode_only:
+        domains = []
     standard = [("Present nearly every day", "PRESENT"),
                 ("Absent or not nearly every day", "ABSENT"), ("Not sure", "UNCERTAIN")]
     choices = {
@@ -52,7 +54,7 @@ def symptom_form(qid, answers, version, age=None):
         "D10": [("Poor appetite nearly every day", "DECREASED"), ("Overeating nearly every day", "INCREASED"),
                 ("Both patterns, nearly every day", "MIXED"), ("No such problem nearly every day", "NONE"), ("Not sure", "UNKNOWN")],
     }.get(qid, standard)
-    episode_labels = {"D03": "Particular low-mood period — energy", "D04": "Particular low-mood period — sleep",
+    episode_labels = {"D01": "Particular low-mood period — depressed mood", "D02": "Particular low-mood period — interest or enjoyment", "D03": "Particular low-mood period — energy", "D04": "Particular low-mood period — sleep",
         "D10": "Particular low-mood period — appetite", "D12": "Particular low-mood period — concentration or decisions",
         "D14": "Particular low-mood period — worthlessness or excessive guilt"}
     def episode_value(value):
@@ -63,11 +65,11 @@ def symptom_form(qid, answers, version, age=None):
         phrase=chronic_mood_phrase(answers,version,age)
         options=[{**o,"label":o["label"].replace("feeling low","feeling low or persistently irritable")} for o in CHRONIC_OPTIONS] if phrase!="low mood" else CHRONIC_OPTIONS
         fields.append({"id": domain, "label": "Longer-term "+phrase+" — " + DOMAINS[domain][1].lower(), "options": options})
-    subjects = {"D03": "low energy or fatigue", "D04": "trouble sleeping or excessive sleep",
+    subjects = {"D01": "low, sad, empty or hopeless mood", "D02": "loss of interest or enjoyment", "D03": "low energy or fatigue", "D04": "trouble sleeping or excessive sleep",
         "D10": "poor appetite or overeating", "D12": "difficulty concentrating or making everyday decisions",
         "D14": "worthlessness or excessive guilt in the particular low-mood period, and low self-esteem or hopelessness during longer-term "+chronic_mood_phrase(answers,version,age)}
     return {"question_id": qid, "context_hash": context_hash(answers),
-        "question": f"Which descriptions fit your experience of {subjects[qid]}? Consider the particular low-mood period and the longer-term pattern separately, using the periods shown below.",
+        "question": (f"Which descriptions fit your experience of {subjects[qid]} during the particular low-mood period?" if episode_only else f"Which descriptions fit your experience of {subjects[qid]}? Consider the particular low-mood period and the longer-term pattern separately, using the periods shown below."),
         "fields": fields}
 
 
@@ -76,7 +78,25 @@ def period_answer_form(qid, answers, version, age=None):
     from .adjustment import stressor_form
     from .chronic_course import course_form
     from .chronic_impact import impact_form
-    return exposure_form(qid,answers,version,age) or stressor_form(qid,answers,version,age) or course_form(qid,answers,version,age) or impact_form(qid, answers, version, age) or symptom_form(qid, answers, version, age)
+    from .menstrual_timing import timing_form
+    from .menstrual_differentiation import comparison_form
+    from .menstrual_exclusions import details_form
+    details = details_form(qid,answers,version)
+    if details:
+        return details
+    comparison = comparison_form(qid,answers,version)
+    if comparison:
+        return comparison
+    timing = timing_form(qid, answers, version)
+    if timing:
+        return timing
+    base = exposure_form(qid,answers,version,age) or stressor_form(qid,answers,version,age) or course_form(qid,answers,version,age) or impact_form(qid, answers, version, age) or symptom_form(qid, answers, version, age)
+    from .menstrual_impact import impact_form as menstrual_impact_form
+    base = menstrual_impact_form(qid, answers, version, age, base)
+    from .menstrual_exclusions import exposure_form as menstrual_exposure_form
+    base = menstrual_exposure_form(qid,answers,version,base)
+    from .menstrual_symptoms import shared_form
+    return shared_form(qid, answers, version, base)
 
 
 def serialize_form(form, selections):
@@ -85,6 +105,21 @@ def serialize_form(form, selections):
 
 
 def parse_form_reply(form, reply):
+    if form.get("kind") in {"shared_exposure","menstrual_exposure_details"}:
+        from .menstrual_exclusions import parse_selection
+        return parse_selection(form,reply)
+    if form.get("kind") == "menstrual_comparison":
+        from .menstrual_differentiation import parse_selection
+        return parse_selection(form,reply)
+    if form.get("kind") == "shared_impact":
+        from .menstrual_impact import parse_selection
+        return parse_selection(form, reply)
+    if form.get("kind") == "shared_symptoms":
+        from .menstrual_symptoms import parse_shared_selection
+        return parse_shared_selection(form, reply)
+    if form.get("kind") == "menstrual_timing":
+        from .menstrual_timing import parse_timing_selection
+        return parse_timing_selection(form, reply)
     lines = reply.strip().splitlines()
     if len(lines) != len(form["fields"]):
         return None

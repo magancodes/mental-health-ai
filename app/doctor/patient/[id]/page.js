@@ -294,16 +294,16 @@ export default function Summary() {
 
       {cds.direction ? (
         <div className="panelc mt-5 border-clay/40">
-          <p className="eyebrow mb-2">Verify the prediction</p>
+          <p className="eyebrow mb-2">{cds.consolidated_formulation?.includes_menstrual_finding ? "Review the formulation" : "Verify the prediction"}</p>
           <p className="text-[13px] text-dim leading-relaxed max-w-[68ch] mb-3">
-            Karma suspected this diagnosis from the intake. Was the prediction right?
+            {cds.consolidated_formulation?.includes_menstrual_finding ? "Review the provisional formulation and the certainty of each condition’s assessment." : "Karma suspected this diagnosis from the intake. Was the prediction right?"}
           </p>
           <p className="font-serif text-[26px] leading-tight">{cds.direction}</p>
           <p className="text-[13px] text-dim mt-2">
-            {cds.assessment_status_label || cds.assessment_status?.replaceAll("_", " ")}
+            {cds.consolidated_formulation?.includes_menstrual_finding ? "Separate condition assessments — clinician review required" : cds.assessment_status_label || cds.assessment_status?.replaceAll("_", " ")}
           </p>
           <p className="text-[12px] text-faint mt-1 mb-4">
-            Predicted result
+            {cds.consolidated_formulation?.includes_menstrual_finding ? "Provisional formulation" : "Predicted result"}
             {cds.confidence ? ` · ${cds.confidence}` : ""}
           </p>
           {saved?.decision === "confirm" ? (
@@ -395,13 +395,26 @@ export default function Summary() {
         </p>
       </Section>
 
+      {cds.pmdd_assessment?.applicable && cds.consolidated_formulation ? (
+        <Section eyebrow="Consolidated formulation">
+          <p className="font-serif text-[22px] leading-tight">{cds.consolidated_formulation.summary}</p>
+          <p className="text-[12px] text-dim mt-2">{cds.consolidated_formulation.selection_reason}</p>
+          <ul className="mt-3 space-y-2">
+            {cds.consolidated_formulation.assessments.map(item => <li key={item.id} className="text-[12px] text-dim">
+              <span className="text-fg">{item.label}</span> · {item.status.toLowerCase().replaceAll("_", " ")}
+            </li>)}
+          </ul>
+          <p className="text-[12px] text-dim mt-3">Each assessment retains its own evidence, uncertainty and exclusions. Interview completion does not establish a diagnosis.</p>
+        </Section>
+      ) : null}
+
       <Section eyebrow="Current state">
         <p className="font-serif text-[22px] leading-tight">{cds.current_state}</p>
       </Section>
 
       <Section eyebrow="Provisional clinical direction">
         <h2 className="font-serif text-[28px] leading-[1.1] mb-2">{cds.direction}</h2>
-        <p className="text-[13px] text-dim mb-2">{cds.assessment_status_label || cds.assessment_status?.replaceAll("_", " ")}</p>
+        <p className="text-[13px] text-dim mb-2">{cds.consolidated_formulation?.includes_menstrual_finding ? "Separate condition assessments — clinician review required" : cds.assessment_status_label || cds.assessment_status?.replaceAll("_", " ")}</p>
         <p className="text-[12px] text-dim">
           Confidence: {cds.confidence}
           {cds.completeness_pct != null ? ` · ${cds.completeness_pct}% route covered` : ""}
@@ -591,6 +604,76 @@ export default function Summary() {
           ) : null}
           {cds.chronic_mood.missing_information?.map(item => <p key={item} className="text-[12px] text-dim mt-2">{item}</p>)}
           <p className="text-[12px] text-dim mt-2">{cds.chronic_mood.scope} Clinician validation required.</p>
+        </Section>
+      ) : null}
+
+      {cds.menstrual_symptoms?.applicable ? (
+        <Section eyebrow="Premenstrual symptom domains">
+          <p className="text-[13px] text-fg">{cds.menstrual_symptoms.confirmed_count} qualifying domains · {cds.menstrual_symptoms.core_count} core affective domains</p>
+          <p className="text-[12px] text-dim mt-2">Symptom threshold: {cds.menstrual_symptoms.status.replaceAll("_", " ")}. Requires at least five domains, including at least one core affective domain. These findings alone do not establish PMDD.</p>
+          <ul className="mt-3 space-y-3">
+            {cds.menstrual_symptoms.domains.map(item => <li key={item.id} className="text-[12px] text-dim">
+              <span className="text-fg">{item.label}: {item.state.replaceAll("_", " ")}{item.core ? " · core" : ""}</span>
+              {item.stale ? <p>Earlier menstrual context changed; clarification required.</p> : null}
+              {item.evidence.map((source, index) => source.evidence ? <p key={`${source.question_id}-${index}`}>“{source.evidence}” · {source.question_id}</p> : null)}
+            </li>)}
+          </ul>
+          {cds.menstrual_symptoms.conflicts.length ? <p className="text-[12px] text-fg mt-3">Clarify conflicting symptom or postmenstrual timing evidence: {cds.menstrual_symptoms.conflicts.join(", ")}</p> : null}
+        </Section>
+      ) : null}
+
+      {cds.menstrual_impact?.applicable ? (
+        <Section eyebrow="Premenstrual distress and interference">
+          <p className="text-[13px] text-fg">Criterion: {cds.menstrual_impact.status.replaceAll("_", " ")}</p>
+          <p className="text-[12px] text-dim mt-2">Requires significant emotional distress or significant interference attributable to the premenstrual symptoms. Noticeable difficulties without significant interference and mild distress do not establish this finding.</p>
+          <ul className="mt-3 space-y-3">
+            {cds.menstrual_impact.findings.map(item => <li key={item.id} className="text-[12px] text-dim">
+              <span className="text-fg">{item.label}: {item.state.replaceAll("_", " ")}</span>
+              {item.stale ? <p>Earlier menstrual context changed; clarify attribution.</p> : null}
+              {item.conflict ? <p>Conflicting evidence requires clarification.</p> : null}
+              {item.sources.map((source, index) => source.evidence ? <p key={`${source.question_id}-${index}`}>“{source.evidence}” · {source.question_id}</p> : null)}
+            </li>)}
+          </ul>
+          <p className="text-[12px] text-dim mt-3">Episode and longer-term impact are assessed separately. This finding alone does not establish PMDD.</p>
+        </Section>
+      ) : null}
+
+      {cds.pmdd_assessment?.applicable ? (
+        <Section eyebrow="PMDD assessment">
+          <p className="text-[13px] text-fg">{cds.pmdd_assessment.label}</p>
+          <p className="text-[12px] text-dim mt-2">{cds.pmdd_assessment.symptom_count} qualifying symptom domains · {cds.pmdd_assessment.core_symptom_count} core affective domains</p>
+          <p className="text-[12px] text-dim mt-2">Interview {cds.pmdd_assessment.interview_complete ? "complete" : "in progress"} · diagnostic confirmation pending · clinician review {cds.pmdd_assessment.clinician_review_status}</p>
+          <p className="text-[12px] text-dim mt-2">Prospective confirmation is not assessed. No reviewed symptomatic cycle count is available.</p>
+          <ul className="mt-3 space-y-3">
+            {cds.pmdd_assessment.criteria.map(row => <li key={row.id} className="text-[12px] text-dim">
+              <span className="text-fg">{row.label}: {row.state.replaceAll("_", " ")}</span>
+              {row.reason ? <p>{row.reason}</p> : null}
+              {row.evidence.map((source,index) => source.quote ? <p key={`${source.question_id}-${index}`}>“{source.quote}” · {source.question_id}{source.stale ? " · earlier evidence; review" : ""}</p> : null)}
+            </li>)}
+          </ul>
+          {cds.pmdd_assessment.missing_information.map(text => <p key={text} className="text-[12px] text-dim mt-2">Review needed: {text}</p>)}
+          {cds.pmdd_assessment.alternative_routes.map((route,index) => <p key={`${route.pathway}-${index}`} className="text-[12px] text-dim mt-2">{route.reason}</p>)}
+          {cds.pmdd_assessment.next_step ? <p className="text-[12px] text-fg mt-3">{cds.pmdd_assessment.next_step}</p> : null}
+        </Section>
+      ) : null}
+
+      {cds.menstrual_differentiation?.applicable ? (
+        <Section eyebrow="Menstrual relationship and existing assessments">
+          <p className="text-[13px] text-fg">Review direction: {cds.menstrual_differentiation.status.replaceAll("_", " ")}</p>
+          <p className="text-[12px] text-dim mt-2">Existing mood criteria and exclusions are retained. Outside-window symptoms alone do not establish PME or an underlying diagnosis.</p>
+          <ul className="mt-3 space-y-3">
+            {cds.menstrual_differentiation.symptom_comparisons.map(item => <li key={item.id} className="text-[12px] text-dim">
+              <span className="text-fg">{item.label}: {item.value.toLowerCase().replaceAll("_", " ")}</span>
+              {item.conflict || item.stale ? <p>Conflicting or changed evidence requires clarification.</p> : null}
+              {item.sources.map((source,index) => source.evidence ? <p key={`${source.question_id}-${index}`}>“{source.evidence}” · {source.question_id}</p> : null)}
+            </li>)}
+            {cds.menstrual_differentiation.period_relations.map(item => <li key={item.id} className="text-[12px] text-dim">
+              <span className="text-fg">Assessed {item.id} period: {item.value.toLowerCase().replaceAll("_", " ")}</span>
+              {item.sources.map((source,index) => source.evidence ? <p key={`${source.question_id}-${index}`}>“{source.evidence}” · {source.question_id}</p> : null)}
+            </li>)}
+          </ul>
+          {cds.menstrual_differentiation.routes.map(route => <p key={route.pathway} className="text-[12px] text-dim mt-3">{route.reason}</p>)}
+          <p className="text-[12px] text-dim mt-3">These comparisons do not establish PMDD or a new underlying diagnosis. Clinician validation remains required.</p>
         </Section>
       ) : null}
 
@@ -1031,7 +1114,7 @@ export default function Summary() {
 
       <Section eyebrow="Rule-out review">
         {Object.entries({...(cds.episode_exclusions && Object.keys(cds.episode_exclusions).length
-          ? cds.episode_exclusions : { legacy: cds.exclusions || {} }),...(cds.chronic_exclusions?.applicable ? {chronic_pattern:cds.chronic_exclusions} : {})}).map(([episode, exclusion]) => (
+          ? cds.episode_exclusions : { legacy: cds.exclusions || {} }),...(cds.chronic_exclusions?.applicable ? {chronic_pattern:cds.chronic_exclusions} : {}),...(cds.menstrual_exclusions?.applicable ? {menstrual_pattern:cds.menstrual_exclusions} : {})}).map(([episode, exclusion]) => (
           <div key={episode} className="mb-5">
             <p className="text-[13px] text-fg mb-2">
               {episode === "legacy" ? exclusion.scope?.replaceAll("_", " ") : episode.replaceAll("_", " ")}
@@ -1048,6 +1131,7 @@ export default function Summary() {
                   {[...(detail.temporal_association_evidence || []), ...(detail.independence_evidence || [])].map((text, index) => (
                     <p key={index} className="text-[12px] text-dim mt-1">{text}</p>
                   ))}
+                  {(detail.evidence || []).map((item,index) => <p key={index} className="text-[12px] text-dim mt-1">“{item.evidence}” · {item.question_id}{item.stale ? " · earlier evidence; review" : ""}{(item.reused_records || []).map((ref,i) => <span key={i} className="block">Previously recorded {ref.question_id}: {ref.value}</span>)}</p>)}
                   {detail.review ? (
                     <p className="text-[12px] text-dim mt-2">
                       {detail.review.decision} · {detail.review.clinician_name || detail.review.clinician_id}
@@ -1063,8 +1147,8 @@ export default function Summary() {
                           value={causeDraft[draftKey]?.decision || ""}
                           onChange={(event) => setCauseDraft((prev) => ({ ...prev, [draftKey]: { ...prev[draftKey], decision: event.target.value } }))}>
                           <option value="">Select finding</option>
-                          <option value={source === "psychosis" ? "BETTER_EXPLANATION" : "LIKELY"}>{source === "psychosis" ? "A competing psychotic disorder better explains the whole chronic pattern" : "Likely causal for this period"}</option>
-                          <option value={source === "psychosis" ? "NO_BETTER_EXPLANATION" : "UNLIKELY"}>{source === "psychosis" ? "No better psychotic-disorder explanation of the whole chronic pattern" : "Primary causal attribution unlikely for this period"}</option>
+                          <option value={source === "psychosis" ? "BETTER_EXPLANATION" : "LIKELY"}>{source === "psychosis" ? "A competing psychotic disorder better explains the whole chronic pattern" : scope === "menstrual_pattern" ? "Likely causal for the menstrual presentation" : "Likely causal for this period"}</option>
+                          <option value={source === "psychosis" ? "NO_BETTER_EXPLANATION" : "UNLIKELY"}>{source === "psychosis" ? "No better psychotic-disorder explanation of the whole chronic pattern" : scope === "menstrual_pattern" ? "Primary causal attribution unlikely for the menstrual presentation" : "Primary causal attribution unlikely for this period"}</option>
                           <option value="UNRESOLVED">Causation remains unresolved</option>
                         </select>
                       </label>

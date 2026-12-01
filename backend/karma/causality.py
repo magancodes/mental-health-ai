@@ -25,7 +25,7 @@ SOURCES = {
     )),
 }
 DECISIONS = {"LIKELY", "UNLIKELY", "UNRESOLVED"}
-SCOPES = ("assessed_activation", "assessed_depression")
+SCOPES = ("assessed_activation", "assessed_depression", "menstrual_pattern")
 EXTRA_FOLLOWUPS = {
     "substance": (("SUB06", "substance_persistence_beyond_effects"),),
     "medication": (
@@ -40,13 +40,18 @@ EXTRA_FOLLOWUPS = {
 
 
 def scoped_evidence_hash(answers: dict[str, Any], scope: str) -> str:
+    if scope == "menstrual_pattern":
+        from .menstrual_exclusions import review_hash
+        return review_hash(answers)
+    if scope not in {"assessed_activation","assessed_depression"}:
+        raise ValueError("Unsupported causal scope: "+str(scope))
     from .mood_mvp_questions import MVP_QUESTIONS, QuestionBlock
     blocks = (
         {QuestionBlock.BIPOLAR, QuestionBlock.BIPOLAR_GATE} if scope == "assessed_activation"
         else {QuestionBlock.DEPRESSION}
     )
     scoped = {
-        qid: payload for qid, payload in answers.items()
+        qid: {k:v for k,v in payload.items() if not k.startswith("menstrual_exposure") and k!="menstrual_reused_records"} if isinstance(payload,dict) else payload for qid, payload in answers.items()
         if qid in MVP_QUESTIONS and (
             MVP_QUESTIONS[qid].metadata.get("episode_scope") == scope
             or MVP_QUESTIONS[qid].block in blocks
@@ -71,7 +76,7 @@ def evidence_hash(answers: dict[str, Any]) -> str:
                     item[key] = str(payload[key])[:400] if key in {"asked", "evidence", "raw"} else payload[key]
             if payload.get("confidence") is not None:
                 item["confidence"] = payload["confidence"]
-            for key in ("details", "detail_parent_hash", "remission_parent_hash"):
+            for key in ("menstrual_exposure","menstrual_exposure_context_hash","menstrual_reused_records","details", "detail_parent_hash", "remission_parent_hash", "menstrual_comparison", "menstrual_comparison_context_hash", "menstrual_impact", "menstrual_impact_context_hash", "menstrual_impact_question", "menstrual_impact_answer_text", "menstrual_symptoms", "menstrual_symptom_context_hash", "menstrual_timing", "menstrual_timing_context_hash", "menstrual_timing_reference_date"):
                 if key in payload:
                     item[key] = payload[key]
         snapshot[qid] = item

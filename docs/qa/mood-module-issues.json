@@ -21,10 +21,10 @@
     "id": "MOOD-QA-03",
     "title": "Two qualifying periods marked current leave episode selection unresolved",
     "scenario": "BP I \u00b7 both periods current",
-    "observed": "When both independently assessed full mania and depression are marked CURRENT, the lifetime result remains Bipolar I but episode_classification is not_yet_determined. Episode-specific anxiety/mixed-feature questions are skipped. The client Bipolar I handoff says full current mania takes precedence.",
-    "impact": "The client precedence rule is not implemented for this conflicting/overlapping current-period case. It needs an explicit selection/clarification policy so the appropriate episode and its specifiers can be assessed. Left unchanged outside the two requested fixes.",
-    "source": "backend/karma/episode_timing.py; client Bipolar I docs/iit-handoff.md current episode rules",
-    "status": "open"
+    "observed": "Resolved: a fully qualifying, explicitly current manic period takes priority over co-current depression. Both independently assessed period findings remain in the report. Activation-scoped anxiety and mixed-feature questions collect their own evidence.",
+    "impact": "The former expected-failure regression now passes normally. Concurrent depression and hypomania, uncertain mania timing, causal holds and clinician validation retain their existing safeguards.",
+    "source": "backend/karma/episode_timing.py; backend/tests/test_current_mania_priority.py; backend/tests/test_mood_episode_fixes.py",
+    "status": "resolved"
   },
   {
     "id": "MOOD-QA-04",
@@ -79,5 +79,23 @@
     "impact": "Verification rejects conflicting stressor timelines and causal alternatives without a matching recorded exposure source.",
     "source": "backend/mood_demo_chronic_cases.py; backend/verify_mood_demo.py",
     "status": "resolved"
+  },
+  {
+    "id": "MOOD-QA-05",
+    "title": "Urgent safety outcome differs from clinician subreport formulation",
+    "scenario": "Safety \u00b7 ability to stay safe ABSENT",
+    "observed": "The finalized intake says Safety urgent and stops. The clinician record retains that primary result, but its independently recomputed diagnosis label and consolidated formulation say Incomplete assessment with safety_priority false; the packet uses the same recomputed formulation.",
+    "impact": "Conflicting formulations can appear in different parts of one urgent case. The interruption itself works. This finding is reproduced by production HTTP handlers; the clinical/reporting behaviour has not been changed pending review.",
+    "source": "backend/karma/session.py; backend/karma/clinical.py; backend/karma/packet.py",
+    "status": "open_for_review"
+  },
+  {
+    "id": "PMDD-QA-01",
+    "title": "Cycle-confined episode leaves the primary mood label unchanged",
+    "scenario": "PMDD \u00b7 MDD CONFINED",
+    "observed": "The patient explicitly reports the assessed depressive period as confined to the menstrual window. The cycle comparison requests clinician review, but the primary result remains MDD / PROVISIONAL_DIAGNOSIS and the consolidated headline remains Major depressive disorder, single episode. PMDD is not established.",
+    "impact": "Policy decision: should a cycle-confined report also place the primary mood formulation on hold or add a prominent qualifier? Current behaviour deliberately preserves episode evidence and reports cycle independence separately. This is a review decision, not an independently established clinical error; no rule was changed.",
+    "source": "backend/karma/menstrual_differentiation.py; backend/karma/mood_rules.py; backend/karma/pmdd_result.py",
+    "status": "policy_review"
   }
 ]

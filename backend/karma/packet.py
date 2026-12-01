@@ -130,8 +130,15 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         "episode_exclusions": assessment["episode_exclusions"],
         "module_routes": assessment["module_routes"],
         "psychosis_timing": assessment["psychosis_timing"],
+        "menstrual_differentiation": assessment.get("menstrual_differentiation"),
+        "menstrual_impact": assessment.get("menstrual_impact"),
+        "menstrual_symptoms": assessment.get("menstrual_symptoms"),
+        "menstrual_context": assessment.get("menstrual_context"),
         "chronic_mood": assessment.get("chronic_mood"),
         "chronic_exclusions":assessment.get("chronic_exclusions"),
+        "menstrual_exclusions":assessment.get("menstrual_exclusions"),
+        "pmdd_assessment":assessment.get("pmdd_assessment"),
+        "consolidated_formulation":assessment.get("consolidated_formulation"),
         "pdd_assessment":assessment.get("pdd_assessment"),
         "adjustment_assessment":assessment.get("adjustment_assessment"),
         "diagnostic_completion":assessment.get("diagnostic_completion"),
@@ -256,6 +263,50 @@ def packet_markdown(packet: dict[str, Any]) -> str:
         lines.append(str(packet["diagnosis_label"]))
     for key, value in (packet.get("episode_context") or {}).items():
         lines.append(f"- **{key}**: {value}")
+    menstrual = packet.get("menstrual_context") or {}
+    if menstrual.get("applicable"):
+        lines += ["", "## Retrospective menstrual timing", f"Timing only: {menstrual['status']}; does not establish PMDD or prospective confirmation."]
+        for row in menstrual["findings"]:
+            lines.append(f"- {row['label']}: {row['state']} — {row.get('reported_value') or 'not assessed'}{' (earlier evidence; review)' if row['stale'] else ''}")
+            if row.get("reference_date"):
+                lines.append(f"  Previous year assessed relative to: {row['reference_date']}")
+            if row["evidence"]:
+                lines.append(f"  Evidence: {row['evidence']}")
+    symptoms = packet.get("menstrual_symptoms") or {}
+    if symptoms.get("applicable"):
+        lines += ["", "## Premenstrual symptom domains",
+            f"Symptom threshold: {symptoms['status']}; {symptoms['confirmed_count']} confirmed domains, {symptoms['core_count']} core affective domains. Requires at least five including at least one core. This does not establish PMDD."]
+        for row in symptoms["domains"]:
+            lines.append(f"- {row['label']}: {row['state']}{' (earlier timing evidence changed)' if row['stale'] else ''}")
+            for source in row["evidence"]:
+                if source["evidence"]:
+                    lines.append(f"  {source['question_id']}: {source['evidence']}")
+        if symptoms["conflicts"]:
+            lines.append("Clarify conflicting symptom/timing evidence: " + ", ".join(symptoms["conflicts"]))
+    menstrual_impact = packet.get("menstrual_impact") or {}
+    if menstrual_impact.get("applicable"):
+        lines += ["", "## Premenstrual distress and interference",
+            f"Criterion: {menstrual_impact['status']}; significant distress or interference attributable to the premenstrual symptoms. This does not establish PMDD."]
+        for row in menstrual_impact["findings"]:
+            lines.append(f"- {row['label']}: {row['state']}{' (earlier menstrual context changed)' if row['stale'] else ''}")
+            for source in row["sources"]:
+                if source["evidence"]:
+                    lines.append(f"  {source['question_id']}: {source['evidence']}")
+    comparison = packet.get("menstrual_differentiation") or {}
+    if comparison.get("applicable"):
+        lines += ["", "## Menstrual relationship and existing mood assessments",f"Review direction: {comparison['status']}. No automatic PMDD, PME or underlying-disorder diagnosis."]
+        for row in comparison["symptom_comparisons"]:
+            lines.append(f"- {row['label']}: {row['value']}{' (earlier evidence changed)' if row['stale'] else ''}")
+            for source in row["sources"]:
+                if source["evidence"]:
+                    lines.append(f"  {source['question_id']}: {source['evidence']}")
+        for row in comparison["period_relations"]:
+            lines.append(f"- Assessed {row['id']} cycle relation: {row['value']}")
+            for source in row["sources"]:
+                if source["evidence"]:
+                    lines.append(f"  {source['question_id']}: {source['evidence']}")
+        for route in comparison["routes"]:
+            lines.append(f"- Review {route['pathway']}: {route['reason']}")
     lines += ["", "## Assessment status", str(packet.get("assessment_status") or "not assessed")]
     anxious = packet.get("anxious_distress")
     mixed = packet.get("mixed_features")
@@ -304,6 +355,36 @@ def packet_markdown(packet: dict[str, Any]) -> str:
             lines.append(f"- Course review window: {course['review_window']['start']} to {course['review_window']['end']}; clinician validation required.")
             for item in course["evidence"]:
                 lines.append(f"- {item['question_id']}: {item['quote']}")
+    formulation=packet.get("consolidated_formulation") or {}
+    if formulation.get("includes_menstrual_finding"):
+        lines += ["", "## Consolidated formulation", formulation["summary"],formulation["selection_reason"]]
+    menstrual_exclusions=packet.get("menstrual_exclusions") or {}
+    if menstrual_exclusions.get("applicable"):
+        lines += ["", "## Menstrual-pattern causal assessment",f"- Result: {menstrual_exclusions['status']}; applies to the menstrual presentation only."]
+        for source,detail in menstrual_exclusions['details'].items():
+            lines.append(f"- {source}: {detail['state']}; exposure: {detail['exposure']}; {detail['reason']}")
+            for item in detail.get('evidence',[]):
+                lines.append(f"  {item['question_id']}{' (earlier evidence; review)' if item.get('stale') else ''}: {item.get('evidence','')}")
+                for ref in item.get('reused_records',[]):
+                    lines.append(f"  Previously recorded {ref['question_id']}: {ref['value']}")
+            if detail.get('review'):
+                review=detail['review']
+                lines.append(f"  Clinician: {review.get('clinician_id')}; {review.get('decision')}; stale: {review.get('stale')}; {review.get('rationale')}")
+    pmdd=packet.get("pmdd_assessment") or {}
+    if pmdd.get("applicable"):
+        lines += ["", "## PMDD assessment",pmdd["label"],
+            f"- Interview complete: {pmdd['interview_complete']}; diagnostically complete: {pmdd['diagnostically_complete']}; clinician review: {pmdd['clinician_review_status']}",
+            f"- Symptom domains: {pmdd['symptom_count']}; core affective domains: {pmdd['core_symptom_count']}",
+            "- Prospective confirmation: not assessed; no reviewed cycle evidence available."]
+        for row in pmdd["criteria"]:
+            lines.append(f"- {row['label']}: {row['state']}")
+            if row.get("reason"):
+                lines.append(f"  {row['reason']}")
+            for source in row["evidence"]:
+                if source["quote"]:
+                    lines.append(f"  {source['question_id']}{' (earlier evidence; review)' if source['stale'] else ''}: {source['quote']}")
+        lines.extend(f"- Review needed: {item}" for item in pmdd["missing_information"])
+        lines.extend(f"- Alternative pathway: {row['pathway']} — {row['reason']}" for row in pmdd["alternative_routes"])
     pdd = packet.get("pdd_assessment") or {}
     chronic_exclusions=packet.get("chronic_exclusions") or {}
     if chronic_exclusions.get("applicable"):

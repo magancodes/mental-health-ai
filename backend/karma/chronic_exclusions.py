@@ -15,8 +15,8 @@ def validate_exposure(form,findings,reply):
 
 
 def exposure_form(qid,answers,version,age=None):
-    from .mood_mvp_questions import PDD_REVIEW_ROUTE
-    if version!=PDD_REVIEW_ROUTE or qid not in SCREEN_SOURCES or assess_duration(answers,enabled=True,patient_age=age)["status"]!="met":
+    from .mood_mvp_questions import PDD_REVIEW_ROUTES
+    if version not in PDD_REVIEW_ROUTES or qid not in SCREEN_SOURCES or assess_duration(answers,enabled=True,patient_age=age)["status"]!="met":
         return None
     subject={"substance":"alcohol or other substance use","medication":"starting, stopping or changing medication","medical":"a medical or neurological condition"}[SCREEN_SOURCES[qid]]
     opts=[{"value":"YES","label":"Yes"},{"value":"NO","label":"No"},{"value":"UNSURE","label":"Not sure"}]
@@ -28,7 +28,7 @@ def exposure_form(qid,answers,version,age=None):
 
 
 def review_hash(answers):
-    relevant={qid:item for qid,item in answers.items() if not qid.startswith("ST")}
+    relevant={qid:({k:v for k,v in item.items() if not k.startswith("menstrual_exposure") and k!="menstrual_reused_records"} if isinstance(item,dict) else item) for qid,item in answers.items() if not qid.startswith("ST") and not qid.endswith("_PM")}
     sidecars={qid:{key:item[key] for key in ("chronic_features","chronic_context_hash","chronic_impact","chronic_impact_context_hash","chronic_exposure","chronic_exposure_context_hash","timeline_text","age_at_assessment") if key in item}
         for qid,item in relevant.items() if isinstance(item,dict)}
     return evidence_hash({"answers":{"value":evidence_hash(relevant)},"typed_evidence":{"value":sidecars}})

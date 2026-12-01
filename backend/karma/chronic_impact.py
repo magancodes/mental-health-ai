@@ -10,9 +10,9 @@ def combine_distress_or_impairment(impairment, distress):
     return True if impairment is True or distress is True else False if impairment is False and distress is False else None
 
 
-def impact_form(qid, answers, version, age=None):
+def impact_form(qid, answers, version, age=None, *, episode_only=False):
     from .mood_mvp_questions import PDD_IMPACT_ROUTES
-    if version not in PDD_IMPACT_ROUTES or qid not in {"F07", "F08"} or not chronic_established(answers, age):
+    if qid not in {"F07", "F08"} or (not episode_only and (version not in PDD_IMPACT_ROUTES or not chronic_established(answers, age))):
         return None
     functioning = [("No or minimal impact", "NONE_OR_MINIMAL"),
         ("Clear but manageable problems", "CLEAR_BUT_MANAGEABLE"),
@@ -28,13 +28,17 @@ def impact_form(qid, answers, version, age=None):
         {"id": key, "label": "Longer-term "+chronic_mood_phrase(answers,version,age)+" — " + subject,
             "options": [{"label": label, "value": value} for label, value in options]},
     ]
+    if episode_only:
+        fields = fields[:1]
     question = ("How much did the low mood and related symptoms affect your daily life across each period? "
         if qid == "F07" else "Did the low mood and related symptoms cause significant emotional distress during each period? ")
     phrase=chronic_mood_phrase(answers,version,age)
     if phrase!="low mood":
         question=question.replace("low mood",phrase)
-    question=question+"Rate the particular low-mood period and the longer-term pattern separately."
-    return {"kind": "impact", "question_id": qid, "context_hash": gap_parent_hash(answers),
+    if episode_only:
+        question=question.replace("across each period", "during the particular low-mood period").replace("during each period", "during the particular low-mood period")
+    question=question+("Rate only the particular low-mood period." if episode_only else "Rate the particular low-mood period and the longer-term pattern separately.")
+    return {**({"synthetic_primary": True} if episode_only else {}), "kind": "impact", "question_id": qid, "context_hash": gap_parent_hash(answers),
         "question": question, "fields": fields}
 
 
