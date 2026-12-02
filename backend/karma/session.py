@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from karma.mood_mvp_questions import (
+    LEGACY_MOOD_ROUTE,
+    CURRENT_MOOD_ROUTE,
     MVP_QUESTIONS,
     is_answered,
     mvp_required_ids,
@@ -93,10 +95,30 @@ class Session:
     # Adaptive router audit trail (question_id, reason_code, …).
     routing_log: list[dict[str, Any]] = field(default_factory=list)
     last_question_id: str | None = None
+    mood_route_version: str = LEGACY_MOOD_ROUTE
+    assessment_config: dict[str, Any] | None = None
+
+    def __post_init__(self):
+        from .specifier_config import make_config, validate_config
+        self.assessment_config = (make_config(self.mood_route_version, deployment_defaults=True)
+            if self.assessment_config is None else validate_config(self.assessment_config, self.mood_route_version))
+
+    def assessment_configuration(self):
+        from .specifier_config import resolve_config
+        return resolve_config(self.assessment_config, self.mood_route_version)
+
+    def assessment_coverage(self):
+        from .specifier_config import coverage
+        return coverage(self.answers, mood_route_version=self.mood_route_version,
+            assessment_config=self.assessment_configuration(), safety_only=self.safety_only)
+
+    def answer_form(self, qid):
+        from .chronic_features import period_answer_form
+        return period_answer_form(qid, self.answers, self.mood_route_version, self.patient_age, self.assessment_configuration())
 
     def unanswered(self, ids: list[str] | None = None) -> list[str]:
         want = ids if ids is not None else list(MVP_QUESTIONS)
-        return [qid for qid in want if not is_answered(self.answers, qid)]
+        return [qid for qid in want if not is_answered(self.answers, qid, mood_route_version=self.mood_route_version, assessment_config=self.assessment_configuration())]
 
     def record_question_shown(self, qid: str | None) -> None:
         """Append qid the first time it is presented to the patient."""
@@ -109,7 +131,10 @@ class Session:
 
     def required_ids(self) -> list[str]:
         """Mood MVP route only — matches what the interviewer actually asks."""
-        return mvp_required_ids(self.answers, safety_only=self.safety_only)
+        return mvp_required_ids(
+            self.answers, safety_only=self.safety_only, mood_route_version=self.mood_route_version,
+            assessment_config=self.assessment_configuration(),
+        )
 
     def core_gaps(self) -> list[str]:
         """Unanswered Mood MVP items still on the active route."""
@@ -119,7 +144,17 @@ class Session:
         # SR13 no / unsure → one urgent-stop group; do not continue mood route.
         if self.safety_disposition == "urgent_stop":
             return None
-        return next_mvp_question(self.answers, safety_only=self.safety_only)
+        return next_mvp_question(
+            self.answers, safety_only=self.safety_only, mood_route_version=self.mood_route_version,
+            assessment_config=self.assessment_configuration(),
+        )
+
+    def mood_assessment(self) -> dict[str, Any]:
+        return build_diagnosis_report(
+            self.answers, self.causality_reviews, mood_route_version=self.mood_route_version,
+            patient_age=self.patient_age,
+            assessment_config=self.assessment_configuration(),
+        )
 
     def safety_open(self) -> bool:
         """True when D18 opened the SR ladder or a hard safety flag is set."""
@@ -152,6 +187,18 @@ class Session:
         feature: str = "",
         asked: str = "",
         source: str = "normalize",
+        details: dict[str, Any] | None = None,
+        chronic_features: dict[str, Any] | None = None,
+        chronic_impact: dict[str, Any] | None = None,
+        adjustment_details: dict[str, Any] | None = None,
+        chronic_exposure: dict[str, Any] | None = None,
+        menstrual_timing: dict[str, Any] | None = None,
+        menstrual_symptoms: dict[str, Any] | None = None,
+        menstrual_impact: dict[str, Any] | None = None,
+        menstrual_comparison: dict[str, Any] | None = None,
+        menstrual_exposure: dict[str, Any] | None = None,
+        anxious_chronic: dict[str, Any] | None = None,
+        mixed_pdd_period: dict[str, Any] | None = None,
     ) -> None:
         """
         Persist exactly one question's normalized result.
@@ -161,6 +208,12 @@ class Session:
         if question_id not in MVP_QUESTIONS:
             raise KeyError(f"Unknown Mood MVP question: {question_id}")
         spec = MVP_QUESTIONS[question_id]
+        from .chronic_features import period_answer_form, validate_features, context_hash
+        form = self.answer_form(question_id)
+        previous_answer = dict(self.answers.get(question_id) or {})
+        if question_id == "AGE01":
+            from .demographics import age_years
+            self.patient_age = age_years(normalized)
         # A prior diagnosis or narrative must not conceal changed exposure or
         # timeline evidence. Clinician reviews remain stored but hashes go stale.
         self.diagnosis = None
@@ -178,8 +231,169 @@ class Session:
             "feature": feature or spec.feature,
             "asked": asked or spec.text,
         }
+        if form and form.get("kind") in {"shared_impact","shared_exposure","anxious_chronic","mixed_pdd_period","shared_symptoms"} and form.get("preserve_primary") and previous_answer:
+            self.answers[question_id] = previous_answer
+        if question_id == "PDD01":
+            from .mood_mvp_questions import patient_facing_text
+            self.answers[question_id]["asked"] = asked or patient_facing_text(question_id, patient_age=self.patient_age)
+            self.answers[question_id]["mood_scope"] = (
+                "depressed_or_irritable" if type(self.patient_age) is int and 0 <= self.patient_age < 18
+                else "depressed_only"
+            )
+            self.answers[question_id]["age_at_assessment"] = self.patient_age
+        if question_id == "RC01" or question_id == "SEA01" and "Bipolar I" in self.assessment_configuration()["specifiers"]["seasonal_pattern"]["implemented_attachments"]:
+            from .chronic_duration import reference_date
+            self.answers[question_id]["assessment_reference_date"] = reference_date()
+        if question_id in {"AT01", "AT04", "AT05"}:
+            from .atypical_features import patient_scope
+            self.answers[question_id]["atypical_patient_scope"] = "longstanding_trait" if question_id == "AT05" else patient_scope(self.answers, self.mood_route_version)
+        if question_id in {"PDD01", "PDD02", "PDD03"}:
+            from .chronic_duration import frequency_hash, reference_date
+            self.answers[question_id]["duration_reference_date"] = reference_date()
+            self.answers[question_id]["timeline_text"] = raw or evidence or ""
+            if question_id == "PDD02":
+                self.answers[question_id]["age_at_assessment"] = self.patient_age
+                self.answers[question_id]["frequency_parent_hash"] = frequency_hash(self.answers)
+            if question_id == "PDD03":
+                from .chronic_gaps import gap_parent_hash
+                self.answers[question_id]["gap_parent_hash"] = gap_parent_hash(self.answers)
+        if question_id == "PDD04":
+            from .chronic_course import course_parent_hash
+            from .chronic_duration import reference_date
+            self.answers[question_id]["course_parent_hash"] = course_parent_hash(self.answers)
+            self.answers[question_id]["course_reference_date"] = reference_date()
+        if question_id in {"ST02","ST03","ST04"}:
+            from .adjustment import parent_hash
+            from .chronic_duration import reference_date
+            self.answers[question_id]["stressor_parent_hash"] = parent_hash(self.answers,question_id)
+            self.answers[question_id]["stressor_reference_date"] = reference_date()
+        if form:
+            if not form.get("preserve_primary"):
+                self.answers[question_id]["period_answer_text"] = raw or evidence
+            if form.get("kind") == "mixed_pdd_period":
+                from .mixed_features import parse_pdd_form
+                selected = parse_pdd_form(form, raw or evidence)
+                if previous_answer.get("mixed_pdd_period"):
+                    history = list(previous_answer.get("mixed_pdd_history") or [])
+                    history.append({"finding": previous_answer["mixed_pdd_period"], "context_hash": previous_answer.get("mixed_pdd_context_hash")})
+                    self.answers[question_id]["mixed_pdd_history"] = history
+                self.answers[question_id]["mixed_pdd_period"] = (selected or parse_pdd_form(form, raw or evidence,
+                    {"relation": mixed_pdd_period or {}}))["mixed_pdd_period"]
+                self.answers[question_id]["mixed_pdd_context_hash"] = form["context_hash"]
+            elif form.get("kind") == "anxious_chronic":
+                from .anxious_distress import parse_form
+                selected = parse_form(form, raw or evidence)
+                finding = ((selected or {}).get("anxious_chronic") if selected
+                    else parse_form(form, raw or evidence, {"chronic": anxious_chronic or {}})["anxious_chronic"])
+                if previous_answer.get("anxious_chronic"):
+                    history = list(previous_answer.get("anxious_chronic_history") or [])
+                    history.append({"finding": previous_answer["anxious_chronic"], "context_hash": previous_answer.get("anxious_chronic_context_hash")})
+                    self.answers[question_id]["anxious_chronic_history"] = history
+                self.answers[question_id]["anxious_chronic"] = finding
+                self.answers[question_id]["anxious_chronic_context_hash"] = form["context_hash"]
+            elif form.get("kind") in {"shared_exposure","menstrual_exposure_details"}:
+                from .menstrual_exclusions import parse_selection,validate_findings
+                selected=parse_selection(form,raw or evidence)
+                self.answers[question_id]['menstrual_exposure']=(selected['menstrual_exposure'] if selected else validate_findings(form,menstrual_exposure,raw or evidence))
+                self.answers[question_id]['menstrual_exposure_context_hash']=form['context_hash']
+                if form.get('base_form',{}):
+                    if form['base_form'].get('kind')=='exposure':
+                        from .chronic_exclusions import validate_exposure
+                        self.answers[question_id]['chronic_exposure']=selected.get('chronic_exposure',{}) if selected else validate_exposure(form['base_form'],chronic_exposure,raw or evidence)
+                        self.answers[question_id]['chronic_exposure_context_hash']=context_hash(self.answers)
+                if form.get('kind')=='menstrual_exposure_details':
+                    self.answers[question_id]['menstrual_reused_records']=[f['reference'] for f in form['fields'] if f.get('reference')]
+            elif form.get("kind") == "menstrual_comparison":
+                from .menstrual_differentiation import parse_selection, validate_findings, parent_hash as comparison_hash
+                selected = parse_selection(form,raw or evidence)
+                self.answers[question_id]["menstrual_comparison"] = (selected["menstrual_comparison"] if selected
+                    else validate_findings(form,menstrual_comparison,raw or evidence))
+                self.answers[question_id]["menstrual_comparison_context_hash"] = comparison_hash(self.answers,question_id)
+                self.answers[question_id]["asked"] = asked or form["question"]
+                self.answers[question_id]["value"] = "RECORDED"
+            elif form.get("kind") == "shared_impact":
+                from .menstrual_impact import validate_findings, parse_selection, context_hash as impact_hash
+                selected = parse_selection(form, raw or evidence)
+                self.answers[question_id]["menstrual_impact"] = (selected["menstrual_impact"] if selected
+                    else validate_findings(form, menstrual_impact, raw or evidence))
+                self.answers[question_id]["menstrual_impact_context_hash"] = impact_hash(self.answers)
+                self.answers[question_id]["menstrual_impact_question"] = asked or form["question"]
+                self.answers[question_id]["menstrual_impact_answer_text"] = raw or evidence
+                base = form.get("base_form")
+                if base and not base.get("synthetic_primary"):
+                    from .chronic_impact import validate_impact
+                    self.answers[question_id]["chronic_impact"] = validate_impact(base, chronic_impact, raw or evidence)
+                    self.answers[question_id]["chronic_impact_context_hash"] = base["context_hash"]
+                if not form.get("preserve_primary"):
+                    self.answers[question_id]["asked"] = asked or form["question"]
+            elif form.get("kind") == "shared_symptoms":
+                from .menstrual_symptoms import validate_findings, context_hash as menstrual_hash, parse_shared_selection
+                selected = parse_shared_selection(form, raw or evidence)
+                self.answers[question_id]["menstrual_symptoms"] = (selected["menstrual_symptoms"] if selected
+                    else validate_findings(form, menstrual_symptoms, raw or evidence))
+                self.answers[question_id]["menstrual_symptom_context_hash"] = menstrual_hash(self.answers)
+                self.answers[question_id]["asked"] = asked or form["question"]
+                base = form.get("base_form")
+                if base and not base.get("synthetic_primary") and base.get("kind") != "anxious_chronic":
+                    self.answers[question_id]["chronic_features"] = validate_features(base, chronic_features, raw or evidence)
+                    self.answers[question_id]["chronic_context_hash"] = context_hash(self.answers)
+            elif form.get("kind") == "menstrual_timing":
+                from .menstrual_timing import normalize_finding, parse_timing_selection, broad_value
+                reply = raw or evidence
+                selected = parse_timing_selection(form, reply)
+                finding = selected["menstrual_timing"] if selected else normalize_finding(question_id, menstrual_timing, reply)
+                self.answers[question_id]["menstrual_timing"] = finding
+                self.answers[question_id]["menstrual_timing_context_hash"] = form["context_hash"]
+                self.answers[question_id]["value"] = broad_value(question_id, finding)
+                self.answers[question_id]["asked"] = asked or form["question"]
+                if question_id == "PM04":
+                    from .chronic_duration import reference_date
+                    self.answers[question_id]["menstrual_timing_reference_date"] = reference_date()
+            elif form.get("kind") == "exposure":
+                from .chronic_exclusions import validate_exposure
+                self.answers[question_id]["chronic_exposure"]=validate_exposure(form,chronic_exposure,raw or evidence)
+                self.answers[question_id]["chronic_exposure_context_hash"]=context_hash(self.answers)
+            elif form.get("kind") == "adjustment":
+                from .adjustment import validate_details
+                self.answers[question_id]["adjustment_details"] = validate_details(form,adjustment_details,raw or evidence)
+            elif form.get("kind") == "impact":
+                from .chronic_impact import validate_impact
+                self.answers[question_id]["chronic_impact"] = validate_impact(form, chronic_impact, raw or evidence)
+                self.answers[question_id]["chronic_impact_context_hash"] = form["context_hash"]
+            elif form.get("kind") != "course":
+                self.answers[question_id]["chronic_features"] = validate_features(form, chronic_features, raw or evidence)
+                self.answers[question_id]["chronic_context_hash"] = context_hash(self.answers)
+        if form and form.get("kind") == "shared_symptoms" and (form.get("base_form") or {}).get("kind") == "anxious_chronic":
+            from .chronic_features import parse_form_reply
+            from .anxious_distress import parse_form
+            base = form["base_form"]
+            selected = parse_form_reply(form, raw or evidence)
+            self.answers[question_id]["anxious_chronic"] = (selected or parse_form(base, raw or evidence,
+                {"chronic": anxious_chronic or {}}))["anxious_chronic"]
+            self.answers[question_id]["anxious_chronic_context_hash"] = base["context_hash"]
+        if spec.metadata.get('episode_scope')=='menstrual_pattern':
+            from .menstrual_exclusions import context_hash as menstrual_context_hash
+            self.answers[question_id]['menstrual_exposure_context_hash']=menstrual_context_hash(self.answers,spec.metadata['base_question_id'])
+        from .depressive_details import parent_id, chip_details, validate_details, parent_hash
+        from .mood_mvp_questions import chip_normalized_value
+        parent = parent_id(question_id)
+        if parent:
+            if details is None and raw and chip_normalized_value(question_id, raw) == normalized:
+                details = chip_details(question_id, raw)
+            self.answers[question_id]["details"] = validate_details(question_id, details, raw or evidence)
+            if parent != question_id:
+                self.answers[question_id]["detail_parent_hash"] = parent_hash(self.answers, parent)
+        if spec.metadata.get("episode_scope"):
+            self.answers[question_id]["episode_scope"] = spec.metadata["episode_scope"]
+            self.answers[question_id]["base_question_id"] = spec.metadata["base_question_id"]
         if question_id == "SR13":
             self.apply_sr13_disposition()
+        if question_id == "REM02":
+            from .bipolar_remission import residual_hash
+            self.answers[question_id]["remission_parent_hash"] = residual_hash(self.answers)
+        if question_id == "REM01":
+            from .bipolar_remission import validate_duration_detail
+            self.answers[question_id]["details"] = validate_duration_detail(details, raw or evidence)
 
     def apply_sr13_disposition(self) -> str | None:
         """
@@ -299,7 +513,7 @@ class Session:
                 "trigger_response": self.safety_trigger_response,
                 "bipolar_block_open": self.bipolar_block_open,
                 "features": dict(self.features),
-                "criteria": build_diagnosis_report(self.answers, self.causality_reviews).get("criteria"),
+                "criteria": self.mood_assessment().get("criteria"),
             }
             self.diagnosis_report = report
             self.diagnosis = "Safety urgent"
@@ -328,13 +542,13 @@ class Session:
                 "trigger_response": self.safety_trigger_response,
                 "bipolar_block_open": self.bipolar_block_open,
                 "features": dict(self.features),
-                "criteria": build_diagnosis_report(self.answers, self.causality_reviews).get("criteria"),
+                "criteria": self.mood_assessment().get("criteria"),
             }
             self.diagnosis_report = report
             self.diagnosis = "Safety triggered"
             return report
 
-        report = build_diagnosis_report(self.answers, self.causality_reviews)
+        report = self.mood_assessment()
         if self.safety_triggered or self.safety_disposition == "continue":
             report = dict(report)
             report["safety_triggered"] = True
@@ -347,10 +561,14 @@ class Session:
     def to_patient(self) -> dict[str, Any]:
         """Public payload for the call UI — no clinician packet / raw bank."""
         last_assistant = next((t.text for t in reversed(self.turns) if t.role == "assistant"), "")
+        from .chronic_features import period_answer_form
         return {
+            "answer_form": None if self.complete else self.answer_form(self.current_qid),
+            "clinical_review_message": "Interview completion records your answers. Your clinician will review the findings and remaining uncertainties.",
             "id": self.id,
             "complete": self.complete,
             "coverage_pct": self.coverage_pct(),
+            "assessment_coverage": self.assessment_coverage(),
             "safety_flags": self.safety_flags,
             "safety_triggered": self.safety_triggered,
             "safety_disposition": self.safety_disposition,
@@ -372,6 +590,8 @@ class Session:
 
     def to_public(self) -> dict[str, Any]:
         return {
+            "assessment_config": self.assessment_configuration(),
+            "assessment_coverage": self.assessment_coverage(),
             "id": self.id,
             "created_at": self.created_at,
             "turns": [asdict(t) for t in self.turns],
@@ -415,11 +635,14 @@ def get_or_create(session_id: str | None) -> Session:
             found = resolve_session(sid)
             if found:
                 return found
+        except ValueError:
+            # Invalid saved assessment policy must not become a fresh interview.
+            raise
         except Exception:
             pass
-        s = Session(id=sid)
+        s = Session(id=sid, mood_route_version=CURRENT_MOOD_ROUTE)
         SESSIONS[s.id] = s
         return s
-    s = Session()
+    s = Session(mood_route_version=CURRENT_MOOD_ROUTE)
     SESSIONS[s.id] = s
     return s

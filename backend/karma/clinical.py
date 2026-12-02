@@ -52,6 +52,9 @@ def cds_from_session(
     """Build CDS with trail ordered as questions were shown to the patient."""
     return build_clinician_cds(
         session.answers,
+        patient_age=session.patient_age,
+        mood_route_version=session.mood_route_version,
+        assessment_config=session.assessment_configuration(),
         causality_reviews=session.causality_reviews,
         safety_trigger=safety_trigger
         if safety_trigger is not None
@@ -81,10 +84,15 @@ def _answer_val(session: Session, qid: str) -> str | None:
 
 def simple_impression(session: Session) -> tuple[str, str]:
     """Working label for caseload / headers — prefers Mood MVP rule-engine primary."""
-    from karma.mood_rules import _DIRECTION_LABELS, build_diagnosis_report
+    from karma.mood_rules import _DIRECTION_LABELS
 
+    formulation=(session.diagnosis_report or {}).get("consolidated_formulation") or {}
+    if formulation.get("includes_menstrual_finding") and session.safety_disposition != "urgent_stop" and not session.safety_triggered:
+        return formulation["summary"], "Consolidated provisional screening findings — clinician verification required."
     if session.diagnosis and session.diagnosis != "None":
         dx = _DIRECTION_LABELS.get(session.diagnosis, session.diagnosis)
+        if session.diagnosis in {"Bipolar I", "Bipolar II", "MDD"}:
+            dx = (session.diagnosis_report or {}).get("diagnosis_label") or dx
         findings = session.diagnosis_report.get("disclaimer") if session.diagnosis_report else ""
         if not findings:
             findings = "Provisional Mood MVP screening result — clinician verification required."
@@ -99,7 +107,7 @@ def simple_impression(session: Session) -> tuple[str, str]:
             or len(session.answers) >= 6
         )
         if enough and session.answers:
-            report = session.diagnosis_report or build_diagnosis_report(session.answers, session.causality_reviews)
+            report = session.diagnosis_report or session.mood_assessment()
             primary = (report or {}).get("primary") or (report or {}).get("engine_key")
             if primary and primary not in {"None", "", None}:
                 engine_key = (report or {}).get("engine_key") or primary
@@ -161,8 +169,12 @@ def impression_from_stored(
     diagnosis: str | None = None,
     diagnosis_report: dict[str, Any] | None = None,
     complete: bool = False,
+    mood_route_version: str = "legacy_mood_v1",
+    assessment_config: dict | None = None,
 ) -> tuple[str, str]:
-    session = Session()
+    from .specifier_config import resolve_config
+    session = Session(mood_route_version=mood_route_version,
+        assessment_config=resolve_config(assessment_config, mood_route_version))
     session.answers = answers or {}
     session.safety_flags = list(flags or [])
     session.diagnosis = diagnosis
@@ -430,7 +442,7 @@ def build_transcript_rows(session: Session) -> list[dict[str, Any]]:
 
     trail = build_interview_trail(
         session.answers,
-        report=session.diagnosis_report,
+        report=session.diagnosis_report or session.mood_assessment(),
         safety_trigger=_session_safety_trigger(session),
         asked_order=list(getattr(session, "asked_order", None) or []),
         current_qid=session.current_qid,
@@ -788,6 +800,8 @@ async def build_clinical_record(client: AzureClient, session: Session) -> dict[s
         from karma.mood_rules import _DIRECTION_LABELS, _ENGINE_RESULTS
 
         cds["primary"] = session.diagnosis
+        if session.diagnosis in {"Safety urgent", "Safety triggered"}:
+            cds["primary_diagnosis_label"] = session.diagnosis
         engine_key = (session.diagnosis_report or {}).get("engine_key") or session.diagnosis
         cds["engine_key"] = engine_key
         cds["engine_result"] = (session.diagnosis_report or {}).get(

@@ -13,7 +13,6 @@ from karma.mood_mvp_questions import (
 )
 from karma.questions import BY_ID, CORE_REQUIRED, opened_pathway_gates
 from karma.session import Session
-from karma.mood_rules import build_diagnosis_report
 
 
 def _val(session: Session, qid: str) -> Any:
@@ -79,7 +78,7 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
     )
     bipolar_pos = any(
         _yn(_val(session, q)).startswith("Y") or _yn(_val(session, q)) == "Uncertain"
-        for q in ("B01",)
+        for q in ("B01", "B26")
     )
 
     differential_hints: list[str] = []
@@ -102,7 +101,11 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         # stitch early user turns
         narrative = " ".join(t.text for t in session.turns if t.role == "user")[:1200]
 
-    assessment = build_diagnosis_report(session.answers, session.causality_reviews)
+    assessment = session.mood_assessment()
+    # Preserve the session's safety override in the new identity fields too.
+    primary = ("Safety urgent" if session.safety_disposition == "urgent_stop"
+        else "Safety triggered" if session.safety_triggered and session.safety_only
+        else assessment["primary"])
     periods = assessment["episode_context"]
     packet = {
         "title": "Karmaa — Pre-Consultation Mood Screening Packet",
@@ -114,10 +117,46 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         "session_id": session.id,
         "patient_narrative": narrative,
         "episode_context": periods,
+        "episode_classification": assessment["episode_classification"],
+        "course": assessment["course"],
+        "course_assessment": assessment["course_assessment"],
+        "depressive_details": assessment["depressive_details"],
+        "psychotic_features": assessment["psychotic_features"],
+        "context_specifiers": assessment["context_specifiers"],
+        "specifiers": assessment["specifiers"],
+        "assessment_config": assessment["assessment_config"],
+        "assessment_coverage": assessment["assessment_coverage"],
+        "specifier_assessments": assessment["specifier_assessments"],
+        "additional_specifiers": assessment.get("additional_specifiers"),
+        "remission_assessments": assessment.get("remission_assessments"),
+        "remission_assessment": assessment.get("remission_assessment"),
+        "clinical_review_flags": assessment.get("clinical_review_flags", []),
+        "disorder_specifiers": assessment.get("disorder_specifiers"),
+        "anxious_distress": assessment["anxious_distress"],
+        "mixed_features": assessment["mixed_features"],
+        "diagnosis_label": assessment["diagnosis_label"],
+        "primary": primary,
+        "primary_diagnosis_label": primary if primary.startswith("Safety ") else assessment["primary_diagnosis_label"],
+        "activation_history": assessment["activation_history"],
         "assessment_status": assessment["assessment_status"],
         "exclusions": assessment["criteria"]["exclusions"],
         "missing_information": assessment["missing_information"],
+        "mania_review": assessment["mania_review"],
+        "episode_exclusions": assessment["episode_exclusions"],
+        "module_routes": assessment["module_routes"],
         "psychosis_timing": assessment["psychosis_timing"],
+        "menstrual_differentiation": assessment.get("menstrual_differentiation"),
+        "menstrual_impact": assessment.get("menstrual_impact"),
+        "menstrual_symptoms": assessment.get("menstrual_symptoms"),
+        "menstrual_context": assessment.get("menstrual_context"),
+        "chronic_mood": assessment.get("chronic_mood"),
+        "chronic_exclusions":assessment.get("chronic_exclusions"),
+        "menstrual_exclusions":assessment.get("menstrual_exclusions"),
+        "pmdd_assessment":assessment.get("pmdd_assessment"),
+        "consolidated_formulation":assessment.get("consolidated_formulation"),
+        "pdd_assessment":assessment.get("pdd_assessment"),
+        "adjustment_assessment":assessment.get("adjustment_assessment"),
+        "diagnostic_completion":assessment.get("diagnostic_completion"),
         "differential": assessment["differential"],
         "contradictory_evidence": assessment["contradictory_evidence"],
         "safety": {
@@ -151,7 +190,11 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
             qid: _yn(_val(session, qid))
             for qid in ("B01", "B02", "B03", "B04", "B05", "B07", "B08", "B09", "B13", "B20", "B21", "B22", "B23", "B25", "MX01")
         },
-        "function": {qid: _yn(_val(session, qid)) for qid in ("F01", "F02", "F07")},
+        "function": {qid: _yn(_val(session, qid)) for qid in ("F01", "F02", "F07", "F08")},
+        "depressive_impact": {
+            key: assessment["criteria"]["major_depressive_episode"][key]
+            for key in ("distress", "impairment_finding", "distress_or_impairment", "eligibility_policy")
+        },
         "rule_outs": {
             "substances": _yn(_val(session, "SUB01")),
             "medications": _yn(_val(session, "MED01")),
@@ -231,9 +274,233 @@ def packet_markdown(packet: dict[str, Any]) -> str:
     for k, v in packet["bipolar_screen"].items():
         lines.append(f"- **{k}**: {v}")
     lines += ["", "## Assessed period timing"]
+    if packet.get("episode_classification") is not None:
+        lines.append(str(packet["diagnosis_label"]))
     for key, value in (packet.get("episode_context") or {}).items():
         lines.append(f"- **{key}**: {value}")
+    coverage = packet.get("assessment_coverage") or {}
+    if coverage:
+        lines += ["", "## Assessment question coverage"]
+        for key, label in (("core", "Core diagnostic questions"), ("specifiers", "Optional specifier questions"), ("overall", "Overall interview questions")):
+            finding = coverage[key]
+            lines.append(f"- {label}: {finding['answered']} / {finding['required']} answered" if finding["required"] else f"- {label}: not applicable")
+        lines.append("Question coverage does not establish diagnostic certainty or replace clinician review.")
+        deferred = [key.replace("_", " ") for key, finding in (packet.get("specifier_assessments") or {}).items() if finding["status"] == "deferred"]
+        if deferred:
+            lines.append("Deferred / not assessed: " + ", ".join(deferred) + ".")
+    menstrual = packet.get("menstrual_context") or {}
+    if menstrual.get("applicable"):
+        lines += ["", "## Retrospective menstrual timing", f"Timing only: {menstrual['status']}; does not establish PMDD or prospective confirmation."]
+        for row in menstrual["findings"]:
+            lines.append(f"- {row['label']}: {row['state']} — {row.get('reported_value') or 'not assessed'}{' (earlier evidence; review)' if row['stale'] else ''}")
+            if row.get("reference_date"):
+                lines.append(f"  Previous year assessed relative to: {row['reference_date']}")
+            if row["evidence"]:
+                lines.append(f"  Evidence: {row['evidence']}")
+    symptoms = packet.get("menstrual_symptoms") or {}
+    if symptoms.get("applicable"):
+        lines += ["", "## Premenstrual symptom domains",
+            f"Symptom threshold: {symptoms['status']}; {symptoms['confirmed_count']} confirmed domains, {symptoms['core_count']} core affective domains. Requires at least five including at least one core. This does not establish PMDD."]
+        for row in symptoms["domains"]:
+            lines.append(f"- {row['label']}: {row['state']}{' (earlier timing evidence changed)' if row['stale'] else ''}")
+            for source in row["evidence"]:
+                if source["evidence"]:
+                    lines.append(f"  {source['question_id']}: {source['evidence']}")
+        if symptoms["conflicts"]:
+            lines.append("Clarify conflicting symptom/timing evidence: " + ", ".join(symptoms["conflicts"]))
+    menstrual_impact = packet.get("menstrual_impact") or {}
+    if menstrual_impact.get("applicable"):
+        lines += ["", "## Premenstrual distress and interference",
+            f"Criterion: {menstrual_impact['status']}; significant distress or interference attributable to the premenstrual symptoms. This does not establish PMDD."]
+        for row in menstrual_impact["findings"]:
+            lines.append(f"- {row['label']}: {row['state']}{' (earlier menstrual context changed)' if row['stale'] else ''}")
+            for source in row["sources"]:
+                if source["evidence"]:
+                    lines.append(f"  {source['question_id']}: {source['evidence']}")
+    comparison = packet.get("menstrual_differentiation") or {}
+    if comparison.get("applicable"):
+        lines += ["", "## Menstrual relationship and existing mood assessments",f"Review direction: {comparison['status']}. No automatic PMDD, PME or underlying-disorder diagnosis."]
+        for row in comparison["symptom_comparisons"]:
+            lines.append(f"- {row['label']}: {row['value']}{' (earlier evidence changed)' if row['stale'] else ''}")
+            for source in row["sources"]:
+                if source["evidence"]:
+                    lines.append(f"  {source['question_id']}: {source['evidence']}")
+        for row in comparison["period_relations"]:
+            lines.append(f"- Assessed {row['id']} cycle relation: {row['value']}")
+            for source in row["sources"]:
+                if source["evidence"]:
+                    lines.append(f"  {source['question_id']}: {source['evidence']}")
+        for route in comparison["routes"]:
+            lines.append(f"- Review {route['pathway']}: {route['reason']}")
     lines += ["", "## Assessment status", str(packet.get("assessment_status") or "not assessed")]
+    for flag in packet.get("clinical_review_flags") or []:
+        lines.append(f"- Clinical review alert ({flag['question_id']}): {flag['message']} — {flag.get('evidence', '')}")
+    for finding in [*(packet.get("context_specifiers") or {}).values(), *(packet.get("remission_assessments") or [])]:
+        if finding.get("status") in {"deferred", "not_applicable"}:
+            continue
+        lines += ["", f"## {finding['label']} — {finding.get('target_disorder', 'MDD')}", f"- {finding['status']}"]
+        review = finding.get("review") or {}
+        if review.get("valid"):
+            lines.append(f"- Clinician rationale: {review['rationale']}")
+            for field in finding.get("review_fields") or []:
+                value = (review.get("findings") or {}).get(field["id"])
+                label = next((option["label"] for option in field.get("options") or [] if option["value"] == value), value)
+                text = "established" if value is True else "absent" if value is False else label if label is not None else "unresolved"
+                lines.append(f"- {field['label']}: {text}")
+        if finding.get("effective_onset_timing"):
+            lines.append(f"- Onset: {finding['effective_onset_timing']}")
+    for finding in (packet.get("additional_specifiers") or {}).values():
+        if finding.get("status") in {"deferred", "not_applicable"}:
+            continue
+        period = {"assessed_depression": "Assessed depressive episode", "chronic_depression": "Longer-term depressive presentation", "longitudinal": "Longitudinal episode history"}.get(finding.get("episode_scope"), "Assessed presentation")
+        lines += ["", f"## {finding.get('title') or finding['label']} — {finding.get('target_disorder', 'Mood')}", f"- {finding['status']}", f"- {period}", f"- {finding.get('reason', '')}"]
+        if finding.get("exclusion_review"):
+            exclusion = finding["exclusion_review"]
+            lines.append(f"- Existing {exclusion['specifier'].replace('_', ' ')} assessment in this period: {exclusion['rationale']}")
+        if finding.get("qualified_count") is not None:
+            lines.append(f"- Qualified episodes in the review window: {finding['qualified_count']}")
+        review = finding.get("review") or {}
+        if review.get("valid"):
+            lines.append(f"- Clinician rationale: {review['rationale']}")
+            for field in finding.get("review_fields") or []:
+                value = (review.get("findings") or {}).get(field["id"])
+                text = "established" if value is True else "absent" if value is False else value or "unresolved"
+                lines.append(f"- {field['label']}: {text}")
+        for episode in finding.get("episodes") or []:
+            lines.append(f"- {episode['episode_type']}: {episode['start_date']} to {episode.get('end_date') or 'ongoing'}")
+    for disorder, group in (packet.get("disorder_specifiers") or {}).items():
+        lines += ["", f"## {disorder} — additional findings", f"Underlying assessment: {group['diagnosis_status']}; diagnosis remains unconfirmed."]
+        for finding in group["assessments"]:
+            lines.append(f"- {finding['label']}: {finding['status']} ({finding.get('episode_scope') or finding.get('attachment_scope') or 'period unresolved'})")
+            if finding.get("reason"):
+                lines.append(f"  {finding['reason']}")
+            if finding.get("clinical_scope_note"):
+                lines.append(f"  {finding['clinical_scope_note']}")
+            if finding.get("chronic_period_relation"):
+                relation = finding["chronic_period_relation"]
+                lines.append(f"  Episode within the longer-term pattern: {relation['value']} — {relation.get('evidence', '')}")
+            if finding.get("phenomenology"):
+                details = finding["phenomenology"]
+                lines.append(f"  Clinician findings: hallucinations {details['hallucinations'].lower()}; delusions {details['delusions'].lower()}.")
+                lines.append(f"  Clinical description: {details['content']}")
+            for item in finding.get("items") or []:
+                lines.append(f"  {item['question_id']}: {item['state']} — {item['evidence']}")
+    anxious = packet.get("anxious_distress")
+    mixed = packet.get("mixed_features")
+    if mixed and mixed["status"] != "deferred":
+        lines += [
+            "", "## Mixed features",
+            f"{mixed['status']}: {mixed['confirmed_count']} qualifying opposite-pole symptoms confirmed",
+        ]
+    if anxious and anxious["status"] != "deferred":
+        lines += [
+            "", "## Anxious distress",
+            f"{anxious['status']}: {anxious['confirmed_count']} of 5 qualifying symptoms confirmed",
+            f"Episode: {anxious['temporal_status']} {anxious['episode_type']}",
+        ]
+    psychotic = packet.get("psychotic_features") or {}
+    if psychotic and psychotic.get("status") not in {"not_applicable", "deferred"}:
+        lines += ["", "## Psychotic features", f"- {psychotic['status']} ({psychotic.get('episode_scope') or 'episode unresolved'})"]
+        details = psychotic.get("phenomenology")
+        if details:
+            lines += [f"- Clinician findings: hallucinations {details['hallucinations'].lower()}; delusions {details['delusions'].lower()}.",
+                f"- Clinical description: {details['content']}"]
+        congruence = psychotic.get("mood_congruence") or {}
+        lines.append(f"- Mood congruence: {congruence.get('finding', 'UNCLEAR')} ({congruence.get('status', 'not_assessed')})")
+    chronic = packet.get("chronic_mood") or {}
+    if chronic.get("evidence") or chronic.get("missing_information"):
+        lines += ["", "## Chronic mood frequency", f"- Finding: {chronic['status']}", f"- {chronic['scope']}"]
+        for item in chronic.get("evidence", []):
+            lines.append(f"- PDD01: {item['quote']}")
+        duration = chronic.get("duration") or {}
+        if duration.get("status") != "not_assessed":
+            lines.append(f"- Chronic duration: {duration.get('status', 'unresolved')}; required years: {duration.get('required_years') or 'age unresolved'}")
+            if duration.get("reported_timeline"):
+                lines.append(f"- Reported timeline ({duration['source_question_id']}): {duration['reported_timeline']}")
+        associated = chronic.get("associated_features") or {}
+        if associated.get("applicable"):
+            lines.append(f"- Chronic associated features: {associated['confirmed_count']} of 6 confirmed; at least 2 required ({associated['status']})")
+            for item in associated["domains"]:
+                lines.append(f"- {item['label']}: {item['state']} ({item['question_id']}) — {item['evidence']}")
+        persistence = chronic.get("persistence") or {}
+        if persistence.get("applicable"):
+            lines.append(f"- Longest fully symptom-free interval: {persistence['status']}; no interval over two months (exactly two is allowed).")
+            for item in persistence["evidence"]:
+                lines.append(f"- {item['question_id']}: {item['gap_quote']}")
+            if persistence.get("review_note"):
+                lines.append(f"- {persistence['review_note']}")
+        impact = chronic.get("impact") or {}
+        if impact.get("applicable"):
+            lines.append(f"- Distress or impairment attributable to the chronic pattern: {impact['status']}")
+            for item in impact["findings"]:
+                label = "functional impairment" if item["id"] == "functioning" else "significant emotional distress"
+                lines.append(f"- Chronic {label}: {item['state']} ({item['value'] or 'not assessed'}; {item['question_id']}) — {item['evidence']}")
+        course = chronic.get("course_assessment") or {}
+        if course.get("applicable"):
+            lines.append(f"- Chronic-pattern MDE course: {course['label']} ({course['status']}); current MDE assessment: {course['current_mde']['state']}")
+            lines.append(f"- Course review window: {course['review_window']['start']} to {course['review_window']['end']}; clinician validation required.")
+            for item in course["evidence"]:
+                lines.append(f"- {item['question_id']}: {item['quote']}")
+    formulation=packet.get("consolidated_formulation") or {}
+    if formulation.get("includes_menstrual_finding"):
+        lines += ["", "## Consolidated formulation", formulation["summary"],formulation["selection_reason"]]
+    menstrual_exclusions=packet.get("menstrual_exclusions") or {}
+    if menstrual_exclusions.get("applicable"):
+        lines += ["", "## Menstrual-pattern causal assessment",f"- Result: {menstrual_exclusions['status']}; applies to the menstrual presentation only."]
+        for source,detail in menstrual_exclusions['details'].items():
+            lines.append(f"- {source}: {detail['state']}; exposure: {detail['exposure']}; {detail['reason']}")
+            for item in detail.get('evidence',[]):
+                lines.append(f"  {item['question_id']}{' (earlier evidence; review)' if item.get('stale') else ''}: {item.get('evidence','')}")
+                for ref in item.get('reused_records',[]):
+                    lines.append(f"  Previously recorded {ref['question_id']}: {ref['value']}")
+            if detail.get('review'):
+                review=detail['review']
+                lines.append(f"  Clinician: {review.get('clinician_id')}; {review.get('decision')}; stale: {review.get('stale')}; {review.get('rationale')}")
+    pmdd=packet.get("pmdd_assessment") or {}
+    if pmdd.get("applicable"):
+        lines += ["", "## PMDD assessment",pmdd["label"],
+            f"- Interview complete: {pmdd['interview_complete']}; diagnostically complete: {pmdd['diagnostically_complete']}; clinician review: {pmdd['clinician_review_status']}",
+            f"- Symptom domains: {pmdd['symptom_count']}; core affective domains: {pmdd['core_symptom_count']}",
+            "- Prospective confirmation: not assessed; no reviewed cycle evidence available."]
+        for row in pmdd["criteria"]:
+            lines.append(f"- {row['label']}: {row['state']}")
+            if row.get("reason"):
+                lines.append(f"  {row['reason']}")
+            for source in row["evidence"]:
+                if source["quote"]:
+                    lines.append(f"  {source['question_id']}{' (earlier evidence; review)' if source['stale'] else ''}: {source['quote']}")
+        lines.extend(f"- Review needed: {item}" for item in pmdd["missing_information"])
+        lines.extend(f"- Alternative pathway: {row['pathway']} — {row['reason']}" for row in pmdd["alternative_routes"])
+    pdd = packet.get("pdd_assessment") or {}
+    chronic_exclusions=packet.get("chronic_exclusions") or {}
+    if chronic_exclusions.get("applicable"):
+        lines += ["", "## Whole chronic period exclusions"]
+        for row in chronic_exclusions["findings"]:
+            lines.append(f"- {row['id']}: {row['state']}; reported exposure: {row['exposure'] or 'not assessed'}; timeline: {row['timeline'] or 'not assessed'}")
+            if row.get("review"):
+                review=row["review"]
+                lines.append(f"- Clinician: {review.get('clinician_id')}; {review.get('decision')}; stale: {review.get('stale')}; rationale: {review.get('rationale')}")
+    if pdd and pdd.get("status") != "not_assessed":
+        lines += ["", "## PDD evidence and review", f"- Result: {pdd['status']}",
+            f"- Interview complete: {pdd['interview_complete']}; diagnosis validated: {pdd['diagnosis_confirmed']}; clinician review: {pdd['clinician_review_status']}"]
+        lines.extend(f"- {row['label']}: {row['state']}" for row in pdd["criteria"])
+        lines.extend(f"- Deferred: {row['id']} — not assessed" for row in pdd["deferred_assessments"])
+        lines.extend(f"- Review needed: {item}" for item in pdd["missing_information"])
+        lines.extend(f"- Alternative pathway: {row['pathway']} — {row['reason']}" for row in pdd["alternative_routes"])
+    adjustment = packet.get("adjustment_assessment") or {}
+    if adjustment and adjustment.get("status") != "not_assessed":
+        lines += ["", "## Stressor-related differential",f"- Status: {adjustment['status']}; clinician validation required.",
+            f"- Onset: {adjustment['onset']}; continuation: {adjustment['continuation']}; no better explanation: {adjustment['no_better_explanation']}"]
+        lines.extend(f"- {item['question_id']}{' (earlier evidence; review)' if item['stale'] else ''}: {item['quote']}" for item in adjustment["evidence"])
+        lines.extend(f"- Review needed: {item}" for item in adjustment["missing_information"])
+        if adjustment.get("review"):
+            review=adjustment["review"]
+            lines.append(f"- Clinician adjustment determination: {review.get('decision')}; {review.get('clinician_id')}; stale: {review.get('stale')}; {review.get('rationale')}")
+            lines.append(f"- Stress-related reaction duration: {adjustment.get('reaction_duration') or 'not established'}; chronic reaction: {adjustment['chronic_reaction_supported']}")
+    mania = packet.get("mania_review") or {}
+    if mania.get("requires_review") and mania.get("findings"):
+        labels = ", ".join(item["label"] for item in mania["findings"])
+        lines += ["", "## Mania review", f"- Reported during activation: {labels}"]
     if packet.get("missing_information"):
         lines += ["", "## Exclusions requiring clarification"]
         lines.extend(f"- {item}" for item in packet["missing_information"])
@@ -319,6 +586,8 @@ def packet_markdown(packet: dict[str, Any]) -> str:
         hypo = criteria.get("hypomanic_episode") or {}
         lines.append("")
         lines.append(f"- MDE criteria met: {mde.get('met')}")
+        if mde.get("core_explanation"):
+            lines.append(f"- Assessed depressive period: {mde['core_explanation']}")
         lines.append(f"- Manic episode criteria met: {mania.get('met')}")
         lines.append(f"- Hypomanic episode criteria met: {hypo.get('met')}")
     gaps = packet["questionnaire_completion"]["unresolved_gaps"]

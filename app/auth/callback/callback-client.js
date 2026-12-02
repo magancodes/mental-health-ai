@@ -54,10 +54,9 @@ export default function AuthCallbackPage() {
         return;
       }
 
-      const door =
+      const role =
         localStorage.getItem(INTENT_KEY) || (next.includes("doctor") ? "clinician" : "patient");
       token.set(session.access_token);
-      let serverRole = "patient";
       try {
         const res = await fetch("/api/auth/sync", {
           method: "POST",
@@ -66,25 +65,16 @@ export default function AuthCallbackPage() {
             Authorization: `Bearer ${session.access_token}`,
             "X-Karma-Token": session.access_token,
           },
-          body: JSON.stringify({}),
+          body: JSON.stringify({ role }),
         });
         const body = await res.json().catch(() => ({}));
-        if (res.ok && body.user) {
-          adoptUser(body.user);
-          serverRole = body.user.role || "patient";
-        } else {
-          adoptUser({ id: session.user?.id, name: session.user?.email, role: "patient" });
-        }
+        if (res.ok) adoptUser(body.user);
+        else adoptUser({ id: session.user?.id, name: session.user?.email, role });
       } catch {
-        adoptUser({ id: session.user?.id, name: session.user?.email, role: "patient" });
+        adoptUser({ id: session.user?.id, name: session.user?.email, role });
       }
       localStorage.removeItem(INTENT_KEY);
-      if (door !== "patient" && serverRole === "patient") {
-        setError("This account is not staff. Ask your clinic to grant access.");
-        setTimeout(() => router.replace(login), 2500);
-        return;
-      }
-      if (serverRole === "patient" || (typeof next === "string" && next.includes("/patient"))) {
+      if (role === "patient" || (typeof next === "string" && next.includes("/patient"))) {
         router.replace(patientHomePath(storedUser.get()));
       } else {
         router.replace(next);

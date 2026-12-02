@@ -825,7 +825,7 @@ async def _maybe_interrupt_for_safety(
     if qid.startswith("SR"):
         return False
     # D18 is the planned safety gate. Normalizing PRESENT/UNCERTAIN already
-    # splices the SR ladder into the mood route (then D19 → F07 → B01 → …).
+    # splices the SR ladder into the mood route before routine questions resume.
     # Diverting to safety_only here would end the interview after SR13 and
     # drop the rest of the Mood MVP assessment.
     if qid == "D18":
@@ -870,11 +870,11 @@ async def suggest_chips(client: AzureClient, question: str, language_code: str) 
     return out[:6]
 
 
-def _mvp_ask_text(qid: str | None) -> str:
+def _mvp_ask_text(qid: str | None, *, lifetime_mania_period: bool = False, patient_age: int | None = None, answers=None, mood_route_version=None, assessment_config=None) -> str:
     if not qid:
         return ""
     try:
-        return patient_facing_text(qid)
+        return patient_facing_text(qid, lifetime_mania_period=lifetime_mania_period, patient_age=patient_age, answers=answers, mood_route_version=mood_route_version, assessment_config=assessment_config)
     except KeyError:
         return ""
 
@@ -900,7 +900,8 @@ def _mark_module_start(session: Session) -> None:
     session.module_intro_just_shown = False
     qid = session.current_qid
     if not is_module_start_qid(
-        qid, session.answers, last_module_id=getattr(session, "last_module_id", None)
+        qid, session.answers, last_module_id=session.last_module_id,
+        mood_route_version=session.mood_route_version,
     ):
         return
     spec = module_spec_for_qid(qid)
@@ -913,7 +914,12 @@ def _mark_module_start(session: Session) -> None:
 def _fixed_assistant_reply(session: Session, *, just_interrupted: bool = False) -> str:
     """Patient-facing line from the approved bank only — no LLM paraphrase."""
     qid = session.current_qid
-    ask = _mvp_ask_text(qid)
+    ask = _mvp_ask_text(
+        qid, lifetime_mania_period=(session.answers.get("B27") or {}).get("value") == "YES",
+        patient_age=session.patient_age,
+        answers=session.answers, mood_route_version=session.mood_route_version,
+        assessment_config=session.assessment_configuration(),
+    )
     if qid == "SUB01":
         period = "the particular high-energy or irritable period you described" if session.bipolar_block_open else "the low-mood period we discussed"
         ask = f"For these health questions, focus on {period}. {ask}"
@@ -934,6 +940,23 @@ def _fixed_assistant_reply(session: Session, *, just_interrupted: bool = False) 
 def _record_safety_from_normalized(session: Session, qid: str, normalized: Any) -> None:
     """Light safety flags from the single current question — never from other IDs."""
     val = str(normalized).strip().upper() if normalized is not None else ""
+    if qid == "MX_D18_ACT" and val in {"PRESENT", "UNCERTAIN"}:
+        if (session.answers.get("B23") or {}).get("value") == "CURRENT":
+            from .mood_mvp_questions import SAFETY_ALL_IDS
+            prior = {item: session.answers.pop(item) for item in SAFETY_ALL_IDS if item in session.answers}
+            if prior:
+                session.answers[qid]["prior_safety_answers"] = prior
+            session.safety_disposition = None
+            session.safety_sr13_detail = None
+            payload = session.answers[qid]
+            apply_safety_interrupt(
+                session,
+                {"evidence": payload.get("evidence") or payload.get("raw") or "", "reason": "Current activation-period death or suicide-related finding"},
+                raw_text=payload.get("raw") or "", trigger_qid=qid,
+            )
+        else:
+            _flag(session, "historical_suicidality_review")
+        return
     # Lifetime timing questions create review flags, not an assertion of acute
     # psychosis or an automatic safety stop. Existing acute safety routes remain.
     if qid == "P01" and val == "PRESENT":
@@ -1010,9 +1033,19 @@ async def _normalize_current_only(
 
     asked = next(
         (turn.text for turn in reversed(session.turns) if turn.role == "assistant" and turn.qid == qid),
-        patient_facing_text(qid),
+        patient_facing_text(
+            qid, lifetime_mania_period=(session.answers.get("B27") or {}).get("value") == "YES",
+            patient_age=session.patient_age,
+            answers=session.answers, mood_route_version=session.mood_route_version,
+            assessment_config=session.assessment_configuration(),
+        ),
     )
-    result = await normalize_answer(spec.model_copy(update={"text": asked}), line, client)
+    from .chronic_features import period_answer_form
+    form = session.answer_form(qid)
+    result = await normalize_answer(spec.model_copy(update={
+        "text": asked,
+        "metadata": {**spec.metadata, "allow_irritability": type(session.patient_age) is int and 0 <= session.patient_age < 18, "period_form": form},
+    }), line, client)
     normalized = result.get("normalized")
     if normalized in (None, ""):
         return result
@@ -1024,6 +1057,18 @@ async def _normalize_current_only(
         raw=line,
         feature=spec.feature,
         asked=asked,
+        details=result.get("details"),
+        chronic_features=result.get("chronic_features"),
+        chronic_impact=result.get("chronic_impact"),
+        adjustment_details=result.get("adjustment_details"),
+        chronic_exposure=result.get("chronic_exposure"),
+        menstrual_timing=result.get("menstrual_timing"),
+        menstrual_symptoms=result.get("menstrual_symptoms"),
+        menstrual_impact=result.get("menstrual_impact"),
+        menstrual_comparison=result.get("menstrual_comparison"),
+        menstrual_exposure=result.get("menstrual_exposure"),
+        anxious_chronic=result.get("anxious_chronic"),
+        mixed_pdd_period=result.get("mixed_pdd_period"),
     )
     _record_safety_from_normalized(session, qid, normalized)
     session.update_clinical_state()
@@ -1101,13 +1146,14 @@ async def stream_voice_turn(
 
     chips: list[str] = []
     if not session.complete:
-        chips = mvp_reply_chips(session.current_qid)
+        chips = [] if session.to_patient().get("answer_form") else mvp_reply_chips(session.current_qid)
 
     safety_flags = set(session.safety_flags) & {"suicidality", "violence", "psychosis"}
     from karma.notes import module_intro_text, module_spec_for_qid
 
     mod = module_spec_for_qid(session.current_qid)
-    mod_qids = list((mod or {}).get("qids") or [])
+    active_ids = set(session.required_ids())
+    mod_qids = [qid for qid in (mod or {}).get("qids", []) if qid in active_ids]
     yield {
         "type": "final",
         "assistant": msg,
@@ -1155,7 +1201,8 @@ async def start_session(
     from karma.notes import module_intro_text, module_spec_for_qid
 
     first_mod = module_spec_for_qid(first_qid)
-    first_qids = list((first_mod or {}).get("qids") or [])
+    active_ids = set(session.required_ids())
+    first_qids = [qid for qid in (first_mod or {}).get("qids", []) if qid in active_ids]
     return {
         "session": session.to_patient(),
         "assistant": opening,
@@ -1195,11 +1242,12 @@ def resume_session(session: Session) -> dict[str, Any]:
     from karma.notes import module_intro_text, module_spec_for_qid
 
     mod = module_spec_for_qid(session.current_qid)
-    mod_qids = list((mod or {}).get("qids") or [])
+    active_ids = set(session.required_ids())
+    mod_qids = [qid for qid in (mod or {}).get("qids", []) if qid in active_ids]
     return {
         "session": session.to_patient(),
         "assistant": last,
-        "chips": mvp_reply_chips(session.current_qid),
+        "chips": [] if session.to_patient().get("answer_form") else mvp_reply_chips(session.current_qid),
         "done": session.complete,
         "resumed": True,
         "module": {

@@ -20,6 +20,7 @@ differential.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from .adjustment import QUESTIONS as STRESSOR_QUESTIONS
 
 
 @dataclass(frozen=True)
@@ -254,6 +255,21 @@ INVENTORY: list[Item] = [
         scale="QIDS",
         scale_domain="Weight",
     ),
+    Item(id="D04_DETAILS", section="sleep",
+        text="During that same low-mood period, were you sleeping more, sleeping less, having trouble falling asleep, waking during the night, waking too early, or experiencing a mixture?",
+        criterion="Clarify unresolved sleep direction or pattern for the assessed depressive period"),
+    Item(id="D10_DIRECTION", section="depression",
+        text="During that same low-mood period, was your appetite lower, higher, or changing in both directions?",
+        criterion="Clarify unresolved appetite direction without adding an MDE domain"),
+    Item(id="D11_DIRECTION", section="depression",
+        text="During that same low-mood period, did you lose weight, gain weight, or experience both?",
+        criterion="Clarify unresolved weight direction"),
+    Item(id="D11_AMOUNT", section="depression",
+        text="Roughly how much did your weight change during that period? Please include kilograms, pounds, or a percentage if you know it.",
+        criterion="Reported weight change amount and unit; unknown amounts remain unresolved"),
+    Item(id="D11_TIMEFRAME", section="depression",
+        text="Over how many days, weeks, or months did that weight change happen during the low-mood period?",
+        criterion="Reported weight change timeframe; do not substitute episode duration"),
     # -- SECTION E - Thinking and Self-View -----------------------------
     Item(
         id="D12",
@@ -420,6 +436,13 @@ INVENTORY: list[Item] = [
             "Observable change from baseline - required evidence for a manic or "
             "hypomanic episode"
         ),
+    ),
+    Item(
+        id="B29",
+        text="What clearly changed in how you worked, socialized, or handled everyday responsibilities during that same period?",
+        section="bipolar",
+        criterion="Unequivocal change in functioning during the selected activation period",
+        options=("clear change", "no clear change", "unsure"),
     ),
     # -- SECTION J - Mania / Hypomania Symptom Cluster ------------------
     Item(
@@ -666,6 +689,100 @@ INVENTORY: list[Item] = [
         criterion="Other unassessed activation periods prevent an unsupported lifetime-negative conclusion",
         options=("yes", "no", "unsure"),
     ),
+    Item(
+        id="B26",
+        text=(
+            "Has any period of unusually high or irritable mood and extra energy ever "
+            "caused serious problems, led to hospital admission, or included experiences "
+            "such as hearing or seeing things others did not?"
+        ),
+        section="bipolar",
+        criterion="Lifetime screen for possible mania-level activation",
+        options=("yes", "no", "unsure"),
+        gate=True,
+    ),
+    Item(
+        id="B27",
+        text="Can you identify one particular period when any of those things may have happened?",
+        section="bipolar",
+        criterion="Determine whether the reported concern can be assessed in a specific period",
+        options=("yes", "no", "unsure"),
+    ),
+    Item(
+        id="B28",
+        text=(
+            "Which period was that, and roughly when did it happen? If more than one comes "
+            "to mind, pick the one that caused the biggest change or most serious problems."
+        ),
+        section="bipolar",
+        criterion="Identify the specific activation period for the following questions",
+    ),
+    Item(
+        id="P06",
+        text="During the particular low-mood period we discussed, did you have any of those unusual experiences?",
+        section="psychosis",
+        criterion="Psychotic experiences during the assessed depressive period",
+    ),
+    Item(
+        id="SUB06",
+        text="Did the mood symptoms continue after the expected effects of the substance had worn off?",
+        section="rule_out",
+        criterion="Persistence beyond expected substance effects",
+    ),
+    Item(
+        id="MED06",
+        text="Did the mood symptoms continue beyond the expected effects of the medication or treatment change?",
+        section="rule_out",
+        criterion="Persistence beyond expected medication or treatment effects",
+    ),
+    Item(
+        id="MED07",
+        text="Did the mood symptoms start before or after the medication or treatment change?",
+        section="rule_out",
+        criterion="Medication or treatment and mood symptom onset sequence",
+    ),
+    Item(
+        id="MEDC07",
+        text="Did the mood symptoms start before or after the medical illness began?",
+        section="rule_out",
+        criterion="Medical illness and mood symptom onset sequence",
+    ),
+    Item(
+        id="MEDC08",
+        text="If the illness improved or resolved, did the mood symptoms continue?",
+        section="rule_out",
+        criterion="Persistence after medical illness improved",
+    ),
+    Item(
+        id="MEDC09",
+        text="Have you had a similar mood period when that medical illness was absent?",
+        section="rule_out",
+        criterion="Episodes independent of the medical illness",
+    ),
+    Item(
+        id="MEDC10",
+        text="Was that medical or neurological problem treated?",
+        section="rule_out",
+        criterion="Whether treatment-response questions apply to the assessed illness",
+    ),
+    Item(
+        id="MEDC11",
+        text="Did that medical or neurological problem improve or resolve?",
+        section="rule_out",
+        criterion="Whether recovery-persistence questions apply to the assessed illness",
+    ),
+    Item(
+        id="D22",
+        text="Roughly when did that low-mood period end? You can give a date, month and year, or how many months ago.",
+        section="depression",
+        criterion="End date of the assessed depressive period, with uncertainty preserved",
+    ),
+    Item(
+        id="B30",
+        text="Roughly when did that high-energy or irritable period end? You can give a date, month and year, or how many months ago.",
+        section="bipolar",
+        criterion="End date of the assessed activation period, with uncertainty preserved",
+    ),
     # -- SECTION M - Mixed Presentation ---------------------------------
     Item(
         id="MX01",
@@ -681,6 +798,19 @@ INVENTORY: list[Item] = [
             "is assessed later."
         ),
         gate=True,
+    ),
+    Item(
+        id="MX02",
+        text="Have the high-energy changes also occurred in a distinct period outside depression, or have they been confined to depressive periods?",
+        section="mixed",
+        criterion="Distinct activation history versus activation confined to depression",
+        options=("separate period", "confined to depression", "unsure"),
+    ),
+    Item(
+        id="MX03",
+        text="Were those additional symptoms a clear change from your usual behavior that other people could notice?",
+        section="mixed",
+        criterion="Observable change from usual behavior for the opposite-pole symptoms",
     ),
     # -- SECTION N - Episode History ------------------------------------
     Item(
@@ -817,6 +947,16 @@ INVENTORY: list[Item] = [
             "major disruption needing help",
         ),
     ),
+    Item(
+        id="F08",
+        text=(
+            "During the same low-mood period we discussed, did these symptoms cause you "
+            "significant emotional distress, even if you were still managing your daily responsibilities?"
+        ),
+        section="function",
+        criterion="Clinically significant distress during the assessed depressive period; alternative to functional impairment",
+        options=("yes", "no", "unsure"),
+    ),
     # -- SECTION Q - Psychosis Within the Mood Pathway ------------------
     Item(
         id="P01",
@@ -909,6 +1049,12 @@ INVENTORY: list[Item] = [
             "Anxious-distress specifier: feeling of losing control; safety-relevant"
         ),
         safety=True,
+    ),
+    Item(
+        id="A05",
+        text="During that period, did worry make it difficult to concentrate?",
+        section="anxious",
+        criterion="Anxious distress: difficulty concentrating because of worry",
     ),
     # -- SECTION S - Melancholic Features -------------------------------
     Item(
@@ -1014,6 +1160,9 @@ INVENTORY: list[Item] = [
             "episode"
         ),
     ),
+    Item(id="SEA04", section="seasonal",
+        text="Without needing exact dates, describe which seasons the depressive periods start and improve in, how many years this has repeated, and whether similar periods occur at other times or follow repeating life events.",
+        criterion="Longitudinal seasonal context for clinician assessment; does not independently establish a seasonal pattern"),
     # -- SECTION V - Peripartum Timing ----------------------------------
     Item(
         id="PP01",
@@ -1025,7 +1174,20 @@ INVENTORY: list[Item] = [
             "Peripartum-onset specifier; if yes, capture exact timing in the backend"
         ),
     ),
+    Item(id="PP02", section="peripartum",
+        text="Did that same low-mood period begin during pregnancy, after you gave birth, before pregnancy, or are you unsure?",
+        criterion="Relative onset phase for the assessed depressive period"),
+    Item(id="PP03", section="peripartum",
+        text="About how far into pregnancy, or how long after giving birth, did that low-mood period begin? Weeks or months are fine; no calendar date is needed.",
+        criterion="Pregnancy stage or postpartum onset interval for clinician determination; do not assume a timing window"),
     # -- SECTION W - Menstrual / PMDD Pathway ---------------------------
+    Item(
+        id="PM00",
+        text="Have you had menstrual periods within the past year?",
+        section="premenstrual",
+        criterion="Applicability of menstrual-pattern screening; not a PMDD criterion",
+        gate=True,
+    ),
     Item(
         id="PM01",
         text=(
@@ -1064,6 +1226,30 @@ INVENTORY: list[Item] = [
             "syndrome is separately established."
         ),
     ),
+    Item(id="PM05", section="premenstrual",
+        text="In the final week before your period, do you experience marked mood swings, sudden sadness or tearfulness, or increased sensitivity to rejection?",
+        criterion="Premenstrual affective lability; one core affective domain"),
+    Item(id="PM06", section="premenstrual",
+        text="In the final week before your period, do you feel overwhelmed or out of control?",
+        criterion="Premenstrual sense of being overwhelmed or out of control"),
+    Item(id="PM07", section="premenstrual",
+        text="In the final week before your period, do you have breast tenderness or swelling, joint or muscle pain, bloating, or weight gain?",
+        criterion="Premenstrual physical symptoms; multiple complaints count as one domain"),
+    Item(id="PM_REVIEW", section="premenstrual",
+        text="For the symptoms shown, which occur in the final week before your period, and what happens to them afterward?",
+        criterion="Focused confirmation of menstrual context missing from shared symptom turns"),
+    Item(id="PM_COMPARE",section="premenstrual",
+        text="Outside the premenstrual/early-menstrual symptom window, which mood or anxiety symptoms remain clinically important, and do they worsen premenstrually?",
+        criterion="Whole-cycle symptom comparison; does not establish an underlying disorder"),
+    Item(id="PM_DEP_REL",section="premenstrual",
+        text="Did the particular low-mood period we assessed also occur outside the menstrual symptom window?",
+        criterion="Cycle independence of the already assessed depressive period"),
+    Item(id="PM_ACT_REL",section="premenstrual",
+        text="Did the particular high-energy or irritable period we assessed also occur outside the menstrual symptom window?",
+        criterion="Cycle independence of the already assessed activation period; not new mania/hypomania criteria"),
+    Item(id="PM_CHRONIC_REL",section="premenstrual",
+        text="Did the longer-term mood pattern we assessed also occur outside the menstrual symptom windows?",
+        criterion="Cycle independence of the already assessed chronic period; not a PDD diagnosis"),
     # -- SECTION X - Catatonia ------------------------------------------
     Item(
         id="CAT01",
@@ -1708,6 +1894,55 @@ INVENTORY: list[Item] = [
         ),
         options=("mostly separate episodes", "almost continuous", "a mixture"),
     ),
+    Item(
+        id="PDD01",
+        text=(
+            "Thinking about your mood over time, beyond just your worst days, "
+            "has there been a sustained period when you felt low, sad or empty "
+            "for most of the day, more days than not throughout that period?"
+        ),
+        section="course",
+        criterion="Chronic mood frequency only; does not establish PDD duration or diagnosis",
+    ),
+    Item(id="AGE01",text="How old are you in completed years? This helps us use the appropriate questions and duration requirements. You can enter your age or say you are not sure.",section="entry",criterion="Age at assessment; unknown age is not an adult default"),
+    Item(
+        id="PDD02",
+        text=(
+            "How long did that pattern of feeling this way for most of the day, "
+            "more days than not continue? You can give a length of time or when "
+            "it started and ended, including whether it is still continuing. "
+            "If you are unsure, please say so."
+        ),
+        section="course",
+        criterion="Age-adjusted duration of the confirmed chronic mood pattern; not current worsening or MDE duration",
+    ),
+    Item(
+        id="PDD03",
+        text=(
+            "During the longer-term pattern we discussed, what was the longest stretch "
+            "when both the low mood and its associated symptoms were absent? "
+            "Count stretches free of those symptoms, rather than just feeling somewhat better. "
+            "You can give a length of time or dates, say there was no symptom-free stretch, "
+            "or say you are not sure."
+        ),
+        section="course",
+        criterion="Longest fully symptom-free interval within the assessed chronic period; no interval over two months",
+    ),
+    Item(
+        id="PDD04",
+        text=(
+            "Using the depressive periods you have already described, which pattern best fits "
+            "the last two years up to now, in relation to the longer-term low mood? "
+            "Here, a full depressive episode means at least two weeks of low mood or loss of interest, "
+            "with at least five depressive symptoms together and significant distress or problems in daily life. "
+            "Some symptoms can remain when the full episode threshold is no longer met. "
+            "If the chronic period was earlier or you cannot describe this window, please select that option."
+        ),
+        section="course",
+        criterion="PDD-specific full-MDE course over the preceding two years; separate from MDD single/recurrent history",
+    ),
+    *[Item(id=qid,text=text,section="course",criterion="Stressor-related reaction and adjustment differential; clinician validation required")
+      for qid,text in STRESSOR_QUESTIONS.items()],
     # -- SECTION AM - Remission -----------------------------------------
     Item(
         id="REM01",
@@ -1722,6 +1957,12 @@ INVENTORY: list[Item] = [
             "some remaining symptoms",
             "mostly back to normal",
         ),
+    ),
+    Item(
+        id="REM02",
+        text="How long have you been feeling this way, with those remaining symptoms or feeling mostly back to your usual self? An approximate duration is fine.",
+        section="remission",
+        criterion="Duration of the reported residual-symptom or recovery state; does not establish remission independently",
     ),
     # -- SECTION AN - Contradictory Answer Rule -------------------------
     Item(

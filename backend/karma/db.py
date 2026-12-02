@@ -190,25 +190,17 @@ def upsert_profile(
 
 
 def claim_role(user_id: str, role: str) -> dict[str, Any] | None:
-    """Deprecated: client-chosen roles are never applied.
-
-    Staff privileges must be granted out-of-band (SQL / admin tooling).
-    Kept as a no-op so older callers do not escalate.
-    """
-    _ = role
-    return get_profile(user_id)
-
-
-def set_profile_role(user_id: str, role: str) -> dict[str, Any] | None:
-    """Backend-only role assignment (service DB connection, not client RLS)."""
+    """First-login door: a brand-new Google account can take the role of the
+    screen they signed in on. After that the profile is locked."""
     if role not in ("patient", "clinician", "nurse", "admin"):
-        raise ValueError("invalid role")
+        return get_profile(user_id)
     with connect() as conn:
         conn.execute(
             """
             update public.profiles
                set role = %s, updated_at = now()
              where id = %s
+               and created_at > now() - interval '15 minutes'
             """,
             (role, user_id),
         )

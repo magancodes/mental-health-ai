@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import PeriodAnswerForm from "@/components/PeriodAnswerForm";
 import { useRouter } from "next/navigation";
 import PatientShell from "@/components/PatientShell";
 import PatientBar from "@/components/PatientBar";
@@ -38,6 +39,7 @@ export default function ModuleIntakePage() {
 
   const [question, setQuestion] = useState("");
   const [chips, setChips] = useState([]);
+  const [answerForm, setAnswerForm] = useState(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -85,6 +87,7 @@ export default function ModuleIntakePage() {
     }
     setQuestion(result?.assistant || "");
     setChips(Array.isArray(result?.chips) ? result.chips : []);
+    setAnswerForm(result?.session?.answer_form || null);
     const prevPts = pointsRef.current || 0;
     const p = await refreshProgress(sid);
 
@@ -254,6 +257,7 @@ export default function ModuleIntakePage() {
 
           {done ? (
             <div className="space-y-3">
+              <p className="font-gilroy text-[13px] text-dim leading-relaxed">Your interview answers are complete. Your clinician will review the findings and any remaining uncertainties.</p>
               <p className="font-gilroy text-[13px] text-dim leading-relaxed">
                 You earned {pointsEarned} points. Head home to see the summary sent to your doctor.
               </p>
@@ -265,6 +269,8 @@ export default function ModuleIntakePage() {
                 Back to dashboard
               </button>
             </div>
+          ) : answerForm ? (
+            <PeriodAnswerForm key={`${answerForm.question_id}-${answerForm.context_hash}`} form={answerForm} busy={busy} onSubmit={sendAnswer} />
           ) : chips.length > 0 ? (
             /* Answers — tappable white rows, clearly separate from question */
             <section className="w-full">

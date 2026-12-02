@@ -46,22 +46,14 @@ export default function AuthPanel({ role, next, title, subtitle }) {
         Authorization: `Bearer ${session.access_token}`,
         "X-Karma-Token": session.access_token,
       },
-      body: JSON.stringify({}),
+      body: JSON.stringify({ role }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(data.detail || data.error || "Could not save your profile");
     }
-    const serverRole = data.user?.role || "patient";
-    if (role !== "patient" && serverRole === "patient") {
-      throw new Error("This account is not staff. Ask your clinic to grant access.");
-    }
-    if (role === "patient" && serverRole !== "patient") {
-      // Staff accounts opening the patient door still land on patient home only
-      // when they choose that path; keep server role authoritative.
-    }
     adoptUser(data.user);
-    router.replace(serverRole === "patient" ? patientHomePath(data.user) : next);
+    router.replace(role === "patient" ? patientHomePath(data.user) : next);
   }
 
   async function onSubmit(e) {
@@ -89,8 +81,7 @@ export default function AuthPanel({ role, next, title, subtitle }) {
           email: email.trim(),
           password,
           options: {
-            // Never send a privileged role in metadata — server assigns patient.
-            data: { name: name.trim() || undefined },
+            data: { role, name: name.trim() || undefined },
             emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
           },
         });

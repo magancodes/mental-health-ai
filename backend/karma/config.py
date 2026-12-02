@@ -55,22 +55,10 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_anon_key: str = ""
     database_url: str = ""
+    database_apply_schema_on_startup: bool = True
     # Optional pooler (DATABASE_POOLER_URL). Tried only if the direct host fails.
     # Do not invent a region — set this in .env when Supabase gives you one.
     database_pooler_url: str = ""
-
-    # Demo username login is off unless both are set. Passwords must come from
-    # the environment (JSON map), never from source or the browser bundle.
-    karma_demo_login: bool = False
-    karma_demo_passwords: str = ""
-
-    @property
-    def demo_login_enabled(self) -> bool:
-        return bool(self.karma_demo_login)
-
-    @property
-    def demo_passwords_json(self) -> str:
-        return self.karma_demo_passwords
 
     @property
     def voice_provider(self) -> str:

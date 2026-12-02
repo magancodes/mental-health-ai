@@ -1,0 +1,101 @@
+[
+  {
+    "id": "MOOD-QA-01",
+    "title": "Historical mania and current episode were conflated",
+    "scenario": "BP I \u00b7 past mania without MDE",
+    "observed": "Resolved: qualifying historical mania now has its own assessed-episode finding, while the lifetime Bipolar I formulation is retained. Current episode remains explicitly unresolved. REM01 and conditional REM02 collect recovery evidence; clinician-confirmed remission is recorded separately.",
+    "impact": "No new current-state screening branch was added, as requested. Historical anxiety/mixed-feature policy remains unestablished, so those findings are not automatically confirmed or re-routed.",
+    "source": "backend/karma/episode_timing.py; backend/karma/bipolar_remission.py",
+    "status": "resolved"
+  },
+  {
+    "id": "MOOD-QA-02",
+    "title": "Explicitly negative depressive core was marked incomplete",
+    "scenario": "MDD \u00b7 no core symptom",
+    "observed": "Resolved: both core symptoms explicitly absent produce a failed MDE core finding and a clear assessed-period explanation. A completed unipolar intake shows Criteria not established while retaining the broad INSUFFICIENT_EVIDENCE assessment status. Unknown and unasked core evidence remain distinct.",
+    "impact": "An independently supported bipolar formulation is preserved; no alternative disorder is assigned automatically.",
+    "source": "backend/karma/mood_rules.py",
+    "status": "resolved"
+  },
+  {
+    "id": "MOOD-QA-03",
+    "title": "Two qualifying periods marked current leave episode selection unresolved",
+    "scenario": "BP I \u00b7 both periods current",
+    "observed": "Resolved: a fully qualifying, explicitly current manic period takes priority over co-current depression. Both independently assessed period findings remain in the report. Activation-scoped anxiety and mixed-feature questions collect their own evidence.",
+    "impact": "The former expected-failure regression now passes normally. Concurrent depression and hypomania, uncertain mania timing, causal holds and clinician validation retain their existing safeguards.",
+    "source": "backend/karma/episode_timing.py; backend/tests/test_current_mania_priority.py; backend/tests/test_mood_episode_fixes.py",
+    "status": "resolved"
+  },
+  {
+    "id": "MOOD-QA-04",
+    "title": "Review validation errors appeared in unrelated forms",
+    "scenario": "Remission review \u00b7 FULL",
+    "observed": "Resolved during final connection testing: remission validation errors previously appeared both in the remission form and the unrelated rule-out section. Errors are now scoped to remission, seasonal/peripartum, psychosis, congruence or causality review as appropriate.",
+    "impact": "Verified in the actual built clinician page through the API client and Next.js proxy, including backend validation errors, successful saves, record refresh and disk reload. Diagnostic rules are unchanged.",
+    "source": "app/doctor/patient/[id]/page.js",
+    "status": "resolved"
+  },
+  {
+    "id": "PDD-QA-01",
+    "title": "Age collected in the standard patient flow",
+    "scenario": "PDD \u00b7 adolescent duration boundary",
+    "observed": "Completed age is collected when missing; adolescents use the one-year threshold and age-appropriate chronic wording.",
+    "impact": "Verified using synthetic production HTTP intake and clinical-review handlers.",
+    "source": "backend/verify_mood_demo.py",
+    "status": "resolved"
+  },
+  {
+    "id": "PDD-QA-02",
+    "title": "Whole-period exclusions can be resolved",
+    "scenario": "PDD review \u00b7 whole-period exclusions cleared",
+    "observed": "Existing exposure turns separate episode and chronic evidence. Saved clinician determinations resolve the whole-period exclusion states.",
+    "impact": "Verified using synthetic production HTTP intake and clinical-review handlers.",
+    "source": "backend/verify_mood_demo.py",
+    "status": "resolved"
+  },
+  {
+    "id": "PDD-QA-03",
+    "title": "Equivalent typed intervals are accepted",
+    "scenario": "PDD \u00b7 typed twelve-week interval",
+    "observed": "Twelve weeks below full MDE threshold is accepted by the same live normalizer and course assessment.",
+    "impact": "Verified using synthetic production HTTP intake and clinical-review handlers.",
+    "source": "backend/verify_mood_demo.py",
+    "status": "resolved"
+  },
+  {
+    "id": "ADJ-QA-01",
+    "title": "Adjustment determination can be completed",
+    "scenario": "Adjustment review \u00b7 SUPPORTED",
+    "observed": "A supported clinician determination requires timing, significance, duration and competing-explanation findings. Changed relevant reviews invalidate it.",
+    "impact": "Verified using synthetic production HTTP intake and clinical-review handlers.",
+    "source": "backend/verify_mood_demo.py",
+    "status": "resolved"
+  },
+  {
+    "id": "DEMO-QA-01",
+    "title": "Synthetic review timelines and exposure sources aligned",
+    "scenario": "Adjustment review and PDD causal alternatives",
+    "observed": "Resolved: adjustment dates are relative to the assessment date and agree with the eight-month review duration. Medication, substance and medical causal-review cases record their own exposure source and a preceding timeline.",
+    "impact": "Verification rejects conflicting stressor timelines and causal alternatives without a matching recorded exposure source.",
+    "source": "backend/mood_demo_chronic_cases.py; backend/verify_mood_demo.py",
+    "status": "resolved"
+  },
+  {
+    "id": "MOOD-QA-05",
+    "title": "Urgent safety outcome differs from clinician subreport formulation",
+    "scenario": "Safety \u00b7 ability to stay safe ABSENT",
+    "observed": "The finalized intake says Safety urgent and stops. The clinician record retains that primary result, but its independently recomputed diagnosis label and consolidated formulation say Incomplete assessment with safety_priority false; the packet uses the same recomputed formulation.",
+    "impact": "Conflicting formulations can appear in different parts of one urgent case. The interruption itself works. This finding is reproduced by production HTTP handlers; the clinical/reporting behaviour has not been changed pending review.",
+    "source": "backend/karma/session.py; backend/karma/clinical.py; backend/karma/packet.py",
+    "status": "open_for_review"
+  },
+  {
+    "id": "PMDD-QA-01",
+    "title": "Cycle-confined episode leaves the primary mood label unchanged",
+    "scenario": "PMDD \u00b7 MDD CONFINED",
+    "observed": "The patient explicitly reports the assessed depressive period as confined to the menstrual window. The cycle comparison requests clinician review, but the primary result remains MDD / PROVISIONAL_DIAGNOSIS and the consolidated headline remains Major depressive disorder, single episode. PMDD is not established.",
+    "impact": "Policy decision: should a cycle-confined report also place the primary mood formulation on hold or add a prominent qualifier? Current behaviour deliberately preserves episode evidence and reports cycle independence separately. This is a review decision, not an independently established clinical error; no rule was changed.",
+    "source": "backend/karma/menstrual_differentiation.py; backend/karma/mood_rules.py; backend/karma/pmdd_result.py",
+    "status": "policy_review"
+  }
+]

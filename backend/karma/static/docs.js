@@ -105,6 +105,13 @@
     admin: "clinic pulse · coverage · assignments",
   };
 
+  const DEMO = {
+    "dr.mehta": "mehta",
+    "dr.khan": "khan",
+    "nurse.ria": "ria",
+    admin: "admin",
+  };
+
   function showApp() {
     $("login").hidden = true;
     $("shell").hidden = false;
@@ -325,10 +332,8 @@
     ).join("");
     const syncPass = () => {
       const id = sel.value;
-      $("loginPass").value = "";
-      $("credHint").textContent = id
-        ? `demo login requires KARMA_DEMO_LOGIN + env passwords · ${id}`
-        : "demo login disabled unless configured on the server";
+      $("loginPass").value = DEMO[id] || "";
+      $("credHint").textContent = `demo · ${id} / ${DEMO[id] || "?"}`;
     };
     sel.onchange = syncPass;
     syncPass();

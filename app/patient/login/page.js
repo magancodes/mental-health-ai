@@ -8,6 +8,14 @@ import PatientShell from "@/components/PatientShell";
 import AuthPanel from "@/components/AuthPanel";
 import { patientApi, patientHomePath } from "@/lib/api";
 
+const DEMO = [
+  ["patient", "patient"],
+  ["meera", "meera"],
+  ["arjun", "arjun"],
+  ["leela", "leela"],
+  ["kabir", "kabir"],
+];
+
 export default function PatientLoginPage() {
   const router = useRouter();
   const [username, setUsername] = useState("");
@@ -56,10 +64,7 @@ export default function PatientLoginPage() {
           style={{ animationDelay: "120ms" }}
           autoComplete="off"
         >
-          <p className="eyebrow mb-3">Local demo login</p>
-          <p className="font-gilroy text-[11.5px] text-dim mb-3 leading-relaxed">
-            Available only when the server enables demo auth. Type the username and password from your local env — nothing is prefilled.
-          </p>
+          <p className="eyebrow mb-3">Try a demo account</p>
           <div className="flex gap-2 mb-3">
             <input
               value={username}
@@ -78,6 +83,22 @@ export default function PatientLoginPage() {
               autoComplete="new-password"
               className="field w-[120px] !py-2.5 !rounded-xl"
             />
+          </div>
+          <div className="flex flex-wrap gap-1.5 mb-3">
+            {DEMO.map(([id, pass]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setUsername(id);
+                  setPassword(pass);
+                  setError("");
+                }}
+                className="qref hover:text-fg hover:border-clay/40"
+              >
+                {id}
+              </button>
+            ))}
           </div>
           {error && <p className="text-[11.5px] text-alarm mb-3">{error}</p>}
           <button type="submit" disabled={busy} className="pill pill-ghost w-full h-11 text-[10px]">

@@ -53,14 +53,11 @@ export default function RoleSelect() {
             <br />
             It does not diagnose or prescribe.
           </p>
-          <p className="font-gilroy text-[11px] text-center space-x-3">
-            <Link href="/evaluation" className="text-clay underline-offset-2 hover:underline">
-              Project evaluation →
+          <nav aria-label="Project resources" className="flex flex-wrap justify-center gap-x-5 gap-y-2 font-gilroy text-[11px] text-center">
+            <Link href="/mood-module-testing.html" className="text-clay underline-offset-2 hover:underline">
+              Mood module testing →
             </Link>
-            <Link href="/research-plans" className="text-clay underline-offset-2 hover:underline">
-              Research plans →
-            </Link>
-          </p>
+          </nav>
         </div>
       </div>
     </PatientShell>
