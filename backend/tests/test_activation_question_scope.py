@@ -89,7 +89,7 @@ class ActivationQuestionScopeRoutingTests(unittest.TestCase):
         self.assertNotIn("B24", MVP_QUESTIONS)
         self.assertNotIn("B24", BIPOLAR_ORDER)
         progress = progress_payload(session)
-        self.assertEqual(progress["route_count"], 39)
+        self.assertEqual(progress["route_count"], len(mvp_route(answers)))
         self.assertNotIn("B24", json.dumps(progress))
         packet = build_doctor_packet(session)
         self.assertNotIn("B24", packet["bipolar_screen"])

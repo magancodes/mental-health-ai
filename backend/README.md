@@ -4,6 +4,8 @@ FastAPI service for the mood pre-consult. The live interview is the Mood MVP in 
 
 Nothing here diagnoses. Outputs are provisional and keep the question ids they came from.
 
+Comorbidity screens for GAD (`G01–G10`), panic (`K01–K08`), PTSD (`T01–T07`), and a borderline personality pattern (`L10`, `L01–L09`, `L11–L12`) run after psychosis timing and before substance/medical rule-outs. Gates always ask; detail opens on YES/UNSURE. Criteria live in `comorbidity_rules.py`. Met labels append after an established mood primary, or can become primary when mood is none / criteria not established / incomplete. Screening instruments are not used as diagnostic inputs.
+
 New interviews use `mood_specifier_extensions_v1`, retaining the diagnostic boundary,
 PDD review pathway and
 menstrual applicability screening after the existing safety/lifetime-mania priority.
@@ -789,7 +791,8 @@ For an already provisioned database, start with `DATABASE_APPLY_SCHEMA_ON_STARTU
 | `normalizer.py` | One question plus one reply. Returns a typed value and a verbatim evidence span. |
 | `interviewer.py` | One conversational turn: safety scan, normalize, advance, chips, wrap-up. |
 | `safety_scan.py` | Classifies a patient reply for self-harm and can open the safety block. |
-| `mood_rules.py` | Provisional screening result from normalized answers. |
+| `mood_rules.py` | Provisional screening result from normalized answers; merges met comorbidity labels. |
+| `comorbidity_rules.py` | Deterministic GAD, panic, PTSD, and borderline-pattern gate criteria. |
 | `psychosis.py` | Lifetime and selected-period psychosis timing. P04 stays clinician-only. |
 | `causality.py` | Substance and medical exclusion state, evidence hash, and clinician review decisions. |
 | `clinical.py` | Record the console renders, including the Mood MVP decision-support payload. Model output is validated so a bad response degrades instead of breaking the page. |
