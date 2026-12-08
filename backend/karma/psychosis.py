@@ -137,6 +137,8 @@ def evaluate_psychosis_timing(features: dict[str, Any]) -> dict[str, Any]:
 
 def evaluate_episode_psychosis(
     features: dict[str, Any], answers: dict[str, Any], review: dict[str, Any] | None,
+    *, retain_provisional_bipolar_ii: bool = False,
+    retain_provisional_mdd: bool = False,
 ) -> dict[str, Any]:
     review = review or {}
     snapshot = evidence_hash(answers)
@@ -189,13 +191,13 @@ def evaluate_episode_psychosis(
         "during_activation_state": corrected.get("activation_psychosis") or "not_assessed",
         "during_depression_state": depression or ("ABSENT" if timing["presence"] == "absent" else "not_assessed"),
         "competing_explanation_status": status,
-        "blocks_bipolar_ii": status != "cleared",
-        "blocks_mdd": status == "better_explanation" or bool(review) and status != "cleared",
+        "blocks_bipolar_ii": status == "better_explanation" if retain_provisional_bipolar_ii else status != "cleared",
+        "blocks_mdd": False if retain_provisional_mdd else status == "better_explanation" or bool(review) and status != "cleared",
         "competing_review_id": COMPETING_REVIEW_ID,
         "review": {**review, "valid": valid, "stale": bool(review) and not valid} if review else None,
         "evidence_hash": snapshot,
         "requires_clinician_review": status != "cleared",
-        "policy": "BIPOLAR_II_EPISODE_TIMING_AND_COMPETING_EXPLANATION_REVIEW",
+        "policy": "PROVISIONAL_MDD_WITH_COMPETING_PSYCHOSIS_REVIEW" if retain_provisional_mdd else "PROVISIONAL_BIPOLAR_II_WITH_COMPETING_PSYCHOSIS_REVIEW" if retain_provisional_bipolar_ii else "BIPOLAR_II_EPISODE_TIMING_AND_COMPETING_EXPLANATION_REVIEW",
     })
     return timing
 
@@ -225,8 +227,8 @@ def evaluate_mood_congruence(answers, reviews, timing):
         "review": {**review, "valid": valid, "stale": not valid} if review else None}
 
 
-def derive_mdd_psychotic_features(answers, reviews, timing, *, applicable, held=False):
-    congruence = evaluate_mood_congruence(answers, reviews, timing)
+def derive_mdd_psychotic_features(answers, reviews, timing, *, applicable, held=False, assess_congruence=True):
+    congruence = evaluate_mood_congruence(answers, reviews, timing) if assess_congruence else None
     state = timing.get("during_depression_state", "not_assessed")
     missing = []
     if not applicable:
@@ -239,7 +241,7 @@ def derive_mdd_psychotic_features(answers, reviews, timing, *, applicable, held=
         status = "supported" if timing.get("competing_explanation_status") == "cleared" else "requires_clinician_assessment"
         if status != "supported":
             missing.append("Clinician assessment of depressive-episode psychosis and competing explanations remains unresolved")
-        if congruence["status"] != "recorded" or congruence["finding"] == "UNCLEAR":
+        if congruence and (congruence["status"] != "recorded" or congruence["finding"] == "UNCLEAR"):
             missing.append("Mood congruence during the assessed depressive episode (P04) remains unclear or unrecorded")
     else:
         status = "insufficient_evidence"

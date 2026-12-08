@@ -44,7 +44,7 @@ def canonical_end_date(value: object, reference: date) -> str:
     return "/".join(item.isoformat() for item in interval) if interval else "UNSURE"
 
 
-def derive_episode_classification(features: dict, bundle: dict) -> dict:
+def derive_episode_classification(features: dict, bundle: dict, *, prioritize_current_hypomania: bool = False) -> dict:
     depression = bundle["mde"]["symptom_met"]
     activation = bundle["mania"]["met"] or bundle["hypomania"]["met"]
     activation_type = "manic" if bundle["mania"]["met"] else "hypomanic"
@@ -61,6 +61,12 @@ def derive_episode_classification(features: dict, bundle: dict) -> dict:
     if bundle["mania"]["met"] and act_timing == "CURRENT":
         return {**result, "type":"manic", "temporal_status":"current",
             "reason":"current_mania_precedes_current_depression" if depression and dep_timing=="CURRENT" else "qualifying_current_activation"}
+    # The live primary-diagnosis route follows the client's current-episode
+    # precedence. Lifetime qualification and independent MDE evidence remain
+    # separate; this priority does not establish mixed features.
+    if prioritize_current_hypomania and bundle["hypomania"]["met"] and act_timing == "CURRENT":
+        return {**result, "type": "hypomanic", "temporal_status": "current",
+                "reason": "current_hypomania_precedes_current_depression" if depression and dep_timing == "CURRENT" else "qualifying_current_activation"}
     if depression and dep_timing == "CURRENT" and (not activation or act_timing == "PAST"):
         return {**result, "type": "depressed", "temporal_status": "current", "reason": "qualifying_current_depression"}
     if depression and dep_timing == "PAST" and not activation:

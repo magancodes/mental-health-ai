@@ -1,7 +1,7 @@
 import unittest
 from karma.chronic_course import guard_reported_pattern
 from karma.chronic_features import period_answer_form
-from karma.mood_mvp_questions import CURRENT_MOOD_ROUTE,PDD_COURSE_ROUTE
+from karma.mood_mvp_questions import CURRENT_MOOD_ROUTE,PDD_COURSE_ROUTE,PMDD_EXCLUSIONS_ROUTE
 from tests.test_chronic_features import chronic_session
 from tests import test_live_pathway_api as live
 
@@ -40,5 +40,6 @@ class IntervalApiTests(unittest.IsolatedAsyncioTestCase):
         text="Full depressive episode now; in the last two years I had 12 weeks below full MDE threshold."
         values=live.interview_values(B01="NO",PDD01="YES",PDD02="3 years",PDD04="INTERMITTENT_CURRENT")
         values["__responses"]={"PDD04":{"value":"INTERMITTENT_CURRENT","raw":text}}
-        result=await live.LivePathwayApiTests().run_interview(values,"MDD",patient_age=30)
+        result=await live.LivePathwayApiTests().run_interview(values,"MDD",patient_age=30,
+            mood_route_version=PMDD_EXCLUSIONS_ROUTE)
         self.assertEqual(result["report"]["chronic_mood"]["course_assessment"]["status"],"supported")

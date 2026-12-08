@@ -25,8 +25,11 @@ def course_question_route(answers, *, mood_route_version):
     # A course branch belongs to an otherwise qualifying unipolar presentation.
     # Positive exposure screens may await a clinician review; course evidence
     # remains useful and does not clear causal exclusions.
-    if not (bundle["mde"]["symptom_met"] and bundle["lifetime_mania"] == "not_met"
-            and bundle["hypomania"]["status"] == "not_met"):
+    from .mood_mvp_questions import PRIMARY_DIAGNOSIS_ROUTE
+    unipolar = (not bundle["mania"]["met"] and not bundle["hypomania"]["met"]
+                and bundle["mania"]["severity_state"] != "present") if mood_route_version == PRIMARY_DIAGNOSIS_ROUTE else (
+        bundle["lifetime_mania"] == "not_met" and bundle["hypomania"]["status"] == "not_met")
+    if not (bundle["mde"]["symptom_met"] and unipolar):
         return []
     route = ["E04"]
     if _value(answers, "E04") in {"YES", "UNSURE"}:

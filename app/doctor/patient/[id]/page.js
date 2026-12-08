@@ -89,6 +89,24 @@ export default function Summary() {
     } finally { setCauseBusy(""); }
   }
 
+  async function savePmddTracking() {
+    const draft = causeDraft.pmddTracking || {};
+    setCauseErrorScope("pmddTracking"); setCauseError(""); setCauseBusy("pmddTracking");
+    try {
+      await doctorApi.reviewPmddProspective(sessionId, {
+        decision:draft.decision, rationale:draft.rationale || "",
+        confirmed_symptomatic_cycles:draft.cycles === undefined || draft.cycles === "" ? null : Number(draft.cycles),
+        daily_ratings_reviewed:draft.reviewed === true,
+        daily_ratings_show_cyclical_pattern:draft.pattern === "YES" ? true : draft.pattern === "NO" ? false : null,
+        ratings_record_reference:draft.reference || "",
+        tracking_history_reconciled:draft.reconciled === true,
+        evidence_hash:cds.pmdd_assessment.prospective_support.evidence_hash,
+      });
+      setCauseDraft({}); await reload();
+    } catch (error) { setCauseError(error.message || "Could not save daily-rating review"); }
+    finally { setCauseBusy(""); }
+  }
+
   async function savePsychosis() {
     setCauseErrorScope("psychosis");
     const draft = causeDraft.psychosis || {};
@@ -513,10 +531,13 @@ export default function Summary() {
 
       {cds.pdd_assessment && cds.pdd_assessment.status !== "not_assessed" ? (
         <Section eyebrow="PDD assessment and review">
-          <p className="text-[13px] text-fg">{cds.pdd_assessment.status.replaceAll("_", " ")}</p>
+          <p className="text-[13px] text-fg">{cds.pdd_assessment.provisional_diagnosis_supported ? "Persistent depressive disorder (dysthymia) — provisional" : cds.pdd_assessment.status.replaceAll("_", " ")}</p>
+          {cds.primary === "PDD" && cds.episode_diagnosis ? <p className="text-[12px] text-dim mt-2">Separate episode assessment: {cds.episode_diagnosis.diagnosis_label}. The episode criteria and history remain available below.</p> : null}
           <p className="text-[12px] text-dim mt-2">Interview {cds.pdd_assessment.interview_complete ? "complete" : "in progress"} · clinician review pending. Interview completion does not establish a diagnosis.</p>
           <ul className="space-y-2 mt-3">{cds.pdd_assessment.criteria.map(row => <li key={row.id} className="text-[12px] text-dim"><span className="text-fg">{row.label}: {row.state.replaceAll("_", " ")}</span>{row.review_note ? <p>{row.review_note}</p> : null}</li>)}</ul>
-          <p className="text-[12px] text-dim mt-3">Deferred and not assessed: onset, severity, remission and PDD-specific specifiers.</p>
+          {cds.pdd_assessment.deferred_assessments?.length ? (
+            <p className="text-[12px] text-dim mt-3">Deferred and not assessed: onset, severity, remission and PDD-specific specifiers.</p>
+          ) : null}
           {cds.pdd_assessment.missing_information.map(text => <p key={text} className="text-[12px] text-dim mt-2">Review needed: {text}</p>)}
           {cds.pdd_assessment.alternative_routes.map(row => <p key={row.pathway} className="text-[12px] text-dim mt-2">{row.pathway}: {row.reason}</p>)}
         </Section>
@@ -599,7 +620,7 @@ export default function Summary() {
               {cds.chronic_mood.course_assessment.evidence.map(item => <p key={item.question_id} className="text-[12px] text-dim mt-2">“{item.quote}” · {item.question_id}</p>)}
               {cds.chronic_mood.course_assessment.history_evidence.length ? <p className="text-[12px] text-dim mt-2">Existing episode history: {cds.chronic_mood.course_assessment.history_evidence.map(item => `${item.question_id}: ${item.value}`).join("; ")}. Lifetime counts and shortest recovery intervals do not establish timing within this two-year window.</p> : null}
               {cds.chronic_mood.course_assessment.stale ? <p className="text-[12px] text-dim mt-2">Course evidence changed; re-review is required.</p> : null}
-              <p className="text-[12px] text-dim mt-2">Course history remains provisional and does not establish a PDD diagnosis or change the primary mood assessment.</p>
+              <p className="text-[12px] text-dim mt-2">Course history is recorded separately. Provisional PDD requires the chronic criteria and whole-period exclusions; clinician validation remains required.</p>
             </div>
           ) : null}
           {cds.chronic_mood.missing_information?.map(item => <p key={item} className="text-[12px] text-dim mt-2">{item}</p>)}
@@ -642,13 +663,32 @@ export default function Summary() {
         <Section eyebrow="PMDD assessment">
           <p className="text-[13px] text-fg">{cds.pmdd_assessment.label}</p>
           <p className="text-[12px] text-dim mt-2">{cds.pmdd_assessment.symptom_count} qualifying symptom domains · {cds.pmdd_assessment.core_symptom_count} core affective domains</p>
-          <p className="text-[12px] text-dim mt-2">Interview {cds.pmdd_assessment.interview_complete ? "complete" : "in progress"} · diagnostic confirmation pending · clinician review {cds.pmdd_assessment.clinician_review_status}</p>
-          <p className="text-[12px] text-dim mt-2">Prospective confirmation is not assessed. No reviewed symptomatic cycle count is available.</p>
+          <p className="text-[12px] text-dim mt-2">Interview {cds.pmdd_assessment.interview_complete ? "complete" : "in progress"} · final clinician validation pending</p>
+          <p className="text-[12px] text-dim mt-2">Prospective pattern: {cds.pmdd_assessment.prospective_support.state.replaceAll("_", " ")} · reviewed symptomatic cycles: {cds.pmdd_assessment.prospective_support.confirmed_symptomatic_cycles ?? "not established"}</p>
+          {cds.pmdd_assessment.prospective_support.implementation_status === "implemented" ? <div className="panelc mt-4 space-y-3">
+            <p className="text-[13px] text-fg">Daily symptom ratings review</p>
+            <p className="text-[12px] text-dim">Review the actual daily records and their cycle coverage. A patient-reported count or remembered pattern cannot confirm prospective evidence. Final diagnostic validation is separate.</p>
+            <p className="text-[12px] text-dim">Patient-reported recorded cycles: {cds.pmdd_assessment.prospective_support.patient_reported_cycle_count_text || (cds.pmdd_assessment.prospective_support.patient_reported_cycle_count ?? "not established")} · reported pattern: {cds.pmdd_assessment.prospective_support.patient_reported_pattern || "not assessed"}</p>
+            {cds.pmdd_assessment.prospective_support.review ? <p className="text-[12px] text-dim">Review by {cds.pmdd_assessment.prospective_support.review.clinician_name || cds.pmdd_assessment.prospective_support.review.clinician_id}: {cds.pmdd_assessment.prospective_support.review.decision} · {cds.pmdd_assessment.prospective_support.review.ratings_record_reference} · {cds.pmdd_assessment.prospective_support.review.rationale}{cds.pmdd_assessment.prospective_support.review.stale ? " · evidence changed; re-review required" : ""}</p> : null}
+            {viewRole === "clinician" ? <>
+              <label className="block text-[12px]">Prospective pattern determination<select aria-label="Prospective pattern determination" className="input w-full" value={causeDraft.pmddTracking?.decision || ""} onChange={e=>setCauseDraft(d=>({...d,pmddTracking:{...d.pmddTracking,decision:e.target.value}}))}>
+                <option value="">Select determination</option><option value="SUPPORTED">Supported by reviewed daily records</option><option value="NOT_SUPPORTED">Not supported by reviewed daily records</option><option value="INSUFFICIENT_EVIDENCE">Insufficient prospective evidence</option>
+              </select></label>
+              <label className="block text-[12px]"><input type="checkbox" checked={causeDraft.pmddTracking?.reviewed === true} onChange={e=>setCauseDraft(d=>({...d,pmddTracking:{...d.pmddTracking,reviewed:e.target.checked}}))} /> I reviewed the daily symptom records.</label>
+              <label className="block text-[12px]"><input type="checkbox" checked={causeDraft.pmddTracking?.reconciled === true} onChange={e=>setCauseDraft(d=>({...d,pmddTracking:{...d.pmddTracking,reconciled:e.target.checked}}))} /> These records were completed after the intake, or I reconciled conflicting or missing tracking history. Explain this in the rationale when applicable.</label>
+              <label className="block text-[12px]">Symptomatic cycles confirmed in the daily records<input aria-label="Reviewed symptomatic cycles" type="number" min="0" step="1" className="input w-full" value={causeDraft.pmddTracking?.cycles ?? ""} onChange={e=>setCauseDraft(d=>({...d,pmddTracking:{...d.pmddTracking,cycles:e.target.value}}))} /></label>
+              <label className="block text-[12px]">Do the records demonstrate the required cyclical pattern?<select aria-label="Reviewed daily ratings pattern" className="input w-full" value={causeDraft.pmddTracking?.pattern || ""} onChange={e=>setCauseDraft(d=>({...d,pmddTracking:{...d.pmddTracking,pattern:e.target.value}}))}><option value="">Not established</option><option value="YES">Yes</option><option value="NO">No</option></select></label>
+              <label className="block text-[12px]">Supporting record and cycle coverage<textarea aria-label="Daily ratings record reference" className="input w-full" maxLength={2000} value={causeDraft.pmddTracking?.reference || ""} onChange={e=>setCauseDraft(d=>({...d,pmddTracking:{...d.pmddTracking,reference:e.target.value}}))} /></label>
+              <label className="block text-[12px]">Clinical rationale<textarea aria-label="Prospective review rationale" className="input w-full" maxLength={2000} value={causeDraft.pmddTracking?.rationale || ""} onChange={e=>setCauseDraft(d=>({...d,pmddTracking:{...d.pmddTracking,rationale:e.target.value}}))} /></label>
+              {causeErrorScope === "pmddTracking" && causeError ? <p role="alert" className="text-[12px] text-clay">{causeError}</p> : null}
+              <button className="pill pill-ghost pill-sm" disabled={!!causeBusy || !causeDraft.pmddTracking?.decision || !causeDraft.pmddTracking?.rationale?.trim()} onClick={savePmddTracking}>{causeBusy === "pmddTracking" ? "Saving…" : "Save daily-rating review"}</button>
+            </> : null}
+          </div> : null}
           <ul className="mt-3 space-y-3">
             {cds.pmdd_assessment.criteria.map(row => <li key={row.id} className="text-[12px] text-dim">
               <span className="text-fg">{row.label}: {row.state.replaceAll("_", " ")}</span>
               {row.reason ? <p>{row.reason}</p> : null}
-              {row.evidence.map((source,index) => source.quote ? <p key={`${source.question_id}-${index}`}>“{source.quote}” · {source.question_id}{source.stale ? " · earlier evidence; review" : ""}</p> : null)}
+              {row.evidence.map((source,index) => source.quote ? <p key={`${source.question_id}-${index}`}>“{source.quote}” · {source.question_id || "Clinician-reviewed daily records"}{source.stale ? " · earlier evidence; review" : ""}</p> : null)}
             </li>)}
           </ul>
           {cds.pmdd_assessment.missing_information.map(text => <p key={text} className="text-[12px] text-dim mt-2">Review needed: {text}</p>)}

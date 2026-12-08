@@ -8,6 +8,7 @@ from typing import Any
 from karma.mood_mvp_questions import (
     LEGACY_MOOD_ROUTE,
     CURRENT_MOOD_ROUTE,
+    PRIMARY_DIAGNOSIS_ROUTE,
     MVP_QUESTIONS,
     is_answered,
     mvp_required_ids,
@@ -132,6 +133,7 @@ class Session:
         return build_diagnosis_report(
             self.answers, self.causality_reviews, mood_route_version=self.mood_route_version,
             patient_age=self.patient_age,
+            safety_disposition=self.safety_disposition,
         )
 
     def safety_open(self) -> bool:
@@ -309,7 +311,7 @@ class Session:
                 from .chronic_impact import validate_impact
                 self.answers[question_id]["chronic_impact"] = validate_impact(form, chronic_impact, raw or evidence)
                 self.answers[question_id]["chronic_impact_context_hash"] = form["context_hash"]
-            elif form.get("kind") != "course":
+            elif form.get("kind") not in {"course", "brief_activation_history"}:
                 self.answers[question_id]["chronic_features"] = validate_features(form, chronic_features, raw or evidence)
                 self.answers[question_id]["chronic_context_hash"] = context_hash(self.answers)
         if spec.metadata.get('episode_scope')=='menstrual_pattern':
@@ -428,6 +430,7 @@ class Session:
 
         # SR13 no / unsure → single urgent-stop outcome (higher alert).
         if self.safety_disposition == "urgent_stop":
+            assessment = self.mood_assessment()
             detail = self.safety_sr13_detail or "unknown"
             detail_text = (
                 "Patient said they cannot keep themselves safe (SR13=no)."
@@ -435,6 +438,7 @@ class Session:
                 else "Patient was unsure they can keep themselves safe (SR13=uncertain)."
             )
             report = {
+                **(assessment if self.mood_route_version == PRIMARY_DIAGNOSIS_ROUTE else {}),
                 "primary": "Safety urgent",
                 "labels": ["Safety urgent"],
                 "engine_result": "Safety urgent — interview stopped; clinician follow-up required",
@@ -453,8 +457,8 @@ class Session:
                 "trigger_question": self.safety_trigger_question,
                 "trigger_response": self.safety_trigger_response,
                 "bipolar_block_open": self.bipolar_block_open,
-                "features": dict(self.features),
-                "criteria": self.mood_assessment().get("criteria"),
+                "features": assessment["features"],
+                "criteria": assessment["criteria"],
             }
             self.diagnosis_report = report
             self.diagnosis = "Safety urgent"

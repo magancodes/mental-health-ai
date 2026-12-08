@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from karma.clinical import cds_from_session
 from karma.mood_mvp_questions import (
-    CAUSAL_TIMELINE_ROUTE, CURRENT_MOOD_ROUTE, MVP_QUESTIONS, get_question_spec,
+    CAUSAL_TIMELINE_ROUTE, PMDD_EXCLUSIONS_ROUTE, MVP_QUESTIONS, get_question_spec,
 )
 from karma.normalizer import normalize_answer, parse_normalize_payload, build_normalize_json_schema
 from karma.notes import _patient_provisional, _record, session_from_record, progress_payload
@@ -13,8 +13,8 @@ from tests.test_mood_mvp_one_question import _mdd_session_answers
 
 
 def mdd_session(**history):
-    s = Session(answers=_mdd_session_answers(), mood_route_version=CURRENT_MOOD_ROUTE)
-    # Explicit button evidence supplies directional details on the current route.
+    s = Session(answers=_mdd_session_answers(), mood_route_version=PMDD_EXCLUSIONS_ROUTE)
+    # Explicit button evidence supplies directional details on this route.
     for qid, reply in (("D04", "Sleeping less"), ("D10", "Eating much less")):
         s.store_normalized_answer(qid, normalized="PRESENT", raw=reply, evidence=reply)
     for qid, value in {
@@ -97,7 +97,7 @@ class MddCourseTests(unittest.TestCase):
     def test_round_trip_packet_cds_and_patient_view(self):
         s = mdd_session(E04="YES", E01=2, E02="YES", E03="AT_LEAST_TWO_MONTHS")
         restored = session_from_record(_record(s))
-        self.assertEqual(restored.mood_route_version, CURRENT_MOOD_ROUTE)
+        self.assertEqual(restored.mood_route_version, PMDD_EXCLUSIONS_ROUTE)
         self.assertEqual(restored.mood_assessment()["course"], "recurrent")
         self.assertEqual(cds_from_session(restored)["course"], "recurrent")
         self.assertEqual(build_doctor_packet(restored)["course"], "recurrent")

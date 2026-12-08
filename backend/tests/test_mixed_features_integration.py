@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from karma.clinical import cds_from_session
 from karma.interviewer import _fixed_assistant_reply, _normalize_current_only
-from karma.mood_mvp_questions import MIXED_FEATURES_ROUTE, MIXED_SYMPTOMS, chip_options_for, get_question_spec
+from karma.mood_mvp_questions import CURRENT_MOOD_ROUTE, MIXED_FEATURES_ROUTE, MIXED_SYMPTOMS, chip_options_for, get_question_spec
 from karma.normalizer import _kind_instructions
 from karma.notes import _patient_provisional, _record, progress_payload, session_from_record
 from karma.packet import build_doctor_packet
@@ -158,16 +158,21 @@ class MixedFeaturesReplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("with anxious distress", _patient_provisional(session)["impression_sentence"])
 
     async def test_current_death_finding_reuses_safety_ladder_and_preserves_previous_answers(self):
-        session = mixed_session(D21="PAST", B23="CURRENT")
-        session.store_normalized_answer("SR02", normalized="ABSENT")
-        session.store_normalized_answer("SR13", normalized="PRESENT")
-        session.current_qid = "MX_D18_ACT"
-        client = MagicMock()
-        client.chat_json = AsyncMock(side_effect=AssertionError("Button answer normalizes locally"))
-        await _normalize_current_only(client, session, "Yes, nearly every day")
-        self.assertEqual(session.next_question_id(), "SR02")
-        self.assertEqual(session.answers["D18"]["value"], "ABSENT")
-        self.assertEqual(session.answers["MX_D18_ACT"]["prior_safety_answers"]["SR13"]["value"], "PRESENT")
-        restored = session_from_record(_record(session))
-        self.assertEqual(restored.next_question_id(), "SR02")
-        self.assertIn("SR13", restored.answers["MX_D18_ACT"]["prior_safety_answers"])
+        for route, qid, reply in ((MIXED_FEATURES_ROUTE, "MX_D18_ACT", "Yes, nearly every day"),
+                                  (CURRENT_MOOD_ROUTE, "SR14", "Yes"),
+                                  (CURRENT_MOOD_ROUTE, "SR14", "Not sure")):
+            with self.subTest(route=route, reply=reply):
+                session = mixed_session(D21="PAST", B23="CURRENT")
+                session.mood_route_version = route
+                session.store_normalized_answer("SR02", normalized="ABSENT")
+                session.store_normalized_answer("SR13", normalized="PRESENT")
+                session.current_qid = qid
+                client = MagicMock()
+                client.chat_json = AsyncMock(side_effect=AssertionError("Button answer normalizes locally"))
+                await _normalize_current_only(client, session, reply)
+                self.assertEqual(session.next_question_id(), "SR02")
+                self.assertEqual(session.answers["D18"]["value"], "ABSENT")
+                self.assertEqual(session.answers[qid]["prior_safety_answers"]["SR13"]["value"], "PRESENT")
+                restored = session_from_record(_record(session))
+                self.assertEqual(restored.next_question_id(), "SR02")
+                self.assertIn("SR13", restored.answers[qid]["prior_safety_answers"])

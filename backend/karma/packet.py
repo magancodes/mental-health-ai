@@ -5,9 +5,11 @@ from typing import Any
 
 from karma.mood_mvp_questions import (
     BIPOLAR_ORDER,
+    DEFERRED_MOOD_QUESTIONS,
     DEPRESSION_ORDER,
     MVP_QUESTIONS,
     KNOWN_QUESTIONS,
+    PRIMARY_DIAGNOSIS_ROUTE,
     RULE_OUT_ORDER,
     get_question_spec,
 )
@@ -56,6 +58,7 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
     """Clinician-facing pre-consult packet — not a diagnosis."""
     from karma.notes import _rationale_needs_refresh
     gaps = session.core_gaps()
+    primary_diagnosis_only = session.mood_route_version == PRIMARY_DIAGNOSIS_ROUTE
     rank = _mvp_rank()
     answered = [
         {
@@ -68,7 +71,7 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
             "note": session.answers[qid].get("note"),
         }
         for qid in session.answers
-        if qid in KNOWN_QUESTIONS
+        if qid in KNOWN_QUESTIONS and not (primary_diagnosis_only and qid in DEFERRED_MOOD_QUESTIONS)
     ]
     answered.sort(key=lambda r: rank.get(r["id"], 10_000))
 
@@ -111,6 +114,7 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         ),
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "session_id": session.id,
+        **({"episode_diagnosis":assessment["episode_diagnosis"]} if "episode_diagnosis" in assessment else {}),
         "patient_narrative": narrative,
         "episode_context": periods,
         "episode_classification": assessment["episode_classification"],
@@ -151,7 +155,7 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
                 qid: _yn(_val(session, qid))
                 for qid in (
                     "SR02", "SR03", "SR04", "SR05", "SR06",
-                    "SR07", "SR08", "SR10", "SR11", "SR12", "SR13",
+                    "SR07", "SR08", "SR10", "SR11", "SR12", "SR13", "SR14",
                 )
                 if qid in session.answers
             },
@@ -173,7 +177,8 @@ def build_doctor_packet(session: Session) -> dict[str, Any]:
         },
         "bipolar_screen": {
             qid: _yn(_val(session, qid))
-            for qid in ("B01", "B02", "B03", "B04", "B05", "B07", "B08", "B09", "B13", "B20", "B21", "B22", "B23", "B25", "MX01")
+            for qid in ("B01", "B02", "B03", "B04", "B05", "B07", "B08", "B09", "B13", "B20", "B21", "B22", "B23", "B25",
+                        "B31" if primary_diagnosis_only else "MX01")
         },
         "function": {qid: _yn(_val(session, qid)) for qid in ("F01", "F02", "F07", "F08")},
         "depressive_impact": {
@@ -308,6 +313,13 @@ def packet_markdown(packet: dict[str, Any]) -> str:
         for route in comparison["routes"]:
             lines.append(f"- Review {route['pathway']}: {route['reason']}")
     lines += ["", "## Assessment status", str(packet.get("assessment_status") or "not assessed")]
+    if packet.get("episode_diagnosis"):
+        lines += ["", "## Separate episode assessment", packet["episode_diagnosis"]["diagnosis_label"]]
+    mdd_course = packet.get("course_assessment") or {}
+    if mdd_course.get("applicable"):
+        lines += ["", "## MDD episode history", mdd_course["course"].replace("_", " ")]
+        lines.extend(f"- {item['question_id']}: {item['value']} — {item['quote']}" for item in mdd_course["evidence"])
+        lines.extend(f"- Review needed: {item}" for item in mdd_course["missing_information"])
     anxious = packet.get("anxious_distress")
     mixed = packet.get("mixed_features")
     if mixed:
@@ -375,14 +387,17 @@ def packet_markdown(packet: dict[str, Any]) -> str:
         lines += ["", "## PMDD assessment",pmdd["label"],
             f"- Interview complete: {pmdd['interview_complete']}; diagnostically complete: {pmdd['diagnostically_complete']}; clinician review: {pmdd['clinician_review_status']}",
             f"- Symptom domains: {pmdd['symptom_count']}; core affective domains: {pmdd['core_symptom_count']}",
-            "- Prospective confirmation: not assessed; no reviewed cycle evidence available."]
+            f"- Prospective confirmation: {pmdd['prospective_support']['state']}; reviewed symptomatic cycles: {pmdd['prospective_support']['confirmed_symptomatic_cycles'] if pmdd['prospective_support']['confirmed_symptomatic_cycles'] is not None else 'not established'}."]
+        tracking_review=pmdd['prospective_support'].get('review')
+        if tracking_review:
+            lines.append(f"- Daily-rating review: {tracking_review.get('decision')}; clinician: {tracking_review.get('clinician_id')}; stale: {tracking_review.get('stale')}; records: {tracking_review.get('ratings_record_reference')}; {tracking_review.get('rationale')}")
         for row in pmdd["criteria"]:
             lines.append(f"- {row['label']}: {row['state']}")
             if row.get("reason"):
                 lines.append(f"  {row['reason']}")
             for source in row["evidence"]:
                 if source["quote"]:
-                    lines.append(f"  {source['question_id']}{' (earlier evidence; review)' if source['stale'] else ''}: {source['quote']}")
+                    lines.append(f"  {source['question_id'] or 'Clinician-reviewed daily records'}{' (earlier evidence; review)' if source['stale'] else ''}: {source['quote']}")
         lines.extend(f"- Review needed: {item}" for item in pmdd["missing_information"])
         lines.extend(f"- Alternative pathway: {row['pathway']} — {row['reason']}" for row in pmdd["alternative_routes"])
     pdd = packet.get("pdd_assessment") or {}
@@ -412,6 +427,13 @@ def packet_markdown(packet: dict[str, Any]) -> str:
             lines.append(f"- Clinician adjustment determination: {review.get('decision')}; {review.get('clinician_id')}; stale: {review.get('stale')}; {review.get('rationale')}")
             lines.append(f"- Stress-related reaction duration: {adjustment.get('reaction_duration') or 'not established'}; chronic reaction: {adjustment['chronic_reaction_supported']}")
     mania = packet.get("mania_review") or {}
+    history = mania.get("brief_other_period_history")
+    if history:
+        from .brief_activation_history import FIELDS
+        lines += ["", "## Other similar activation period",
+                  f"- Duration: {history.get('duration_days', 'not established')} days",
+                  f"- Brief history: {history['status']}; does not independently establish past mania."]
+        lines.extend(f"- {label}: {history['findings'].get(key, 'not established')}" for key, label in FIELDS)
     if mania.get("requires_review") and mania.get("findings"):
         labels = ", ".join(item["label"] for item in mania["findings"])
         lines += ["", "## Mania review", f"- Reported during activation: {labels}"]

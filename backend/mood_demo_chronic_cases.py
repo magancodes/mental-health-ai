@@ -13,10 +13,10 @@ def add_chronic_cases(add):
         "__chronic":{"energy":"PRESENT","sleep":"PRESENT"},"__chronic_impact":{"functioning":"CLEAR_BUT_MANAGEABLE","distress":"YES"}}
     def pdd(name,story,**overrides):
         add("PDD · "+name,story,{**deepcopy(pure),**overrides})
-    pdd("pure dysthymic candidate","Two chronic features and chronic impact are established. No full current MDE is needed to open PDD course assessment.")
+    pdd("core symptoms and impact","Chronic symptoms and impact support a PDD candidate pending whole-period exclusion review. The separate course form records a pure dysthymic pattern.")
     pdd("adult duration boundary","Exactly two reported years meets the adult duration requirement; exclusions and final validation remain clinician tasks.",PDD02="2 years")
     pdd("adolescent duration boundary","Age sixteen selects a one-year minimum and includes persistent irritability in the chronic controls.",AGE01="16",PDD02="1 year")
-    pdd("adult below duration","The same eighteen-month pattern is below the adult minimum. Chronic feature/gap/course follow-ups are skipped.",PDD02="18 months")
+    pdd("adult below duration","An eighteen-month pattern falls below the adult duration threshold. Duration-dependent chronic feature and gap questions are skipped.",PDD02="18 months")
     pdd("adolescent eighteen months","The same eighteen-month history meets the adolescent duration minimum and opens shared chronic controls.",AGE01="16",PDD02="18 months")
     pdd("age unknown","Age remains unknown; the system does not assume adulthood or open duration-dependent chronic controls.",AGE01="UNSURE")
     pdd("frequency absent","A long history alone cannot supply the required most-of-day, more-days-than-not pattern.",PDD01="NO")
@@ -37,7 +37,7 @@ def add_chronic_cases(add):
     pdd("intermittent MDE current","A current full MDE and an explicit below-threshold interval describe intermittent course; residual symptoms can remain.",**full,PDD04="INTERMITTENT_CURRENT",PDD03="NO_GAP",E04="YES")
     pdd("intermittent MDE without current","A current subthreshold period does not meet full MDE criteria; a full MDE is reported elsewhere in the two-year course.",PDD04="INTERMITTENT_NO_CURRENT")
     pdd("course uncertain","The chronic pattern is assessed without forcing a pure, persistent or intermittent course label.",PDD04="UNSURE")
-    pdd("short or unclear MDE breaks","Full episode criteria now with short/unclear lower-symptom intervals needs course clarification.",**full,PDD04="SHORT_OR_UNCLEAR_BREAKS")
+    pdd("chronic pattern with a current depressive episode","The current depressive episode supports MDD. The longer-term pattern reaches PDD candidacy while exclusions and its course remain unresolved.",**full,PDD04="UNSURE")
     pdd("historical window","An earlier chronic period is not silently treated as a current two-year course.",PDD04="EARLIER_WINDOW")
     pdd("typed twelve-week interval","The typed twelve-week below-MDE interval meets the bounded eight-week requirement; it is not rejected for differing wording.",**full,PDD04="INTERMITTENT_CURRENT",__responses={"PDD04":{"value":"INTERMITTENT_CURRENT","raw":"Full depressive episode now; in the last two years I had 12 weeks below full MDE threshold."}})
     pdd("bipolar alternative","The chronic assessment stays visible while supported lifetime hypomania directs bipolar review.",B01="YES",**full,PDD04="PERSISTENT_MDE")

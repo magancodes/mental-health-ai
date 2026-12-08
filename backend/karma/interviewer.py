@@ -3,11 +3,14 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import AsyncIterator
+from copy import deepcopy
 from typing import Any
 
 from karma.azure_client import AzureClient
 from karma.mood_mvp_questions import (
+    CURRENT_MOOD_ROUTE,
     MVP_QUESTIONS,
+    PMDD_EXCLUSIONS_ROUTE,
     get_question_spec,
     is_answered,
     mvp_reply_chips,
@@ -939,7 +942,7 @@ def _fixed_assistant_reply(session: Session, *, just_interrupted: bool = False) 
 def _record_safety_from_normalized(session: Session, qid: str, normalized: Any) -> None:
     """Light safety flags from the single current question — never from other IDs."""
     val = str(normalized).strip().upper() if normalized is not None else ""
-    if qid == "MX_D18_ACT" and val in {"PRESENT", "UNCERTAIN"}:
+    if qid in {"SR14", "MX_D18_ACT"} and val in {"PRESENT", "UNCERTAIN"}:
         if (session.answers.get("B23") or {}).get("value") == "CURRENT":
             from .mood_mvp_questions import SAFETY_ALL_IDS
             prior = {item: session.answers.pop(item) for item in SAFETY_ALL_IDS if item in session.answers}
@@ -1216,12 +1219,44 @@ async def start_session(
     }
 
 
+def _upgrade_resumed_mood_session(session: Session) -> None:
+    if session.complete or session.mood_route_version != PMDD_EXCLUSIONS_ROUTE:
+        return
+
+    from karma.notes import _store_patient_journal, build_patient_journal_fallback, is_useful, refresh_and_save
+
+    staged = deepcopy(session)
+    staged.mood_route_version = CURRENT_MOOD_ROUTE
+    staged.patient_summary = ""
+    staged.patient_topic = ""
+    staged.patient_journal_meta = {}
+    staged.cds_ai_rationale = None
+    staged.doctor_packet = None
+    staged.diagnosis = None
+    staged.diagnosis_report = None
+
+    next_qid = staged.next_question_id()
+    staged.current_qid = next_qid
+    if next_qid != session.current_qid or next_qid is None:
+        staged.record_question_shown(next_qid)
+        staged.turns.append(Turn(role="assistant", text=_fixed_assistant_reply(staged), qid=next_qid))
+    if next_qid is None:
+        staged.complete = True
+        staged.finalize_diagnosis()
+        topic, summary = build_patient_journal_fallback(staged)
+        _store_patient_journal(staged, topic, summary, source="fallback")
+    if is_useful(staged):
+        refresh_and_save(staged, require_persistence=True)
+    session.__dict__.update(staged.__dict__)
+
+
 def resume_session(session: Session) -> dict[str, Any]:
     """Pick up an in-progress intake. Do not append a new opening."""
+    _upgrade_resumed_mood_session(session)
     session.language_code = "en-IN"
     last = next((t.text for t in reversed(session.turns) if t.role == "assistant"), "")
     from karma.mood_mvp_questions import RETIRED_QUESTIONS
-    if session.current_qid in RETIRED_QUESTIONS:
+    if not session.complete and session.current_qid in RETIRED_QUESTIONS:
         session.current_qid = session.next_question_id()
         if session.current_qid is None:
             session.complete = True
@@ -1231,7 +1266,7 @@ def resume_session(session: Session) -> dict[str, Any]:
         session.turns.append(Turn(role="assistant", text=last, qid=session.current_qid))
         from karma.notes import refresh_and_save
         refresh_and_save(session)
-    if not session.current_qid:
+    if not session.complete and not session.current_qid:
         session.current_qid = session.next_question_id()
     # Never mark module.started on resume — the patient is continuing, not entering a module.
     session.module_intro_just_shown = False
@@ -1243,7 +1278,7 @@ def resume_session(session: Session) -> dict[str, Any]:
     return {
         "session": session.to_patient(),
         "assistant": last,
-        "chips": [] if session.to_patient().get("answer_form") else mvp_reply_chips(session.current_qid),
+        "chips": [] if session.complete or session.to_patient().get("answer_form") else mvp_reply_chips(session.current_qid),
         "done": session.complete,
         "resumed": True,
         "module": {

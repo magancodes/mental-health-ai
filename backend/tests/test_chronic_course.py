@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 from karma.chronic_course import PATTERNS, course_form, current_mde
 from karma.chronic_features import parse_form_reply, serialize_form
 from karma.clinical import cds_from_session
-from karma.mood_mvp_questions import CURRENT_MOOD_ROUTE, PDD_IMPACT_ROUTE, get_question_spec, is_answered
+from karma.mood_mvp_questions import PDD_IMPACT_ROUTE, PMDD_EXCLUSIONS_ROUTE, get_question_spec, is_answered
 from karma.normalizer import normalize_answer, parse_normalize_payload
 from karma.notes import _record, session_from_record
 from karma.packet import build_doctor_packet, packet_markdown
@@ -13,7 +13,7 @@ from tests.test_chronic_features import chronic_session
 
 def course_session(full=True, timing="CURRENT"):
     s = chronic_session()
-    s.mood_route_version = CURRENT_MOOD_ROUTE
+    s.mood_route_version = PMDD_EXCLUSIONS_ROUTE
     s.store_normalized_answer("D21", normalized=timing)
     if not full:
         for qid in ("D02", "D10", "D11", "D12", "D14", "D16", "D17"):
@@ -121,7 +121,7 @@ class ChronicCourseTests(unittest.TestCase):
     def test_conditional_route_and_older_interviews(self):
         for frequency,duration,age in (("NO","3 years",30),("YES","6 months",30),("YES","3 years",None)):
             s = chronic_session(age,frequency,duration)
-            s.mood_route_version = CURRENT_MOOD_ROUTE
+            s.mood_route_version = PMDD_EXCLUSIONS_ROUTE
             self.assertNotIn("PDD04",s.required_ids())
         s = course_session()
         s.mood_route_version = PDD_IMPACT_ROUTE

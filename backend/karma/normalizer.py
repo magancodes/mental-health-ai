@@ -213,14 +213,14 @@ def _normalized_schema_for(spec: QuestionSpec) -> dict[str, Any]:
     kind = spec.answer_kind
     allowed = list(spec.allowed_values or ())
 
-    if kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT}:
+    if kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT, AnswerKind.CYCLE_COUNT}:
         # Integer day count OR the sentinel "UNSURE".
         return {
             "anyOf": [
                 {"type": "integer", "minimum": 1 if kind == AnswerKind.EPISODE_COUNT else 0},
                 {"type": "string", "enum": ["UNSURE"]},
             ],
-            "description": "Exact qualifying episode count including the assessed episode, or UNSURE." if kind == AnswerKind.EPISODE_COUNT else "Whole days as an integer, or UNSURE if they cannot estimate.",
+            "description": "Number of menstrual cycles recorded with daily ratings, or UNSURE." if kind == AnswerKind.CYCLE_COUNT else "Exact qualifying episode count including the assessed episode, or UNSURE." if kind == AnswerKind.EPISODE_COUNT else "Whole days as an integer, or UNSURE if they cannot estimate.",
         }
 
     if spec.id == "REM01":
@@ -243,6 +243,8 @@ def _normalized_schema_for(spec: QuestionSpec) -> dict[str, Any]:
 
 def build_normalize_json_schema(spec: QuestionSpec) -> dict[str, Any]:
     form = spec.metadata.get("period_form") or {}
+    if form.get("kind") == "brief_activation_history":
+        return build_normalize_json_schema(spec.model_copy(update={"metadata": {**spec.metadata, "period_form": None}}))
     if form.get("kind") in {"shared_exposure","menstrual_exposure_details"}:
         from .menstrual_exclusions import field_schema
         base=spec.model_copy(update={"text":form.get("base_form",{}).get("question",spec.text) if form.get("base_form") else spec.text,
@@ -426,6 +428,10 @@ def _kind_instructions(spec: QuestionSpec) -> str:
             "another episode, or unclear timing/significance, return UNSURE rather than inferring an answer. "
             "An explicit denial of significant distress is NO. Retain the patient's verbatim evidence."
         )
+    if spec.id == "PM08":
+        return "Return a nonnegative integer number of menstrual cycles tracked with daily symptom ratings, or UNSURE. None is 0, one is 1, and the approved two-or-more choice records a minimum of 2. Count recorded cycles, not months of remembered symptoms. Do not round fractional counts or treat retrospective recollection as daily records."
+    if spec.id == "PM09":
+        return "Record YES, NO or UNSURE for whether DAILY RECORDS show the stated cyclical pattern across at least two symptomatic cycles. Retrospective recall alone cannot establish YES. This patient answer does not constitute clinician verification."
     if spec.answer_kind == AnswerKind.EPISODE_COUNT:
         return (
             "Return an exact positive integer count of qualifying depressive episodes INCLUDING the assessed episode, or UNSURE. "
@@ -441,14 +447,21 @@ def _kind_instructions(spec: QuestionSpec) -> str:
             "Do not add separate better stretches together or use the duration of a depressive episode. "
             "Mixed intervals require the shortest; unclear units or conflicting answers mean UNSURE."
         )
+    if spec.id == "SR14":
+        return (
+            "Assess the current high-energy or irritable period. PRESENT means the patient endorses "
+            "a finding from this question in that period. ABSENT requires a clear denial in that period. "
+            "Use UNCERTAIN if the reply describes only another period without answering about the current one, "
+            "or if the timing or answer is unclear. Retain the patient's own words as evidence."
+        )
+    if spec.id in {"B31", "MX02_DEP"}:
+        return (
+            "YES means high-energy changes also occurred as a distinct period outside depression. "
+            "NO means activation was confined to depression. UNSURE means this lifetime distinction "
+            "is unclear. This answer does not itself establish a hypomanic or manic episode. "
+            "Copy the supporting patient words into evidence."
+        )
     if spec.metadata.get("mixed_features"):
-        if spec.metadata.get("base_question_id") == "MX02":
-            return (
-                "YES means high-energy changes also occurred as a distinct period outside depression. "
-                "NO means activation was confined to depression. UNSURE means this lifetime distinction "
-                "is unclear. This answer does not itself establish a hypomanic or manic episode. "
-                "Copy the supporting patient words into evidence."
-            )
         if spec.metadata.get("mixed_symptom"):
             return (
                 "Assess only the eligible symptom named in this question during nearly every day "
@@ -661,7 +674,7 @@ def _fallback_normalized(spec: QuestionSpec) -> Any:
         return "UNSURE"
     if kind == AnswerKind.FUNCTION:
         return "UNCERTAIN"
-    if kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT, AnswerKind.RECOVERY_INTERVAL, AnswerKind.PDD_COURSE}:
+    if kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT, AnswerKind.CYCLE_COUNT, AnswerKind.RECOVERY_INTERVAL, AnswerKind.PDD_COURSE}:
         return "UNSURE"
     return ""
 
@@ -669,10 +682,11 @@ def _fallback_normalized(spec: QuestionSpec) -> Any:
 def _coerce_normalized(spec: QuestionSpec, raw: Any) -> Any:
     """Validate / coerce the model value into the QuestionSpec allowed set only."""
     kind = spec.answer_kind
-    if kind == AnswerKind.EPISODE_COUNT:
+    if kind in {AnswerKind.EPISODE_COUNT, AnswerKind.CYCLE_COUNT}:
+        minimum = 0 if kind == AnswerKind.CYCLE_COUNT else 1
         if type(raw) is int:
-            return raw if raw >= 1 else "UNSURE"
-        if isinstance(raw, str) and re.fullmatch(r"[1-9][0-9]*", raw.strip()):
+            return raw if raw >= minimum else "UNSURE"
+        if isinstance(raw, str) and re.fullmatch(r"[0-9]+", raw.strip()) and int(raw.strip()) >= minimum:
             return int(raw.strip())
         return "UNSURE"
     if spec.metadata.get("value_type") == "episode_end_date":
@@ -852,7 +866,7 @@ def _requires_evidence(spec: QuestionSpec, normalized: Any) -> bool:
         return normalized in {"YES", "NO"}
     if kind == AnswerKind.EPISODE_TIMING:
         return normalized in {"CURRENT", "PAST"}
-    if kind in {AnswerKind.CAUSAL_SEQUENCE, AnswerKind.EXPOSURE_RESPONSE, AnswerKind.RECOVERY_INTERVAL, AnswerKind.EPISODE_COUNT, AnswerKind.PDD_COURSE}:
+    if kind in {AnswerKind.CAUSAL_SEQUENCE, AnswerKind.EXPOSURE_RESPONSE, AnswerKind.RECOVERY_INTERVAL, AnswerKind.EPISODE_COUNT, AnswerKind.CYCLE_COUNT, AnswerKind.PDD_COURSE}:
         return normalized != "UNSURE"
     if kind == AnswerKind.FUNCTION:
         return normalized in {
@@ -900,7 +914,7 @@ def _fallback_span_for_long_reply(reply: str, evidence_hint: str = "") -> str:
 
 def _guard_activation_period(spec: QuestionSpec, normalized: Any, reply: str, evidence: str) -> Any:
     """Supplement scoped prompts with conservative checks for explicit ambiguity."""
-    if spec.id not in ACTIVATION_PERIOD_QUESTION_IDS:
+    if spec.id != "SR14" and spec.id not in ACTIVATION_PERIOD_QUESTION_IDS:
         return normalized
     other = r"\b(?:another|different|other|separate)\s+(?:periods?|episodes?|spells?|times?)\b"
     unclear = bool(re.search(
@@ -1126,13 +1140,15 @@ async def normalize_answer(
         parsed = parse_form_reply(question_spec.metadata["period_form"], reply)
         if parsed is not None:
             return parsed
+        if question_spec.metadata["period_form"].get("kind") == "brief_activation_history":
+            return {"question_id": question_spec.id, "normalized": "UNSURE", "evidence": reply}
     if question_spec.id == "PDD04":
         choice = chip_normalized_value("PDD04",reply)
         if choice is not None:
             return {"question_id":"PDD04","normalized":choice,"evidence":reply}
     if question_spec.id in {"PDD02", "PDD03"}:
         return {"question_id": question_spec.id, "normalized": chip_normalized_value(question_spec.id, reply) or reply or "UNSURE", "evidence": reply}
-    if question_spec.answer_kind == AnswerKind.EPISODE_COUNT and re.fullmatch(r"[1-9][0-9]*", reply):
+    if question_spec.answer_kind in {AnswerKind.EPISODE_COUNT, AnswerKind.CYCLE_COUNT} and re.fullmatch(r"[0-9]+", reply) and (int(reply) >= (0 if question_spec.answer_kind == AnswerKind.CYCLE_COUNT else 1)):
         return {"question_id": question_spec.id, "normalized": int(reply), "evidence": reply}
     end_date = question_spec.metadata.get("value_type") == "episode_end_date"
     if end_date:

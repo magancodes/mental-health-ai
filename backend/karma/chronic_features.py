@@ -74,6 +74,10 @@ def symptom_form(qid, answers, version, age=None, *, episode_only=False):
 
 
 def period_answer_form(qid, answers, version, age=None):
+    from .brief_activation_history import history_form
+    history = history_form(qid, version)
+    if history:
+        return history
     from .chronic_exclusions import exposure_form
     from .adjustment import stressor_form
     from .chronic_course import course_form
@@ -105,6 +109,11 @@ def serialize_form(form, selections):
 
 
 def parse_form_reply(form, reply):
+    if form.get("kind") == "brief_activation_history":
+        from .brief_activation_history import parse_findings
+        if parse_findings(reply):
+            return {"question_id": form["question_id"], "normalized": reply, "evidence": reply}
+        return None
     if form.get("kind") in {"shared_exposure","menstrual_exposure_details"}:
         from .menstrual_exclusions import parse_selection
         return parse_selection(form,reply)

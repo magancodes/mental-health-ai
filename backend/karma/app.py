@@ -474,7 +474,7 @@ async def session_start(
     payload = payload or {}
     user = _optional_user(authorization, x_karma_token)
     force_new = bool(payload.get("force_new"))
-    if user and user.role == "patient":
+    if user and user.role == "patient" and not force_new:
         try:
             from karma.notes import (
                 latest_complete_for_patient,
@@ -488,18 +488,21 @@ async def session_start(
                 cand = resolve_session(existing)
                 if cand and cand.patient_user_id == user.id:
                     found = cand
-            if not found and not force_new:
+            if not found:
                 found = latest_open_for_patient(user.id)
-            if found and found.turns and not found.complete and not force_new:
-                return resume_session(found)
-            if not force_new and not existing and not found:
-                complete = latest_complete_for_patient(user.id)
-                if complete:
-                    out = resume_session(complete)
+            if not existing and not found:
+                found = latest_complete_for_patient(user.id)
+            if found and (found.complete or found.turns or found.answers):
+                previous_route = found.mood_route_version
+                already_complete = found.complete
+                out = resume_session(found)
+                if found.mood_route_version != previous_route:
+                    RECORD_CACHE.pop(found.id, None)
+                if already_complete:
                     out["already_complete"] = True
-                    return out
-        except Exception:
-            pass
+                return out
+        except Exception as exc:
+            raise HTTPException(503, "The saved interview could not be resumed. Please retry.") from exc
 
     from karma.demographics import age_years, age_from_profile
     if payload.get("age") is not None and age_years(payload["age"]) is None:
@@ -1039,6 +1042,52 @@ async def clinician_causality_review(
     return {"ok": True, "assessment": report, "review": review}
 
 
+@app.post("/api/clinician/session/{session_id}/pmdd-prospective-review")
+async def clinician_pmdd_prospective_review(session_id: str, payload: dict | None = None,
+    authorization: str | None = Header(default=None), x_karma_token: str | None = Header(default=None)):
+    from copy import deepcopy
+    from datetime import datetime, timezone
+    from karma.menstrual_tracking import REVIEW_KEY, review_fields_valid, question_route, value, tracking_history_conflicts
+    from karma.causality import evidence_hash
+    from karma.notes import refresh_and_save
+    user = require_staff(authorization, x_karma_token)
+    session = _load_session(session_id)
+    _clinician_owns(user, session)
+    if user.role != "clinician":
+        raise HTTPException(403, "Prospective PMDD review requires a clinician")
+    if not question_route(session.answers, session.mood_route_version):
+        raise HTTPException(409, "Prospective review requires the current menstrual assessment route")
+    payload = payload or {}
+    if not review_fields_valid(payload):
+        raise HTTPException(400, "Provide a valid decision and rationale; supported records require at least two symptomatic cycles, reviewed daily ratings, a cyclical pattern and a record reference")
+    snapshot = evidence_hash(session.answers)
+    if payload.get("evidence_hash") != snapshot:
+        raise HTTPException(409, "Interview evidence changed; reload before reviewing prospective records")
+    if payload["decision"] == "SUPPORTED" and (value(session.answers, "PM08") is None or tracking_history_conflicts(session.answers)) and payload.get("tracking_history_reconciled") is not True:
+        raise HTTPException(409, "Document that the daily records post-date the intake or reconcile the missing/conflicting tracking history before supporting the pattern")
+    staged = deepcopy(session)
+    allowed = ("decision", "confirmed_symptomatic_cycles", "daily_ratings_reviewed", "daily_ratings_show_cyclical_pattern", "ratings_record_reference", "tracking_history_reconciled")
+    review = {**{key:payload.get(key) for key in allowed}, "source":"clinician", "clinician_id":user.id,
+        "clinician_name":user.name, "rationale":payload["rationale"].strip(), "evidence_hash":snapshot,
+        "reviewed_at":datetime.now(timezone.utc).isoformat(), "review_id":"PMDD_PROSPECTIVE_PATTERN"}
+    before = deepcopy(session.diagnosis_report or session.mood_assessment())
+    staged.causality_reviews[REVIEW_KEY] = review
+    staged.cds_ai_rationale = None
+    staged.doctor_packet = None
+    staged.patient_summary = ""
+    staged.patient_topic = ""
+    assessment = staged.finalize_diagnosis()
+    staged.causality_reviews.setdefault("_pmdd_prospective_history", []).append({
+        **deepcopy(review), "assessment_before":before, "assessment_after":deepcopy(assessment)})
+    try:
+        refresh_and_save(staged, require_persistence=True)
+    except Exception as exc:
+        raise HTTPException(503, "Prospective review could not be confirmed saved; reload before retrying") from exc
+    session.__dict__.update(staged.__dict__)
+    RECORD_CACHE.pop(session.id, None)
+    return {"ok":True, "assessment":assessment, "review":review}
+
+
 @app.post("/api/clinician/session/{session_id}/psychosis-review")
 async def clinician_psychosis_review(
     session_id: str,
@@ -1114,6 +1163,7 @@ async def clinician_psychosis_congruence(
 ):
     from copy import deepcopy
     from datetime import datetime, timezone
+    from karma.mood_mvp_questions import PRIMARY_DIAGNOSIS_ROUTE
     from karma.psychosis import MOOD_CONGRUENCE_VALUES
     from karma.notes import refresh_and_save
     user = require_staff(authorization, x_karma_token)
@@ -1121,6 +1171,8 @@ async def clinician_psychosis_congruence(
     _clinician_owns(user, session)
     if user.role != "clinician":
         raise HTTPException(403, "Mood congruence requires a clinician")
+    if session.mood_route_version == PRIMARY_DIAGNOSIS_ROUTE:
+        raise HTTPException(409, "Mood congruence review is deferred for this interview route")
     payload = payload or {}
     finding, rationale = payload.get("finding"), payload.get("rationale")
     if not isinstance(finding, str) or finding not in MOOD_CONGRUENCE_VALUES or not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
@@ -1164,12 +1216,15 @@ async def clinician_bipolar_remission_review(
     from datetime import datetime, timezone
     from karma.bipolar_remission import DECISIONS, confirmation_ready
     from karma.causality import evidence_hash
+    from karma.mood_mvp_questions import PRIMARY_DIAGNOSIS_ROUTE
     from karma.notes import refresh_and_save
     user = require_staff(authorization, x_karma_token)
     session = _load_session(session_id)
     _clinician_owns(user, session)
     if user.role != "clinician":
         raise HTTPException(403, "Remission determination requires a clinician")
+    if session.mood_route_version == PRIMARY_DIAGNOSIS_ROUTE:
+        raise HTTPException(409, "Remission review is deferred for this interview route")
     payload = payload or {}
     decision, rationale = payload.get("decision"), payload.get("rationale")
     if not isinstance(decision, str) or decision not in DECISIONS or not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:
@@ -1214,12 +1269,15 @@ async def clinician_mdd_context_specifier_review(
     from datetime import datetime, timezone
     from karma.mdd_context_specifiers import DECISIONS, SPECIFIERS, RULESET, onset_timing_valid
     from karma.causality import evidence_hash
+    from karma.mood_mvp_questions import PRIMARY_DIAGNOSIS_ROUTE
     from karma.notes import refresh_and_save
     user = require_staff(authorization, x_karma_token)
     session = _load_session(session_id)
     _clinician_owns(user, session)
     if user.role != "clinician":
         raise HTTPException(403, "Specifier determination requires a clinician")
+    if session.mood_route_version == PRIMARY_DIAGNOSIS_ROUTE:
+        raise HTTPException(409, "Specifier review is deferred for this interview route")
     payload = payload or {}
     specifier, decision, rationale = payload.get("specifier"), payload.get("decision"), payload.get("rationale")
     if not isinstance(specifier, str) or specifier not in SPECIFIERS or not isinstance(decision, str) or decision not in DECISIONS or not isinstance(rationale, str) or not rationale.strip() or len(rationale) > 2000:

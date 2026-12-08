@@ -53,6 +53,7 @@ def cds_from_session(
     return build_clinician_cds(
         session.answers,
         patient_age=session.patient_age,
+        safety_disposition=session.safety_disposition,
         mood_route_version=session.mood_route_version,
         causality_reviews=session.causality_reviews,
         safety_trigger=safety_trigger
@@ -441,7 +442,8 @@ def build_transcript_rows(session: Session) -> list[dict[str, Any]]:
 
     trail = build_interview_trail(
         session.answers,
-        report=session.diagnosis_report,
+        report={**(session.diagnosis_report or session.mood_assessment()),
+                "mood_route_version": session.mood_route_version},
         safety_trigger=_session_safety_trigger(session),
         asked_order=list(getattr(session, "asked_order", None) or []),
         current_qid=session.current_qid,

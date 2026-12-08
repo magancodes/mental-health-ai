@@ -11,7 +11,7 @@ import httpx
 from karma.app import app, RECORD_CACHE
 from karma.causality import evidence_hash
 from karma.clinical import cds_from_session
-from karma.mood_mvp_questions import MVP_QUESTIONS
+from karma.mood_mvp_questions import CURRENT_MOOD_ROUTE, MVP_QUESTIONS
 from karma.notes import _patient_provisional, _record, session_from_record
 from karma.packet import build_doctor_packet
 from karma.psychosis import congruence_context_hash
@@ -126,6 +126,24 @@ class MddPsychosisTests(unittest.TestCase):
 
 
 class MoodCongruenceApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_primary_route_defers_p04_but_keeps_psychosis_timing(self):
+        s = psychotic_mdd()
+        s.mood_route_version = CURRENT_MOOD_ROUTE
+        psychosis_review(s)
+        report = s.mood_assessment()
+        self.assertEqual(report["primary"], "MDD")
+        self.assertEqual(report["psychosis_timing"]["during_depression_state"], "PRESENT")
+        self.assertIsNone(report["psychotic_features"])
+        self.assertNotIn("mood_congruence", report["psychosis_timing"])
+        self.assertFalse(any("P04" in text for text in report["missing_information"]))
+        user = SimpleNamespace(id="clinician1", role="clinician", name="Doctor")
+        with patch("karma.app.require_staff", return_value=user), patch("karma.app._load_session", return_value=s):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                response = await client.post(f"/api/clinician/session/{s.id}/psychosis-congruence",
+                                             json={"finding": "MOOD_CONGRUENT", "rationale": "Reviewed"})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("deferred", response.json()["detail"])
+
     async def test_review_and_p04_have_separate_identifiers_and_preserve_history(self):
         s = psychotic_mdd()
         original = deepcopy(s.answers)

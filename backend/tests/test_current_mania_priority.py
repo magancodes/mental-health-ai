@@ -5,6 +5,7 @@ import unittest
 from karma.episode_timing import derive_episode_classification
 from karma.causality import scoped_evidence_hash
 from karma.clinical import cds_from_session
+from karma.mood_mvp_questions import PMDD_EXCLUSIONS_ROUTE
 from karma.mood_rules import ASSESSMENT_VERSION
 from karma.notes import _record,session_from_record
 from karma.packet import build_doctor_packet
@@ -90,7 +91,8 @@ class CurrentManiaPriorityApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_both_current_selects_activation_followups_through_live_intake_and_resume(self):
         values=live.interview_values(B26='YES',B27='YES',B03=14,B20='PRESENT',B23='CURRENT',D21='CURRENT',
             A01_ACT='PRESENT',A02_ACT='PRESENT',MX01_ACT='YES',MX_D01_ACT='PRESENT',MX_D02_ACT='PRESENT',MX_D03_ACT='PRESENT')
-        result=await live.LivePathwayApiTests().run_interview(values,'Bipolar I',resume_on_question='A01_ACT')
+        result=await live.LivePathwayApiTests().run_interview(values,'Bipolar I',resume_on_question='A01_ACT',
+            mood_route_version=PMDD_EXCLUSIONS_ROUTE)
         self.assertTrue(result['resumed'])
         report=result['report'];ids=[s['id'] for s in result['steps']]
         self.assertEqual(report['episode_classification']['type'],'manic')
@@ -119,5 +121,5 @@ class CurrentManiaPriorityApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report['pmdd_assessment']['symptom_count'],5)
         self.assertFalse(report['pmdd_assessment']['retrospective_pattern_supported'])
         self.assertFalse(report['pmdd_assessment']['diagnosis_established'])
-        self.assertEqual(report['pmdd_assessment']['prospective_support']['state'],'not_assessed')
-        self.assertEqual(report['anxious_distress']['episode_scope'],'assessed_activation')
+        self.assertEqual(report['pmdd_assessment']['prospective_support']['state'],'unresolved')
+        self.assertIsNone(report['anxious_distress'])

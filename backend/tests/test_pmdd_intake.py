@@ -13,7 +13,7 @@ class PmddIntakeTests(unittest.TestCase):
         answers = {"PM00": {"value": "YES"}, "PM01": {"value": "YES"}}
         self.assertFalse(set(mvp_route(answers, mood_route_version=PDD_REVIEW_ROUTE)) & PREMENSTRUAL_QUESTIONS.keys())
         self.assertEqual(
-            [q for q in mvp_route(answers, mood_route_version=CURRENT_MOOD_ROUTE) if q not in PREMENSTRUAL_QUESTIONS and q not in MENSTRUAL_SYMPTOM_QUESTIONS and q not in MENSTRUAL_COMPARISON_QUESTIONS and not q.endswith("_PM")],
+            [q for q in mvp_route(answers, mood_route_version=PMDD_INTAKE_ROUTE) if q not in PREMENSTRUAL_QUESTIONS and q not in MENSTRUAL_SYMPTOM_QUESTIONS and q not in MENSTRUAL_COMPARISON_QUESTIONS and not q.endswith("_PM")],
             list(mvp_route(answers, mood_route_version=PDD_REVIEW_ROUTE)),
         )
 

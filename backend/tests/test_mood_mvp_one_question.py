@@ -24,6 +24,44 @@ from karma.mood_rules import (
 from karma.session import Session
 
 
+class PrimaryDiagnosisRouteTests(unittest.TestCase):
+    def test_live_route_omits_only_the_deferred_interview_branches(self):
+        from karma.mood_mvp_questions import (
+            ANXIOUS_QUESTIONS, CONTEXT_SPECIFIER_QUESTIONS, MIXED_QUESTIONS,
+            PMDD_EXCLUSIONS_ROUTE, PRIMARY_DIAGNOSIS_ROUTE, REMISSION_QUESTIONS, mvp_route,
+        )
+        from karma.session import SESSIONS, get_or_create
+        from tests.test_chronic_course import course_session
+        from tests.test_mdd_course import mdd_session
+        from tests.test_mood_episode_fixes import mania_session
+
+        deferred = {
+            *ANXIOUS_QUESTIONS, *CONTEXT_SPECIFIER_QUESTIONS, *MIXED_QUESTIONS,
+            *REMISSION_QUESTIONS,
+        }
+        depression = mdd_session(E04="YES", E01=2, E02="YES", SEA01="YES", PP01="YES",
+                                 PP02="POSTPARTUM", MX01_DEP="YES")
+        current_mania = mania_session(B23="CURRENT", MX01_ACT="YES")
+        past_mania = mania_session(REM01="SOME_REMAIN")
+        cases = (
+            (depression, {"A01_DEP", "MX01_DEP", "E04", "E01", "E02", "E03",
+                          "SEA01", "SEA02", "SEA03", "SEA04", "PP01", "PP02", "PP03"}),
+            (current_mania, {"A01_ACT", "MX01_ACT", "MX_D18_ACT"}),
+            (past_mania, {"REM01", "REM02"}),
+            (course_session(), {"PDD04"}),
+        )
+        fresh = get_or_create(None)
+        self.addCleanup(SESSIONS.pop, fresh.id, None)
+        self.assertEqual(fresh.mood_route_version, PRIMARY_DIAGNOSIS_ROUTE)
+        for session, expected_legacy_questions in cases:
+            with self.subTest(questions=sorted(expected_legacy_questions)):
+                previous = mvp_route(session.answers, mood_route_version=PMDD_EXCLUSIONS_ROUTE)
+                self.assertTrue(expected_legacy_questions.issubset(previous))
+                fresh.answers = session.answers
+                self.assertEqual([qid for qid in fresh.required_ids() if qid not in {"B31", "SR14"}],
+                                 [qid for qid in previous if qid not in deferred])
+
+
 def _mdd_session_answers() -> dict:
     """
     Full Mood MVP answer set that meets MDE criteria with B01=NO

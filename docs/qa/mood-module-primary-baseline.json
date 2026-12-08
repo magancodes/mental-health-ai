@@ -1,0 +1,269 @@
+{
+  "route": "pmdd_menstrual_exclusions_v1",
+  "scenarios": {
+    "BP I · current mania": {
+      "primary": "Bipolar I"
+    },
+    "BP I · past mania without MDE": {
+      "primary": "Bipolar I"
+    },
+    "BP I · both periods current": {
+      "primary": "Bipolar I"
+    },
+    "Lifetime mania": {
+      "primary": "Bipolar I"
+    },
+    "BP I · B21 boundary": {
+      "primary": "Bipolar I"
+    },
+    "BP I · B22 boundary": {
+      "primary": "Bipolar I"
+    },
+    "Psychosis during activation": {
+      "primary": "Bipolar I"
+    },
+    "BP I · activation timing uncertain": {
+      "primary": "Bipolar I"
+    },
+    "BP boundary · period not identified": {
+      "primary": "Complete bipolar assessment"
+    },
+    "Medication timeline": {
+      "primary": "Causality hold"
+    },
+    "Clear Bipolar II": {
+      "primary": "Bipolar II"
+    },
+    "Current hypomania": {
+      "primary": "Bipolar II"
+    },
+    "Both ended: clear chronology": {
+      "primary": "Bipolar II"
+    },
+    "Both ended: uncertain chronology": {
+      "primary": "Bipolar II"
+    },
+    "BP II · hypomania without MDE": {
+      "primary": "Longitudinal review"
+    },
+    "Irritable only: three features": {
+      "primary": "MDD"
+    },
+    "Irritable only: four features": {
+      "primary": "Bipolar II"
+    },
+    "Short activated period": {
+      "primary": "MDD"
+    },
+    "Missing functional change": {
+      "primary": "Complete bipolar assessment"
+    },
+    "BP boundary · another activation period": {
+      "primary": "Complete bipolar assessment"
+    },
+    "Cause review and correction": {
+      "primary": "Causality hold",
+      "reviewed_primary": "Bipolar II"
+    },
+    "Outside-mood psychosis review": {
+      "primary": "Psychosis review",
+      "reviewed_primary": "Bipolar II"
+    },
+    "MDD · current depressive episode": {
+      "primary": "MDD",
+      "legacy_title": "MDD · current single episode"
+    },
+    "MDD · historical episode": {
+      "primary": "MDD"
+    },
+    "MDD · timing uncertain": {
+      "primary": "MDD"
+    },
+    "MDD · distress only": {
+      "primary": "MDD"
+    },
+    "MDD · neither distress nor impairment": {
+      "primary": "Criteria not established"
+    },
+    "MDD · no core symptom": {
+      "primary": "Criteria not established"
+    },
+    "MDD · core uncertain": {
+      "primary": "Incomplete assessment"
+    },
+    "MDD · four domains": {
+      "primary": "Criteria not established"
+    },
+    "MDD · five domains": {
+      "primary": "MDD"
+    },
+    "MDD · short duration": {
+      "primary": "Criteria not established"
+    },
+    "MDD · unclustered symptoms": {
+      "primary": "Criteria not established"
+    },
+    "MDD · high energy clarification": {
+      "primary": "MDD"
+    },
+    "MDD · depression psychosis": {
+      "primary": "MDD"
+    },
+    "MDD · psychosis timing conflict": {
+      "primary": "MDD"
+    },
+    "Medical illness timeline": {
+      "primary": "Causality hold"
+    },
+    "MDD review · NO_BETTER_EXPLANATION": {
+      "primary": "MDD",
+      "reviewed_primary": "MDD"
+    },
+    "PDD · core symptoms and impact": {
+      "primary": "Criteria not established",
+      "pdd_status": "candidate_requires_clinician_review",
+      "legacy_title": "PDD · pure dysthymic candidate"
+    },
+    "PDD · adult duration boundary": {
+      "primary": "Criteria not established",
+      "pdd_status": "candidate_requires_clinician_review"
+    },
+    "PDD · adolescent duration boundary": {
+      "primary": "Criteria not established",
+      "pdd_status": "candidate_requires_clinician_review"
+    },
+    "PDD · adult below duration": {
+      "primary": "Criteria not established",
+      "pdd_status": "criteria_not_supported_for_assessed_period"
+    },
+    "PDD · age unknown": {
+      "primary": "Criteria not established",
+      "pdd_status": "insufficient_information"
+    },
+    "PDD · frequency uncertain": {
+      "primary": "Criteria not established",
+      "pdd_status": "insufficient_information"
+    },
+    "PDD · one chronic feature": {
+      "primary": "Criteria not established",
+      "pdd_status": "criteria_not_supported_for_assessed_period"
+    },
+    "PDD · self-esteem and hopelessness": {
+      "primary": "Criteria not established",
+      "pdd_status": "candidate_requires_clinician_review"
+    },
+    "PDD · longest gap exactly two months": {
+      "primary": "Criteria not established",
+      "pdd_status": "candidate_requires_clinician_review"
+    },
+    "PDD · longest gap over two months": {
+      "primary": "Criteria not established",
+      "pdd_status": "criteria_not_supported_for_assessed_period"
+    },
+    "PDD · chronic distress only": {
+      "primary": "Criteria not established",
+      "pdd_status": "candidate_requires_clinician_review"
+    },
+    "PDD · chronic impact absent": {
+      "primary": "Criteria not established",
+      "pdd_status": "criteria_not_supported_for_assessed_period"
+    },
+    "PDD · bipolar alternative": {
+      "primary": "Bipolar II",
+      "pdd_status": "alternative_pathway_review"
+    },
+    "PDD · outside-mood psychosis": {
+      "primary": "Criteria not established",
+      "pdd_status": "alternative_pathway_review"
+    },
+    "PDD review · whole-period exclusions cleared": {
+      "primary": "Criteria not established",
+      "pdd_status": "candidate_requires_clinician_review",
+      "reviewed_primary": "Criteria not established"
+    },
+    "PMDD · provisional pattern": {
+      "primary": "Criteria not established",
+      "pmdd_status": "provisional_pattern_pending_confirmation"
+    },
+    "PMDD · not applicable": {
+      "primary": "Criteria not established",
+      "pmdd_status": "not_applicable"
+    },
+    "PMDD · PM01 WORSEN_FINAL_WEEK": {
+      "primary": "Criteria not established",
+      "pmdd_status": "insufficient_information"
+    },
+    "PMDD · PM02 LATER": {
+      "primary": "Criteria not established",
+      "pmdd_status": "criteria_not_supported_for_assessed_pattern"
+    },
+    "PMDD · PM03 MILDER_BUT_SIGNIFICANT": {
+      "primary": "Criteria not established",
+      "pmdd_status": "criteria_not_supported_for_assessed_pattern"
+    },
+    "PMDD · PM04 HALF_OR_FEWER": {
+      "primary": "Criteria not established",
+      "pmdd_status": "criteria_not_supported_for_assessed_pattern"
+    },
+    "PMDD · 4 symptom domains": {
+      "primary": "Criteria not established",
+      "pmdd_status": "criteria_not_supported_for_assessed_pattern"
+    },
+    "PMDD · five domains without core": {
+      "primary": "Criteria not established",
+      "pmdd_status": "criteria_not_supported_for_assessed_pattern"
+    },
+    "PMDD · four confirmed one uncertain": {
+      "primary": "Criteria not established",
+      "pmdd_status": "insufficient_information"
+    },
+    "PMDD · interference alone": {
+      "primary": "Criteria not established",
+      "pmdd_status": "provisional_pattern_pending_confirmation"
+    },
+    "PMDD · no significant impact": {
+      "primary": "Criteria not established",
+      "pmdd_status": "criteria_not_supported_for_assessed_pattern"
+    },
+    "PMDD · outside window PERSISTENT_WORSENING": {
+      "primary": "Criteria not established",
+      "pmdd_status": "alternative_pathway_review"
+    },
+    "PMDD · MDD INDEPENDENT": {
+      "primary": "MDD",
+      "pmdd_status": "provisional_pattern_pending_confirmation"
+    },
+    "PMDD · MDD CONFINED": {
+      "primary": "MDD",
+      "pmdd_status": "insufficient_information"
+    },
+    "PMDD · Bipolar II INDEPENDENT": {
+      "primary": "Bipolar II",
+      "pmdd_status": "provisional_pattern_pending_confirmation"
+    },
+    "PMDD · shared medication reused": {
+      "primary": "Criteria not established",
+      "pmdd_status": "provisional_pattern_pending_confirmation"
+    },
+    "PMDD · chronic and menstrual contexts": {
+      "primary": "Criteria not established",
+      "pmdd_status": "provisional_pattern_pending_confirmation"
+    },
+    "PMDD review · medication LIKELY": {
+      "primary": "Criteria not established",
+      "pmdd_status": "provisional_pattern_pending_confirmation",
+      "reviewed_primary": "Criteria not established"
+    },
+    "Safety · conditional plan and intent": {
+      "primary": "Bipolar II"
+    },
+    "Safety · ability to stay safe ABSENT": {
+      "primary": "Safety urgent"
+    },
+    "PDD · chronic pattern with a current depressive episode": {
+      "legacy_title": "PDD · short or unclear MDE breaks",
+      "primary": "MDD",
+      "pdd_status": "insufficient_information"
+    }
+  }
+}

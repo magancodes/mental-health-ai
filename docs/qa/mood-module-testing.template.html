@@ -1,31 +1,182 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mood pathway demonstrations · PDD, MDD, Bipolar & clinician review</title>
-<style>
-:root{--ink:#183433;--muted:#617471;--line:#dce5df;--paper:#f4f6f2;--green:#216654;--wash:#e9f2eb;--amber:#805817;--amberwash:#fff5df;--red:#9d4242;--redwash:#fbeeed;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--ink);background:var(--paper);font-size:14px;line-height:1.55}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}button,input,select,textarea{font:inherit;color:inherit}button,select,input{border:1px solid var(--line);border-radius:8px;background:white;padding:10px 12px}button{cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #67a997;outline-offset:3px}button:disabled{opacity:.4;cursor:default}a{color:var(--green)}h1,h2,h3,p{margin:0}h1{font-size:32px;letter-spacing:-1.2px;line-height:1.2}h2{font-size:21px;letter-spacing:-.5px;line-height:1.4}h3{font-size:15px}p,code{overflow-wrap:anywhere}.small{font-size:12px;color:var(--muted)}.eyebrow{font-size:10px;text-transform:uppercase;letter-spacing:.12em;font-weight:700;color:var(--muted)}.brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:17px}.brandmark{background:var(--green);color:white;border-radius:9px;width:33px;height:33px;display:grid;place-items:center;font-size:12px}.topbar{height:70px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:0 32px;background:white;gap:16px}.topbar small{font-weight:400;color:var(--muted);margin-left:10px}.shell{max-width:1550px;margin:auto;padding:32px}.hero{display:flex;justify-content:space-between;align-items:start;gap:24px;margin-bottom:24px}.hero p{color:var(--muted);max-width:690px;margin-top:12px}.pill,.tag{font-size:11px;border-radius:30px;display:inline-block;padding:4px 9px;background:var(--wash);color:var(--green);font-weight:600;overflow-wrap:anywhere}.tag{background:#eef1ed;color:var(--muted)}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:26px}.metric{background:white;border:1px solid var(--line);border-radius:12px;padding:18px 20px}.metric strong{display:block;font-size:27px;letter-spacing:-1px;line-height:1.3}.metric span{color:var(--muted);font-size:12px}.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:24px;flex-wrap:wrap}.tabs button{background:transparent;border:0;border-radius:0;padding:12px 16px;border-bottom:3px solid transparent;color:var(--muted)}.tabs button[aria-pressed=true]{color:var(--green);border-bottom-color:var(--green);font-weight:700}.explorer{display:grid;grid-template-columns:250px minmax(0,1fr);gap:24px;align-items:start}.explorer>*{min-width:0}.case-sidebar{background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden}.sidebar-head{padding:16px;border-bottom:1px solid var(--line)}.sidebar-head input,.sidebar-head select{width:100%;margin-top:10px}.cases{max-height:650px;overflow:auto}.case{width:100%;border:0;border-bottom:1px solid #edf1ed;border-radius:0;text-align:left;padding:13px 16px;background:white;font-size:12px}.case span{display:block;font-size:10px;color:var(--muted);margin-top:4px}.case[aria-pressed=true]{background:var(--wash);box-shadow:inset 3px 0 var(--green);font-weight:650}.case-heading{display:flex;justify-content:space-between;gap:14px;align-items:start;margin-bottom:16px}.case-heading p{margin-top:7px;font-size:13px;color:var(--muted)}.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.case-select{width:100%;margin-bottom:14px}.trace-grid{display:grid;grid-template-columns:180px minmax(0,1fr);gap:16px;align-items:start}.trace-grid>*{min-width:0}.steps{max-height:570px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:white}.step{display:block;text-align:left;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:11px 12px;font-size:11px}.step small{display:block;color:var(--muted);font-size:10px;margin-top:3px}.step[aria-pressed=true]{background:var(--green);color:white}.step[aria-pressed=true] small{color:#dcece6}.panel{background:white;border:1px solid var(--line);border-radius:12px;padding:24px}.question-panel{min-height:395px}.question-panel h2{margin:17px 0;font-size:23px}.chips{display:flex;gap:8px;flex-wrap:wrap;margin:22px 0 12px}.chip{border:1px solid #cfdcd4;border-radius:8px;padding:9px 13px;font-size:13px;overflow-wrap:anywhere}.chosen{background:var(--green);border-color:var(--green);color:white}.separator{border-top:1px solid var(--line);padding-top:17px;margin-top:22px}.backend p{margin-top:8px;font-size:12px;color:var(--muted)}.backend code{font-size:11px}.controls{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:22px}.primary-button{background:var(--green);border-color:var(--green);color:white}.result{margin-top:24px}.result-head{display:flex;align-items:start;justify-content:space-between;gap:14px}.result-head h2{margin:7px 0}.audience{display:flex;background:var(--paper);padding:3px;border-radius:8px;gap:3px}.audience button{border:0;background:transparent;font-size:11px;padding:6px 10px}.audience button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #153c3220}.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:18px}.fact{background:var(--paper);border-radius:8px;padding:12px;font-size:12px}.fact strong{display:block;margin-top:5px;font-size:13px}.evidence-note{padding:12px 14px;border-left:3px solid var(--green);background:var(--wash);margin-top:16px;font-size:13px}.missing{padding:12px 14px;background:var(--amberwash);border-radius:8px;font-size:12px;margin-top:14px}.missing ul{padding-left:18px;margin:6px 0}.status{padding:3px 8px;border-radius:4px;font-size:10px;background:var(--wash);color:var(--green);white-space:nowrap}.status.open{background:var(--amberwash);color:var(--amber)}.status.failed{background:var(--redwash);color:var(--red)}.result .toolbar{margin-top:16px}.review-card{border:1px solid var(--line);border-radius:8px;padding:14px;margin-top:14px;font-size:12px}.review-card p{margin-top:7px}details{margin-top:15px}summary{cursor:pointer;color:var(--muted);font-size:12px}pre{font-family:ui-monospace,monospace;font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);padding:16px;border-radius:8px;max-height:430px;overflow:auto}.bank-tools{display:flex;gap:10px;margin:18px 0;flex-wrap:wrap}.bank-tools input{flex:1;min-width:160px}.catalog-item{border-bottom:1px solid var(--line);padding:16px 0}.catalog-item p{margin-top:8px;font-size:13px}.qa-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:20px}.finding{border-top:1px solid var(--line);padding-top:18px;margin-top:18px}.finding p{font-size:13px;color:var(--muted);margin-top:9px}.finding button{margin-top:12px;font-size:12px}.protocol{background:#edf2ed;padding:16px;border-radius:10px;font-size:12px;color:var(--muted);margin-top:18px}.protocol strong{color:var(--ink)}footer{border-top:1px solid var(--line);margin-top:32px;padding-top:18px;display:flex;justify-content:space-between;gap:20px;font-size:11px;color:var(--muted)}.empty{padding:18px;color:var(--muted);font-size:12px}
-@media(max-width:1100px){.explorer{grid-template-columns:210px minmax(0,1fr)}.trace-grid{grid-template-columns:140px minmax(0,1fr)}.facts{grid-template-columns:1fr}.shell{padding:24px}.question-panel h2{font-size:20px}}
-@media(max-width:780px){.topbar{padding:0 18px;height:auto;min-height:64px;flex-wrap:wrap}.topbar small{display:none}.shell{padding:18px}.hero{display:block}h1{font-size:28px}.hero .pill{margin-top:14px}.metrics{grid-template-columns:repeat(2,1fr);gap:9px}.metric{padding:13px}.metric strong{font-size:24px}.explorer{grid-template-columns:1fr}.cases{max-height:170px}.trace-grid{grid-template-columns:1fr}.steps{display:flex;max-height:130px;overflow:auto}.step{min-width:140px;max-width:180px;border-right:1px solid var(--line)}.panel{padding:18px}.qa-grid{grid-template-columns:1fr}.result-head{flex-wrap:wrap}.facts{grid-template-columns:1fr}.hero p{font-size:13px}footer{display:block}.case-heading{flex-wrap:wrap}.tabs button{font-size:12px;padding:10px}.controls{flex-wrap:wrap}}
-</style>
-<link rel="stylesheet" href="/mood-module-testing.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mood Module Testing · Karma</title>
+  <link rel="stylesheet" href="/mood-module-testing.css">
 </head>
 <body>
-<header class="topbar"><div class="brand"><span class="brandmark">M</span>Mood module <small>Testing workspace</small></div><div class="toolbar"><span class="tag" id="version"></span><a class="small" href="/patient/login">Open patient intake ↗</a></div></header>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/" aria-label="Karma home"><span class="brandmark" aria-hidden="true">K</span>Karma</a>
+    <nav class="tabs" aria-label="Testing workspace">
+      <button type="button" id="walkTab" aria-pressed="true">Scenarios</button>
+      <button type="button" id="bankTab" aria-pressed="false">Question registry</button>
+      <button type="button" id="qaTab" aria-pressed="false">Coverage &amp; findings</button>
+    </nav>
+    <a class="intake-link" href="/patient/login">Open live intake <span aria-hidden="true">↗</span></a>
+  </div>
+</header>
 <main class="shell">
-<div class="hero"><div><div class="eyebrow">Current local pathway · synthetic software testing</div><h1 style="margin-top:8px">Follow the evidence. Inspect the outcome.</h1><p>Explore PMDD, premenstrual exacerbation, PDD, MDD, Bipolar I and II, stressor reactions and competing explanations. Follow the exact live questions, compare verified branches, and replay the clinician determinations that change the evidence.</p></div><span class="pill" id="verificationBadge">Verified HTTP traces</span></div>
-<div class="metrics"><div class="metric"><strong id="scenarioMetric">—</strong><span>Scenarios in selected library</span></div><div class="metric"><strong id="questionMetric">—</strong><span>QA registry questions reached</span></div><div class="metric"><strong id="answerMetric">—</strong><span>QA answers verified</span></div><div class="metric"><strong id="actionMetric">—</strong><span>QA clinician-review stages</span></div></div>
-<p class="small" id="coverageSummary" style="margin-bottom:14px"></p>
-<nav class="tabs" aria-label="Testing workspace"><button id="walkTab" aria-pressed="true">Scenario explorer</button><button id="bankTab" aria-pressed="false">Question registry</button><button id="qaTab" aria-pressed="false">Coverage & findings</button></nav>
-<div class="demo-notice"><strong>Patient pathway + clinician workspace.</strong> Every case is fictional and replayed through the current production handlers with isolated services. Branch buttons switch between verified histories; clinician actions replay saved synthetic submissions. This viewer does not create patient records or use AI-generated clinical notes.</div>
-<section id="walk"><div class="explorer"><aside class="case-sidebar"><div class="sidebar-head"><div class="eyebrow">Scenario library</div><label class="small" for="library">Library</label><select id="library"></select><label class="small" for="family">Pathway / branch</label><select id="family"></select><input id="scenarioSearch" aria-label="Search scenarios" placeholder="Search cases or question IDs"></div><p id="caseCount" class="small" style="padding:10px 16px"></p><div id="scenarioList" class="cases"></div></aside>
-<div id="caseContent"><label class="small" for="scenario">Selected scenario</label><select class="case-select" id="scenario"></select><div class="case-heading"><div><h2 id="caseTitle"></h2><p id="story"></p></div><span class="status" id="scenarioStatus">HTTP verified</span></div>
-<div class="trace-grid"><aside><div class="eyebrow" style="margin-bottom:8px">Actual intake order</div><div id="steps" class="steps"></div></aside><div class="live-panes"><article class="panel question-panel"><div class="toolbar"><span class="tag" id="stepMeta"></span><span class="small" id="counter"></span></div><h2 id="question"></h2><div id="options" class="chips"></div><p class="small">Recorded response state, shown in patient-facing wording. Exact submitted text is available under structured answer and scope.</p><p id="routeNote" class="route-note"></p><div id="branchBox" class="branch-box" hidden><h3>Try a different next answer</h3><p class="small">These cases share the same recorded answers up to this question. Selecting one switches the verified history; later answers can also differ.</p><div id="branchAlternatives" class="branch-links"></div></div><div class="branch-box"><h3>Compare related histories</h3><p class="small">These examples can differ in earlier history as well as this answer.</p><div id="compareCases" class="branch-links"></div></div><details><summary>Full intake message</summary><p id="prompt" style="white-space:pre-wrap;margin-top:12px;font-size:13px"></p></details><div class="backend separator"><div class="eyebrow">Routing & evidence</div><p id="processing"></p><details><summary>Structured answer and scope</summary><p><b>Stored answer</b> <code id="stored"></code></p><p><b>Exact submitted reply</b></p><pre id="submittedReply"></pre><p><b>Feature</b> <code id="feature"></code></p><p id="scope"></p></details></div><div class="controls"><button id="prev">← Previous</button><button class="primary-button" id="next">Next question →</button></div></article>
-<section class="panel result"><div class="result-head"><div><div class="eyebrow">Formulation after the complete interview</div><h2 id="result"></h2></div><div class="audience"><button id="clinicianTab" aria-pressed="true">Clinician</button><button id="patientTab" aria-pressed="false">Patient</button></div></div><p class="small" id="resultDetail"></p><div class="review-toolbar" id="reviewToolbar" hidden><label class="small" for="reviewState">Verified clinician review stage</label><select id="reviewState"></select><div class="review-actions"><button id="reviewNext" class="primary-button">Replay next saved review</button><button id="reviewReset">Reset reviews</button></div></div><div id="clinicianResult"><div class="facts" id="facts"></div><div id="explanation" class="evidence-note" hidden></div><div id="specifierTags" class="toolbar"></div><div id="missing" class="missing" hidden></div><div id="clinicalSections"></div><div id="reviewWorkbench"></div><button id="downloadEvidence" class="download-button">Download selected evidence JSON</button><details><summary>Complete backend result and criterion evidence</summary><pre id="report"></pre></details></div><div id="patientResult" hidden><h3 id="patientState" style="margin-top:18px"></h3><p id="patientSummary" class="evidence-note"></p><p class="small" style="margin-top:12px">This is the production rule-based patient outcome for the selected review stage. AI-written summaries and clinician Q&amp;A are excluded.</p></div></section></div></div></div></div></section>
-<section id="bank" hidden><div class="panel"><div class="eyebrow">From the current question registry</div><h2>Questions, options and episode scope</h2><p class="small" style="margin-top:8px">Conditional questions appear only when the live router opens their branch. Technical reuse instructions are not patient questions.</p><div class="bank-tools"><select id="category" aria-label="Question category"></select><input id="search" placeholder="Search question ID, wording or feature" aria-label="Search question registry"></div><p class="small" id="bankCount"></p><div id="catalog"></div></div></section>
-<section id="qa" hidden><div class="qa-grid"><div class="panel"><div class="eyebrow">Reproducible findings</div><h2>Changes verified. Gaps made explicit.</h2><p class="small" style="margin-top:8px">Resolved findings remain visible alongside outstanding issues. Each links to the interview that demonstrates it.</p><div id="issues"></div></div><aside><div class="panel"><div class="eyebrow">Verification coverage</div><h2 style="margin-top:6px">What was exercised</h2><div id="coverageDetails" style="font-size:13px;margin-top:14px"></div><div class="protocol"><strong>Current scope</strong><p>PMDD timing, shared symptoms and impact, outside-window comparisons and menstrual exclusions are demonstrated alongside MDD, bipolar, PDD and adjustment assessments. Clinician forms, review stages, audit evidence and sign-off use the actual application handlers.</p></div><div class="protocol"><strong>What verification means</strong><p>Displayed questions, paired controls, stored answers, outcomes and review changes come from production HTTP handlers with fictional data. Finite examples demonstrate the implemented branches; they do not validate every possible history or natural-language interpretation.</p></div></div><div class="panel" style="margin-top:18px"><h3>Test environment</h3><p class="small" style="margin-top:9px">The actual ASGI intake and review handlers run with synthetic authentication, temporary local persistence and scripted language/safety services. Real model accuracy, production authorization and the connected database are not exercised.</p><p class="small" style="margin-top:9px">PDD onset, severity, remission and additional specifiers, final PDD confirmation, QIDS/YMRS intake, prospective menstrual daily ratings, melancholic/atypical assessment and catatonia remain deferred. The existing safety policy is demonstrated unchanged. AI-generated notes, model accuracy, production authorization and the connected production database are outside this replay.</p></div></aside></div></section>
-<footer><p id="generatedAt"></p><p>Read-only synthetic test viewer · Provisional decision support requires clinician validation.</p><p>Source: current Python router, registry and clinical handlers · Generated by backend/verify_mood_demo.py</p></footer>
+  <header class="hero">
+    <div class="hero-copy">
+      <h1>Mood Module Testing</h1>
+      <p>Walk through verified cases for Bipolar I, Bipolar II, MDD, PDD and PMDD. Follow the intake, then review the clinician findings.</p>
+    </div>
+    <div class="hero-context">
+      <span class="verification" id="verificationBadge">Verified API replays</span>
+      <code id="version"></code>
+    </div>
+  </header>
+
+  <section id="walk" aria-label="Scenario walkthroughs">
+    <div class="explorer">
+      <aside class="case-sidebar" aria-label="Scenario library">
+        <div class="sidebar-head">
+          <div class="sidebar-title"><h2>Scenario library</h2><span class="count" id="scenarioMetric"></span></div>
+          <label for="library">Library</label>
+          <select id="library"></select>
+          <label for="family">Pathway</label>
+          <select id="family"></select>
+          <label class="visually-hidden" for="scenarioSearch">Search scenarios</label>
+          <input type="search" id="scenarioSearch" placeholder="Search cases or question IDs">
+          <p id="caseCount" class="small" aria-live="polite"></p>
+        </div>
+        <div id="scenarioList" class="cases"></div>
+      </aside>
+
+      <div id="caseContent">
+        <header class="case-heading">
+          <div>
+            <p class="eyebrow" id="caseFamily"></p>
+            <h2 id="caseTitle"></h2>
+            <p id="story"></p>
+          </div>
+          <button type="button" id="viewResults" class="primary-button">View clinician results <span aria-hidden="true">→</span></button>
+        </header>
+
+        <div id="walkthrough" class="trace-grid">
+          <aside class="step-sidebar" aria-label="Intake question order">
+            <h3>Question order</h3>
+            <div id="steps" class="steps"></div>
+          </aside>
+          <article class="panel question-panel">
+            <div class="question-meta"><span class="tag" id="stepMeta"></span><span class="small" id="counter"></span></div>
+            <progress id="questionProgress" aria-label="Walkthrough progress"></progress>
+            <h3 id="question"></h3>
+            <div id="options" class="chips"></div>
+            <p id="routeNote" class="route-note"></p>
+            <div class="controls">
+              <button type="button" id="prev">← Previous</button>
+              <button type="button" id="next" class="primary-button">Next question →</button>
+            </div>
+            <div id="branchBox" class="branch-box" hidden>
+              <h4>Try a different answer</h4>
+              <p class="small">These cases share the same earlier answers.</p>
+              <div id="branchAlternatives" class="branch-links"></div>
+            </div>
+            <div id="relatedBox" class="branch-box" hidden>
+              <h4>Related cases</h4>
+              <div id="compareCases" class="branch-links"></div>
+            </div>
+            <div class="question-details">
+              <details><summary>Full intake message</summary><p class="preserve-lines" id="prompt"></p></details>
+              <details>
+                <summary>Routing and submitted answer</summary>
+                <p id="processing"></p>
+                <p><strong>Stored answer</strong> <code id="stored"></code></p>
+                <pre id="submittedReply"></pre>
+                <p><strong>Feature</strong> <code id="feature"></code></p>
+                <p id="scope"></p>
+              </details>
+            </div>
+            <button type="button" id="downloadReplay" class="text-button download-button">Download walkthrough ↓</button>
+          </article>
+        </div>
+
+        <section id="resultPanel" class="results" aria-labelledby="result" hidden>
+          <div class="result-toolbar">
+            <button type="button" id="backToWalk" class="text-button">← Back to walkthrough</button>
+            <button type="button" id="downloadEvidence">Download clinician evidence ↓</button>
+          </div>
+          <section class="outcome panel" id="outcomeCard">
+            <div class="outcome-kicker"><span class="eyebrow">Clinician results</span><span class="status" id="resultStatus"></span></div>
+            <h3 id="result" tabindex="-1"></h3>
+            <p id="resultDetail"></p>
+            <div id="facts" class="facts"></div>
+            <p id="explanation" class="evidence-note" hidden></p>
+          </section>
+          <div class="result-grid">
+            <section id="missing" class="panel follow-up" hidden></section>
+            <section class="panel review-panel" id="reviewToolbar" hidden>
+              <h3>Clinician review</h3>
+              <label for="reviewState">Recorded stage</label>
+              <select id="reviewState"></select>
+              <div class="review-actions">
+                <button type="button" id="reviewNext" class="primary-button">Show next determination</button>
+                <button type="button" id="reviewReset">Reset</button>
+              </div>
+              <div id="reviewWorkbench"></div>
+            </section>
+          </div>
+          <details class="panel result-evidence">
+            <summary>Clinical criteria and exclusions</summary>
+            <div id="clinicalSections"></div>
+          </details>
+          <details class="panel raw-result">
+            <summary>Full assessment JSON</summary>
+            <pre id="report"></pre>
+          </details>
+          <details class="panel raw-result">
+            <summary>Live clinician record and packet</summary>
+            <p class="small">Clinical fields returned by the live endpoints at the selected review stage. The heading above uses the clinician record's formulation.</p>
+            <h3>Clinician record</h3>
+            <pre id="clinicianRecord"></pre>
+            <h3>Clinician packet</h3>
+            <pre id="clinicianPacket"></pre>
+          </details>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <section id="bank" hidden>
+    <div class="panel">
+      <h2>Question registry</h2>
+      <p class="small">Search the approved questions and their response options.</p>
+      <div class="bank-tools">
+        <select id="category" aria-label="Question category"></select>
+        <input type="search" id="search" aria-label="Search question registry" placeholder="Search by ID, wording or feature">
+      </div>
+      <p class="small" id="bankCount"></p>
+      <div id="catalog"></div>
+    </div>
+  </section>
+
+  <section id="qa" hidden>
+    <div class="qa-grid">
+      <div class="panel">
+        <h2>Live intake findings</h2>
+        <div id="issues"></div>
+      </div>
+      <aside class="panel">
+        <h2>Verification coverage</h2>
+        <dl class="metrics">
+          <div><dt>Questions reached</dt><dd id="questionMetric"></dd></div>
+          <div><dt>Answers replayed</dt><dd id="answerMetric"></dd></div>
+          <div><dt>Clinician review stages</dt><dd id="actionMetric"></dd></div>
+        </dl>
+        <p id="coverageSummary" class="small"></p>
+        <div id="coverageDetails" class="small"></div>
+        <p class="scope-note">Replays use fictional cases, synthetic authentication and scripted language and safety services.</p>
+      </aside>
+    </div>
+  </section>
+
+  <footer><span>Read-only fictional cases. Clinical findings are provisional.</span><span id="generatedAt"></span></footer>
 </main>
 <script id="data" type="application/json">__DEMO_DATA__</script>
 <script src="/mood-module-testing.js" defer></script>
-</body></html>
+</body>
+</html>

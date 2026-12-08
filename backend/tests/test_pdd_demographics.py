@@ -44,7 +44,8 @@ class DemographicTests(unittest.IsolatedAsyncioTestCase):
             chronic=result["report"]["chronic_mood"]
             self.assertEqual(chronic["duration"]["status"],"met")
             self.assertEqual(chronic["duration"]["age_years"],int(age))
-            self.assertIn("PDD03",ids); self.assertIn("PDD04",ids)
+            self.assertIn("PDD03", ids)
+            self.assertIn("PDD04", ids)
             self.assertEqual("persistently irritable" in next(row["prompt"] for row in result["steps"] if row["id"]=="PDD01"),age=="16")
 
     async def test_existing_age_skips_demographic_turn(self):

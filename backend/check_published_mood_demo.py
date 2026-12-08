@@ -20,9 +20,12 @@ def stable(value):
 def check_one(scenario,version,reference):
     from tests import test_live_pathway_api as live
     result=asyncio.run(live.LivePathwayApiTests().replay_published_scenario(scenario,version,reference_date=reference))
+    from mood_demo_reviews import clinician_snapshot
+    assert stable(clinician_snapshot(result['record_cds'],result['packet'])) == stable(scenario['clinician_view']), (scenario['title'],'Clinician completion view')
     for actual,expected in zip(result['steps'],scenario['steps'],strict=True):
-        for key in ('answer_form','stored','next_question_id','selected'):
-            assert stable(actual.get(key))==stable(expected.get(key)),(scenario['title'],actual['id'],key)
+        for key in ('answer_form','stored','next_question_id','selected','input_mode','selections'):
+            if key in expected:
+                assert stable(actual.get(key))==stable(expected.get(key)),(scenario['title'],actual['id'],key)
     for endpoint,projection in scenario.get('endpoint_projections',{}).items():
         for key,expected in projection.items():
             assert stable(result[endpoint].get(key))==stable(expected),(scenario['title'],endpoint,key)
@@ -46,7 +49,7 @@ def main():
     root=Path(__file__).resolve().parents[1]
     from mood_demo_data import read_page
     data=read_page(root/'public/mood-module-testing.html')
-    reference=datetime.fromisoformat(data['generated_at']).astimezone(ZoneInfo('Asia/Kolkata')).date().isoformat()
+    reference=data.get('assessment_date') or datetime.fromisoformat(data['generated_at']).astimezone(ZoneInfo('Asia/Kolkata')).date().isoformat()
     cases=data['scenarios']
     if '--case' in sys.argv:
         title=sys.argv[sys.argv.index('--case')+1];cases=[s for s in cases if s['title']==title]

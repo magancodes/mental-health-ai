@@ -3,6 +3,7 @@
 import json
 import re
 from copy import deepcopy
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -12,11 +13,11 @@ from unittest.mock import patch
 import httpx
 
 from karma.app import app, RECORD_CACHE
-from karma.mood_mvp_questions import CURRENT_MOOD_ROUTE, MIXED_SYMPTOMS, MVP_QUESTIONS, AnswerKind, chip_options_for, patient_facing_text
+from karma.mood_mvp_questions import CURRENT_MOOD_ROUTE, DEFERRED_MOOD_QUESTIONS, MIXED_SYMPTOMS, MVP_QUESTIONS, PMDD_EXCLUSIONS_ROUTE, AnswerKind, chip_options_for, patient_facing_text
 from karma.normalizer import SYSTEM_PROMPT as NORMALIZER_SYSTEM
 from karma.safety_scan import SYSTEM as SAFETY_SYSTEM
-from karma.session import SESSIONS
-from karma.notes import module_spec_for_qid
+from karma.session import SESSIONS, Turn
+from karma.notes import module_spec_for_qid, refresh_and_save
 from tests.test_episode_causality_psychosis import assessed_session
 
 
@@ -54,6 +55,7 @@ def interview_values(**overrides):
     values.update({
         "M00": "I've been feeling low", "M03": 14, "B03": 4,
         "B28": "I know the period but not when",
+        "B31": "YES", "SR14": "ABSENT", "B32": "UNSURE", "B33": "UNSURE",
         "D22": "2025-03", "B30": "2025-09",
         "MX01_DEP": "NO", "MX01_ACT": "NO",
         "MX02_DEP": "YES", "MX03_DEP": "YES", "MX03_ACT": "YES",
@@ -61,7 +63,7 @@ def interview_values(**overrides):
         "F08": "NO",
         "PM00": "NO",
         "PM01": "NO", "PM02": "UNSURE", "PM03": "UNSURE", "PM04": "UNSURE",
-        "PM05": "ABSENT", "PM06": "ABSENT", "PM07": "ABSENT", "PM_REVIEW": "ABSENT",
+        "PM05": "ABSENT", "PM06": "ABSENT", "PM07": "ABSENT", "PM_REVIEW": "ABSENT", "PM08":0,"PM09":"UNSURE",
         "PM_COMPARE":"RECORDED", "PM_DEP_REL":"RECORDED", "PM_ACT_REL":"RECORDED", "PM_CHRONIC_REL":"RECORDED",
         "PDD01": "NO",
         "PDD02": "UNSURE",
@@ -93,7 +95,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     "route_complete", "statuses", "missing_information", "differential"):
             self.assertEqual(actual.get(key), expected.get(key), key)
         for feature in ("anxious_distress", "mixed_features"):
-            for key, value in expected.get(feature, {}).items():
+            for key, value in (expected.get(feature) or {}).items():
                 if key != "items":  # Item evidence is also checked in consolidated specifiers.
                     self.assertEqual(actual[feature].get(key), value, f"{feature}.{key}")
         for key, criterion in expected["criteria"].items():
@@ -136,6 +138,9 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
             patch("karma.app.require_staff", return_value=doctor),
             patch("karma.app._clinician_row", return_value={"id": doctor.id, "name": doctor.name}),
             patch.object(app.state, "azure", language, create=True),
+            # Historical fixture replays exercise their saved rules and forms.
+            patch("karma.interviewer._upgrade_resumed_mood_session")
+            if mood_route_version == PMDD_EXCLUSIONS_ROUTE else nullcontext(),
         ):
             try:
                 async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
@@ -198,6 +203,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                         self.assertLess(len(seen), 200, "Interview did not terminate")
                         self.assertIn(qid, values, f"Unexpected question {qid}")
                         desired = values[qid]
+                        selections = None
                         if qid in values.get("__responses", {}):
                             reply = values["__responses"][qid]["raw"]
                         elif form:
@@ -206,6 +212,9 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                             for field in form["fields"]:
                                 if field["id"] in values.get("__form_values",{}).get(qid,{}):
                                     selections[field["id"]]=values["__form_values"][qid][field["id"]]
+                                    continue
+                                if form.get("kind") == "brief_activation_history":
+                                    selections[field["id"]] = "UNSURE"
                                     continue
                                 if field.get("scope") == "menstrual_exposure":
                                     default="None" if field.get("type")=="text" else "UNSURE" if field["id"].startswith("known_") else "NO"
@@ -244,7 +253,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                                 selections[field["id"]] = next(option["value"] for option in field["options"] if
                                     (option.get("episode_value") == desired if field["id"] == "episode" else option["value"] == chronic_value))
                             reply = serialize_form(form, selections)
-                            if form.get("kind")=="menstrual_timing" or qid in values.get("__form_values",{}):
+                            if form.get("kind") in {"menstrual_timing", "brief_activation_history"} or qid in values.get("__form_values",{}):
                                 from karma.chronic_features import parse_form_reply
                                 desired = parse_form_reply(form,reply)["normalized"]
                             if form.get("kind") == "shared_symptoms" and not form.get("base_form"):
@@ -261,10 +270,11 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                             self.assertIn(reply, body["chips"])
                         if form and form.get("kind")=="menstrual_exposure_details":
                             desired=reply
+                        input_mode = "form" if selections is not None else "chip" if reply in body["chips"] else "text"
                         trace.append(dict(id=qid, text=patient_facing_text(qid, lifetime_mania_period=session.answers.get("B27", {}).get("value") == "YES", patient_age=session.patient_age, answers=session.answers, mood_route_version=session.mood_route_version),
                                           prompt=body["assistant"], category=module["title"],
                                           options=[] if form else list(chip_options_for(qid)), selected=reply, value=desired,
-                                          feature=MVP_QUESTIONS[qid].feature,
+                                          feature=MVP_QUESTIONS[qid].feature, input_mode=input_mode, selections=selections,
                                           answer_form=deepcopy(form),
                                           scope=MVP_QUESTIONS[qid].metadata.get("episode_scope", "")))
                         response = await client.post("/api/session/message", json={
@@ -305,6 +315,14 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(progress.status_code, 200, progress.text)
                     self.assertTrue(progress.json()["complete"])
                     self.assertEqual(progress.json()["coverage_pct"], 100)
+                    final_response = {key: body["session"].get(key) for key in (
+                        "complete", "diagnosis", "patient_summary", "patient_topic", "safety_disposition", "coverage_pct",
+                    )}
+                    final_response["assistant"] = body["assistant"]
+                    if expected_demo and "final_response" in expected_demo:
+                        self.assertEqual(final_response, expected_demo["final_response"])
+                    if session.mood_route_version == CURRENT_MOOD_ROUTE:
+                        self.assertFalse(set(seen) & DEFERRED_MOOD_QUESTIONS)
                     record = await client.get(f"/api/clinician/session/{sid}/record")
                     self.assertEqual(record.status_code, 200, record.text)
                     self.assertEqual(record.json()["record"]["mvp_cds"]["primary"], expected_primary)
@@ -338,7 +356,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     saved = json.loads((Path(directory) / "notes.json").read_text())
                     self.assertIn(sid, saved["by_session"])
                     self.assertEqual(len(saved["by_session"][sid]["transcript"]), len(session.turns))
-                    return {"record_cds":record.json()["record"]["mvp_cds"],"packet":packet.json(),"questions": len(seen), "resumed": resumed, "steps": trace, "report": before_review, "reviewed_report": deepcopy(session.diagnosis_report), "patient_summary": patient_summary,"patient_view":patient_view}
+                    return {"record_cds":record.json()["record"]["mvp_cds"],"packet":packet.json(),"questions": len(seen), "resumed": resumed, "steps": trace, "report": before_review, "reviewed_report": deepcopy(session.diagnosis_report), "patient_summary": patient_summary,"patient_view":patient_view,"final_response":final_response}
             finally:
                 if sid:
                     SESSIONS.pop(sid, None)
@@ -358,6 +376,9 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
             for actual,expected in zip(trail,scenario["after"]["trail"]):
                 self.assert_demo_report(actual["report"],expected["report"])
                 self.assertEqual(actual["patient_view"],expected["patient_view"],"Patient outcome at clinician review stage")
+                if 'clinician_view' in expected:
+                    from check_published_mood_demo import stable
+                    self.assertEqual(stable(actual['clinician_view']),stable(expected['clinician_view']),"Clinician record and packet at review stage")
             self.assert_demo_report(session.diagnosis_report, scenario["after"]["report"])
         # These are historical snapshots. Replay relative windows at their own
         # assessment date, while preserving every date/criterion assertion.
@@ -369,12 +390,14 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
             patch("karma.adjustment.reference_date",return_value=reference),
             patch("karma.normalizer._end_date_reference",side_effect=lambda spec:date.fromisoformat(spec.metadata.get("end_date_reference") or reference)),
         ):
-            return await self.run_interview(values, scenario["report"]["primary"], review=review, expected_demo=scenario, mood_route_version=version)
+            return await self.run_interview(values, scenario["report"]["primary"], review=review, expected_demo=scenario,
+                                            mood_route_version=version, patient_age=scenario.get("intake", {}).get("age"),
+                                            resume_on_form=scenario.get("intake", {}).get("resume_on_form", False))
 
     async def test_all_published_demo_scenarios_match_live_http_pathway(self):
         from mood_demo_data import read_page
         data = read_page(Path(__file__).resolve().parents[2] / "public/mood-module-testing.html")
-        self.assertGreaterEqual(len(data["scenarios"]), 100)
+        self.assertTrue(50 <= len(data["client_scenarios"]) <= 100)
         from datetime import datetime
         from zoneinfo import ZoneInfo
         reference=datetime.fromisoformat(data["generated_at"]).astimezone(ZoneInfo("Asia/Kolkata")).date().isoformat()
@@ -448,8 +471,10 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
         symptoms = result["report"]["menstrual_symptoms"]
         self.assertEqual((symptoms["confirmed_count"], symptoms["core_count"], symptoms["status"]), (5,1,"met"))
         self.assertFalse(symptoms["establishes_pmdd"])
-        self.assertNotIn("PM_REVIEW", [step["id"] for step in result["steps"]])
-        for qid in ("D01", "D02", "D03", "D04", "D10", "D12", "B16", "A01_DEP"):
+        self.assertNotIn("A01_DEP", [step["id"] for step in result["steps"]])
+        review = next(step for step in result["steps"] if step["id"] == "PM_REVIEW")
+        self.assertIn("menstrual_anxiety", {field["id"] for field in review["answer_form"]["fields"]})
+        for qid in ("D01", "D02", "D03", "D04", "D10", "D12", "B16"):
             rows = [step for step in result["steps"] if step["id"] == qid]
             self.assertEqual(len(rows), 1, qid)
             self.assertEqual(rows[0]["answer_form"]["kind"], "shared_symptoms")
@@ -469,7 +494,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     B01="NO",B26="NO",PDD01="NO",D19="NO",D20="NO",F07="NONE_OR_MINIMAL",F08="NO")
                 for qid in ("D01","D02","D03","D04","D10","D11","D12","D14","D16","D17"):
                     values[qid]="ABSENT"
-                values["__menstrual"]={domain:"CYCLICAL" for domain in ("lability","energy","sleep","appetite","physical")}
+                values["__menstrual"]={domain:"CYCLICAL" for domain in ("anxiety","energy","sleep","appetite","physical")}
                 values["__menstrual_impact"]={"distress":distress}
                 values["__outside_window"]={"energy":outside}
                 result=await self.run_interview(values,"Criteria not established",resume_on_form="PM_COMPARE")
@@ -485,6 +510,10 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result["reviewed_report"]["pmdd_assessment"],p)
                 if status=="provisional_pattern_pending_confirmation":
                     self.assertEqual(result["report"]["consolidated_formulation"]["selected_focus"],"PMDD_pattern")
+                    anxiety = next(row for row in result["report"]["menstrual_symptoms"]["domains"]
+                                   if row["id"] == "anxiety")
+                    self.assertEqual(anxiety["state"], "present")
+                    self.assertEqual({item["question_id"] for item in anxiety["evidence"]}, {"PM_REVIEW"})
                     self.assertIn("provisional premenstrual",result["patient_summary"])
                     self.assertIn("not a confirmed diagnosis",result["patient_summary"])
                 self.assertNotIn("F32.81",result["patient_summary"])
@@ -741,7 +770,7 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                 if not full:
                     values.update({qid:"ABSENT" for qid in ("D02","D10","D11","D12","D14","D16","D17")})
                 result = await self.run_interview(values,"MDD" if full else "Criteria not established",
-                    patient_age=30,resume_on_form="PDD04")
+                    patient_age=30,resume_on_form="PDD04",mood_route_version=PMDD_EXCLUSIONS_ROUTE)
                 course = result["report"]["chronic_mood"]["course_assessment"]
                 self.assertEqual(course["status"],"supported")
                 self.assertEqual(course["reported_choice"],code)
@@ -778,45 +807,71 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(result["resumed"])
 
     async def test_clear_bipolar_ii(self):
-        await self.run_interview(interview_values(), "Bipolar II", "current episode depressed")
+        result = await self.run_interview(interview_values(), "Bipolar II", "current episode depressed")
+        self.assertNotIn("B31", [step["id"] for step in result["steps"]])
+
+    async def test_ambiguous_activation_timing_requires_distinct_period_clarification(self):
+        for answer, expected in (("YES", "Bipolar II"), ("NO", "Complete bipolar assessment"),
+                                 ("UNSURE", "Complete bipolar assessment")):
+            with self.subTest(answer=answer):
+                result = await self.run_interview(interview_values(B23="CURRENT", B31=answer),
+                                                  expected, resume_on_question="B31")
+                self.assertTrue(result["resumed"])
+                ids = [step["id"] for step in result["steps"]]
+                self.assertEqual(ids.count("B31"), 1)
+                self.assertNotIn("MX02_DEP", ids)
+                self.assertEqual(ids.count("SR14"), 1)
+
+    async def test_activation_evidence_conflicting_with_negative_history_preserves_mdd_hold(self):
+        for answer, expected in (("NO", "MDD"), ("YES", "MDD")):
+            with self.subTest(answer=answer):
+                values = interview_values(B01="NO", B31=answer, D03="ABSENT")
+                values["__responses"] = {"D03": {"value": "ABSENT", "raw": "Unusually high"}}
+                result = await self.run_interview(values, expected)
+                self.assertIn("B31", [step["id"] for step in result["steps"]])
 
     async def test_recurrent_mdd_course_through_live_questions(self):
         await self.run_interview(interview_values(
             B01="NO", E04="YES", E01=2, E02="YES", E03="AT_LEAST_TWO_MONTHS",
-        ), "MDD", "recurrent", expected_patient_suffix="separate qualifying depressive episodes")
+        ), "MDD", "recurrent", expected_patient_suffix="separate qualifying depressive episodes",
+            mood_route_version=PMDD_EXCLUSIONS_ROUTE)
 
     async def test_distress_without_functional_impairment_supports_mdd(self):
         await self.run_interview(interview_values(
             B01="NO", F07="NONE_OR_MINIMAL", F08="YES",
-        ), "MDD", "single episode", expected_patient_suffix="significant emotional distress")
+        ), "MDD", "Major depressive disorder", expected_patient_suffix="significant emotional distress")
 
     async def test_seasonal_and_peripartum_positive_screens_complete_without_auto_confirmation(self):
         await self.run_interview(interview_values(
             B01="NO", SEA01="YES", SEA02="YES", SEA03="YES",
             SEA04="Low periods in winter, improving in spring across several years",
             PP01="YES", PP02="POSTPARTUM", PP03="Six weeks after delivery",
-        ), "MDD", "single episode", expected_patient_suffix="one qualifying depressive episode")
+        ), "MDD", "single episode", expected_patient_suffix="one qualifying depressive episode",
+            mood_route_version=PMDD_EXCLUSIONS_ROUTE)
 
     async def test_bipolar_ii_with_mixed_features_and_anxious_distress(self):
         values = interview_values(MX01_DEP="YES", MX_B05_DEP="PRESENT", MX_B06_DEP="PRESENT",
                                   MX_B08_DEP="PRESENT", A01_DEP="PRESENT", A02_DEP="PRESENT")
-        result = await self.run_interview(values, "Bipolar II", "with mixed features, with anxious distress")
+        result = await self.run_interview(values, "Bipolar II", "with mixed features, with anxious distress",
+            mood_route_version=PMDD_EXCLUSIONS_ROUTE)
         self.assertTrue(result["resumed"])
 
     async def test_mdd_with_mixed_features(self):
         values = interview_values(B01="NO", MX01_DEP="YES", MX02_DEP="NO",
                                   MX_B05_DEP="PRESENT", MX_B06_DEP="PRESENT", MX_B08_DEP="PRESENT")
-        await self.run_interview(values, "MDD", "with mixed features")
+        await self.run_interview(values, "MDD", "with mixed features", mood_route_version=PMDD_EXCLUSIONS_ROUTE)
 
     async def test_most_recent_hypomanic_episode(self):
-        await self.run_interview(interview_values(D21="PAST", B23="PAST"), "Bipolar II", "most recent episode hypomanic")
+        result = await self.run_interview(interview_values(D21="PAST", B23="PAST"),
+                                          "Bipolar II", "most recent episode hypomanic")
+        self.assertNotIn("B31", [step["id"] for step in result["steps"]])
 
     async def test_lifetime_mania_routes_to_bipolar_i(self):
         await self.run_interview(interview_values(B26="YES", B27="YES", B03=14, B20="PRESENT"), "Bipolar I")
 
     async def test_short_activation_and_unknown_functional_change(self):
         await self.run_interview(interview_values(B03=3), "MDD")
-        await self.run_interview(interview_values(B29="UNSURE"), "Complete bipolar assessment")
+        await self.run_interview(interview_values(B29="UNSURE"), "MDD")
 
     async def test_irritable_only_threshold(self):
         values = interview_values(B05="ABSENT", B16="PRESENT", B06="PRESENT", B02="PRESENT",
@@ -860,9 +915,145 @@ class LivePathwayApiTests(unittest.IsolatedAsyncioTestCase):
             })
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json()["assessment"]["primary"], "Bipolar II")
-        await self.run_interview(values, "Psychosis review", review=review)
+        result = await self.run_interview(values, "Bipolar II", review=review)
+        for output in (result["report"], result["record_cds"], result["packet"]):
+            self.assertTrue(output["psychosis_timing"]["requires_clinician_review"])
+            self.assertFalse(output["psychosis_timing"]["blocks_bipolar_ii"])
 
     async def test_late_current_safety_risk_uses_urgent_stop(self):
         values = interview_values(D21="PAST", B23="CURRENT", MX01_ACT="YES",
                                   MX_D18_ACT="PRESENT", SR13="ABSENT")
-        await self.run_interview(values, "Safety urgent")
+        await self.run_interview(values, "Safety urgent", mood_route_version=PMDD_EXCLUSIONS_ROUTE)
+
+    async def test_core_safety_question_uses_urgent_stop_on_primary_diagnosis_route(self):
+        result = await self.run_interview(interview_values(D18="PRESENT", SR13="ABSENT"), "Safety urgent")
+        ids = [step["id"] for step in result["steps"]]
+        self.assertIn("SR13", ids)
+        self.assertNotIn("B26", ids)
+
+    async def test_current_activation_safety_uses_urgent_stop_after_historical_depression(self):
+        values = interview_values(D21="PAST", B23="CURRENT", SR14="PRESENT", SR13="ABSENT")
+        result = await self.run_interview(values, "Safety urgent", resume_on_question="SR14")
+        self.assertTrue(result["resumed"])
+        ids = [step["id"] for step in result["steps"]]
+        self.assertEqual(ids[ids.index("SR14") + 1], "SR02")
+        self.assertEqual(ids[-1], "SR13")
+        self.assertNotIn("MX_D18_ACT", ids)
+        self.assertEqual(result["report"]["assessment_status"], "SAFETY_URGENT")
+        for output in (result["report"], result["record_cds"], result["packet"]):
+            self.assertEqual(output["diagnosis_label"], "Safety urgent")
+            self.assertTrue(output["consolidated_formulation"]["safety_priority"])
+
+
+class MoodRouteResumeApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_resume_upgrades_open_intakes_and_preserves_completed_records(self):
+        from tests.test_mdd_course import mdd_session
+
+        patient = SimpleNamespace(id="resume-patient", role="patient", name="Patient")
+        doctor = SimpleNamespace(id="resume-doctor", role="clinician", name="Doctor")
+        pending = mdd_session(E04="NO", MX01_DEP="YES", MX02_DEP="YES", A01_DEP="PRESENT", A02_DEP="PRESENT")
+        pending.answers.pop("SEA01")
+        closing = mdd_session(E04="NO")
+        closing.answers.pop("SEA01")
+        safety = mdd_session(E04="NO", MX_D18_ACT="PRESENT", SR02="ABSENT")
+        safety.safety_only = True
+        safety.safety_triggered = True
+        safety.safety_flags = ["safety_triggered", "suicidality"]
+        safety.safety_trigger_qid = "MX_D18_ACT"
+        safety.safety_trigger_evidence = "Earlier answer opened the safety ladder."
+        completed = mdd_session(E04="NO", A01_DEP="PRESENT", A02_DEP="PRESENT")
+        completed.complete = True
+        completed.finalize_diagnosis()
+
+        with (TemporaryDirectory() as directory,
+              patch("karma.notes.STORE", Path(directory) / "notes.json"),
+              patch("karma.notes._use_file_store", return_value=True),
+              patch("karma.db.db_available", return_value=False),
+              patch("karma.app._optional_user", return_value=patient),
+              patch("karma.app.require_staff", return_value=doctor),
+              patch.object(app.state, "azure", OfflineLanguageClient(), create=True)):
+            saved = {}
+            for session, qid in ((pending, "SEA01"), (closing, "SEA01"), (safety, "SR03"), (completed, None)):
+                session.patient_user_id = patient.id
+                session.assigned_to = doctor.id
+                session.current_qid = qid
+                session.turns = [Turn(role="user", text="Earlier synthetic answer.", qid="M00"),
+                                 Turn(role="assistant", text=patient_facing_text(qid) if qid else "Interview complete.", qid=qid)]
+                session.record_question_shown(qid)
+                self.addCleanup(SESSIONS.pop, session.id, None)
+                self.addCleanup(RECORD_CACHE.pop, session.id, None)
+                saved[session.id] = deepcopy(refresh_and_save(session, require_persistence=True))
+
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                with patch("karma.notes.refresh_and_save", side_effect=RuntimeError("storage unavailable")):
+                    failed = await client.post("/api/session/start", json={"session_id": pending.id})
+                self.assertEqual(failed.status_code, 503)
+                self.assertEqual(SESSIONS[pending.id].mood_route_version, PMDD_EXCLUSIONS_ROUTE)
+                self.assertEqual(SESSIONS[pending.id].current_qid, "SEA01")
+
+                resumed = await client.post("/api/session/start", json={"session_id": pending.id})
+                self.assertEqual(resumed.status_code, 200, resumed.text)
+                migrated = SESSIONS.pop(pending.id)
+                self.assertEqual(migrated.mood_route_version, CURRENT_MOOD_ROUTE)
+                self.assertEqual(migrated.current_qid, "B31")
+                self.assertEqual(resumed.json()["assistant"], patient_facing_text("B31"))
+                self.assertEqual(migrated.answers, saved[pending.id]["answers"])
+                self.assertEqual(resumed.json()["turns"][:2], [{"role": t.role, "text": t.text} for t in pending.turns])
+                repeated = await client.post("/api/session/start", json={"session_id": pending.id})
+                self.assertEqual(repeated.json()["turns"], resumed.json()["turns"])
+
+                reviewed = await client.post("/api/session/message", json={"session_id": pending.id, "text": "No"})
+                self.assertEqual(reviewed.status_code, 200, reviewed.text)
+                self.assertEqual(reviewed.json()["session"]["diagnosis"], "MDD")
+                self.assertNotIn("anxious distress", reviewed.json()["session"]["patient_summary"].lower())
+                record = await client.get(f"/api/clinician/session/{pending.id}/record")
+                packet = await client.get(f"/api/clinician/session/{pending.id}/packet.json")
+                self.assertEqual(record.status_code, 200, record.text)
+                self.assertEqual(packet.status_code, 200, packet.text)
+                cds = record.json()["record"]["mvp_cds"]
+                for output in (cds, packet.json()):
+                    self.assertEqual(output["diagnosis_label"], "Major depressive disorder, single episode")
+                    self.assertEqual(output["course_assessment"]["course"], "single_episode")
+                    self.assertTrue(output["episode_exclusions"]["assessed_depression"]["cleared"])
+                    for key in ("context_specifiers", "specifiers", "mixed_features", "anxious_distress"):
+                        self.assertIsNone(output[key])
+                    self.assertFalse(any("specifier" in text.lower() for text in output["missing_information"]))
+                archived = next(row for row in cds["interview_trail"] if row["question_id"] == "SEA01")
+                self.assertFalse(archived["pending"])
+                self.assertNotIn("MX02_DEP", {row["id"] for row in packet.json()["full_answer_table"]})
+                self.assertTrue(any(turn["text"] == patient_facing_text("SEA01") for turn in packet.json()["transcript"]))
+                markdown = await client.get(f"/api/clinician/session/{pending.id}/packet.md")
+                self.assertEqual(markdown.status_code, 200, markdown.text)
+                self.assertIn("Major depressive disorder", markdown.text)
+                self.assertNotIn("## Anxious distress", markdown.text)
+                self.assertNotIn("PDD_specific_specifiers", markdown.text)
+                for endpoint in ("mdd-context-specifier-review", "bipolar-remission-review", "psychosis-congruence"):
+                    response = await client.post(f"/api/clinician/session/{pending.id}/{endpoint}", json={})
+                    self.assertEqual(response.status_code, 409, response.text)
+
+                closed = await client.post("/api/session/start", json={"session_id": closing.id})
+                self.assertEqual(closed.status_code, 200, closed.text)
+                self.assertTrue(closed.json()["done"])
+                self.assertEqual(closed.json()["session"]["diagnosis"], "MDD")
+                self.assertEqual(closed.json()["chips"], [])
+                self.assertTrue(closed.json()["session"]["patient_summary"])
+                self.assertEqual(SESSIONS[closing.id].mood_route_version, CURRENT_MOOD_ROUTE)
+
+                resumed_safety = await client.post("/api/session/start", json={"session_id": safety.id})
+                self.assertEqual(resumed_safety.status_code, 200, resumed_safety.text)
+                active = SESSIONS[safety.id]
+                self.assertEqual(active.mood_route_version, CURRENT_MOOD_ROUTE)
+                self.assertEqual(active.current_qid, "SR03")
+                self.assertTrue(active.safety_only)
+                self.assertEqual(active.safety_flags, safety.safety_flags)
+                self.assertEqual(active.safety_trigger_evidence, safety.safety_trigger_evidence)
+                self.assertEqual(active.answers, saved[safety.id]["answers"])
+                self.assertEqual(len(resumed_safety.json()["turns"]), 2)
+
+                finished = await client.post("/api/session/start", json={"session_id": completed.id})
+                self.assertEqual(finished.status_code, 200, finished.text)
+                self.assertTrue(finished.json()["already_complete"])
+                self.assertEqual(SESSIONS[completed.id].mood_route_version, PMDD_EXCLUSIONS_ROUTE)
+                old_packet = await client.get(f"/api/clinician/session/{completed.id}/packet.json")
+                self.assertEqual(old_packet.status_code, 200, old_packet.text)
+                self.assertIn("anxious distress", old_packet.json()["diagnosis_label"])

@@ -75,6 +75,29 @@ class PddResultTests(unittest.TestCase):
         self.assertEqual({r["state"] for r in pdd["deferred_assessments"]},{"not_assessed"})
         self.assertNotIn("PDD",report["diagnosis_label"])
 
+    def test_primary_route_can_reach_candidate_without_course_subtype(self):
+        s = course_session(False)
+        s.mood_route_version = CURRENT_MOOD_ROUTE
+        for qid, values in (("D03", {"energy": "PRESENT"}), ("D04", {"sleep": "PRESENT"}),
+                            ("D10", {}), ("D12", {}), ("D14", {})):
+            answer_shared(s, qid, "PRESENT" if values else "ABSENT", **values)
+        s.store_normalized_answer("PDD03", normalized="UP_TO_TWO_MONTHS", raw="Two months or less")
+        answer_impact(s, "F07", "CLEAR_BUT_MANAGEABLE", "MAJOR_DISRUPTION")
+        answer_impact(s, "F08", "NO", "NO")
+        pdd = s.mood_assessment()["pdd_assessment"]
+        self.assertTrue(pdd["core_criteria_met"])
+        self.assertEqual(pdd["status"], "candidate_requires_clinician_review")
+        self.assertEqual(pdd["course_pattern"]["status"], "unresolved")
+        self.assertFalse(pdd["diagnosis_confirmed"])
+        self.assertIn("PDD04", s.required_ids())
+        self.assertTrue(any("PDD04" in text for text in pdd["missing_information"]))
+        states = {row["id"]: row["state"] for row in pdd["criteria"]}
+        self.assertEqual(states["causal_exclusions"], "unresolved")
+        self.assertEqual(states["psychosis_exclusion"], "unresolved")
+        for qid, value in (("P01", "PRESENT"), ("P02", "NO"), ("P03", "YES"), ("P05", 14)):
+            s.store_normalized_answer(qid, normalized=value)
+        self.assertEqual(s.mood_assessment()["pdd_assessment"]["status"], "alternative_pathway_review")
+
     def test_complete_interview_does_not_clear_unknown_pdd_findings(self):
         s = course_session(False)
         s.store_normalized_answer("PDD03",normalized="UNSURE",raw="Not sure")
@@ -225,6 +248,7 @@ class AdjustmentTests(unittest.TestCase):
 
     def test_reload_pending_form_and_long_evidence_survive_packet_and_cds(self):
         s = stressor_session()
+        s.mood_route_version = CURRENT_MOOD_ROUTE
         text = answer_stressor(s,"ST02",**onset_values(stressor="Job loss and ongoing financial consequences "*20))
         s.store_normalized_answer("ST03",normalized="NO",raw="No")
         s.current_qid = "ST04"

@@ -358,6 +358,15 @@ INVENTORY: list[Item] = [
         scale="QIDS",
         scale_domain="Suicidal thoughts",
     ),
+    Item(
+        id="SR14",
+        text=("During this current high-energy or irritable period, have you had thoughts of "
+              "death, suicide, or hurting yourself, made a suicide plan, or attempted suicide?"),
+        section="safety",
+        criterion="Current safety during activation, separate from the assessed depressive period",
+        gate=True,
+        safety=True,
+    ),
     # -- SECTION H - Depressive Episode Duration ------------------------
     Item(
         id="D19",
@@ -400,6 +409,13 @@ INVENTORY: list[Item] = [
         ),
         options=("yes", "maybe", "unsure", "no"),
         gate=True,
+    ),
+    Item(
+        id="B31",
+        text=("Have you ever had a distinct stretch of unusually high energy or activity and "
+              "an unusually high or irritable mood outside the low-mood period or periods you've described?"),
+        section="bipolar",
+        criterion="Clarify whether the selected or suspected activation occurred independently of depression",
     ),
     Item(
         id="B02",
@@ -688,6 +704,18 @@ INVENTORY: list[Item] = [
         section="bipolar",
         criterion="Other unassessed activation periods prevent an unsupported lifetime-negative conclusion",
         options=("yes", "no", "unsure"),
+    ),
+    Item(
+        id="B32",
+        text="Thinking about the most significant other similar period, how many consecutive days did it last? If you cannot identify one or estimate its length, choose Not sure.",
+        section="bipolar",
+        criterion="Duration of a separate activation period; do not combine with the assessed period",
+    ),
+    Item(
+        id="B33",
+        text="During that same other period, was there a clear change from your usual self, serious disruption, hospital admission or psychotic experiences? Record each separately.",
+        section="bipolar",
+        criterion="Brief historical mania boundary review; cannot establish a full manic episode",
     ),
     Item(
         id="B26",
@@ -1904,6 +1932,8 @@ INVENTORY: list[Item] = [
         section="course",
         criterion="Chronic mood frequency only; does not establish PDD duration or diagnosis",
     ),
+    Item(id="PM08", text="How many menstrual cycles have you tracked with daily symptom ratings throughout each cycle? This means recording symptoms day by day, rather than recalling them afterward.", section="course", criterion="Patient-reported prospective tracking coverage; not clinician-confirmed symptomatic cycles"),
+    Item(id="PM09", text="Did those daily records show symptoms before your period, improvement after it began, and minimal symptoms afterward in at least two symptomatic cycles? Choose Not sure if the records have not been reviewed or the pattern is unclear.", section="course", criterion="Patient report of a recorded cyclical pattern; clinician review of ratings remains required"),
     Item(id="AGE01",text="How old are you in completed years? This helps us use the appropriate questions and duration requirements. You can enter your age or say you are not sure.",section="entry",criterion="Age at assessment; unknown age is not an adult default"),
     Item(
         id="PDD02",

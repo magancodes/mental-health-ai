@@ -17,6 +17,8 @@ from typing import Any
 from karma.mood_mvp_questions import (
     BIPOLAR_ORDER,
     LEGACY_MOOD_ROUTE,
+    PRIMARY_DIAGNOSIS_ROUTE,
+    DEFERRED_MOOD_QUESTIONS,
     EPISODE_REVIEW_ROUTES,
     SCOPED_RULE_OUT_QUESTIONS,
     ANXIOUS_QUESTIONS,
@@ -105,6 +107,7 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
             "SR11",
             "SR12",
             "SR13",
+            "SR14",
         ],
     },
     {
@@ -135,7 +138,7 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         ),
         "points": 20,
         "size": "square",
-        "qids": ["B26", "B27", "B28", "B01", "B03", "B23", "B04", "B29", "D22", "B30", "E04", "E01", "E02", "E03", "SEA01", "SEA02", "SEA03", "SEA04"],
+        "qids": ["B26", "B27", "B28", "B01", "B03", "B23", "B04", "B29", "B31", "D22", "B30", "E04", "E01", "E02", "E03", "SEA01", "SEA02", "SEA03", "SEA04"],
     },
     {
         "id": "energy",
@@ -165,7 +168,7 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         ),
         "points": 25,
         "size": "square",
-        "qids": ["B13", "B20", "B21", "B22", "B25", "P01", "P02", "P03", "P05", "P06"],
+        "qids": ["B13", "B20", "B21", "B22", "B25", "B32", "B33", "P01", "P02", "P03", "P05", "P06"],
     },
     {
         "id": "menstrual",
@@ -174,7 +177,7 @@ _PATIENT_MODULES: list[dict[str, Any]] = [
         "demy": "If you have menstrual periods, we’ll ask whether your symptoms change around them.",
         "points": 15,
         "size": "square",
-        "qids": ["PM00", "PM01", "PM02", "PM03", "PM04", "PM05", "PM06", "PM07", "PM_REVIEW", "PM_COMPARE", "PM_DEP_REL", "PM_ACT_REL", "PM_CHRONIC_REL"],
+        "qids": ["PM00", "PM01", "PM02", "PM03", "PM04", "PM05", "PM06", "PM07", "PM_REVIEW", "PM_COMPARE", "PM_DEP_REL", "PM_ACT_REL", "PM_CHRONIC_REL", "PM08", "PM09"],
     },
     {
         "id": "health",
@@ -488,7 +491,7 @@ def _compact_answers(session: Session) -> dict[str, Any]:
         if a.get("asked"):
             row["asked"] = str(a.get("asked")) if qid in {"PDD04","ST01","ST02","ST03","ST04"} or a.get("menstrual_symptoms") or a.get("menstrual_impact") or a.get("menstrual_comparison") or a.get("menstrual_exposure") else str(a.get("asked"))[:400]
         if a.get("evidence"):
-            row["evidence"] = str(a.get("evidence")) if a.get("menstrual_exposure") else str(a.get("evidence"))[:400]
+            row["evidence"] = str(a.get("evidence")) if a.get("menstrual_exposure") or a.get("menstrual_comparison") else str(a.get("evidence"))[:400]
         if a.get("raw"):
             row["raw"] = str(a.get("raw"))[:400]
         if a.get("source"):
@@ -652,6 +655,7 @@ def progress_payload(session: Session) -> dict[str, Any]:
         qid
         for qid, a in session.answers.items()
         if qid not in required and a.get("value") not in _EMPTY
+        and not (session.mood_route_version == PRIMARY_DIAGNOSIS_ROUTE and qid in DEFERRED_MOOD_QUESTIONS)
     ]
     for qid in extra[:6]:
         covered.append({"id": qid, "label": _label(qid), "value": str(session.answers[qid].get("value"))[:80]})
@@ -907,6 +911,11 @@ def _patient_provisional(session: Session) -> dict[str, str]:
             "Depressive symptoms",
             "Based on what you shared, our provisional clinical impression is major depressive disorder.",
         ),
+        "PDD": (
+            "Persistent depressive disorder",
+            "Your answers support a provisional diagnosis of persistent depressive disorder (dysthymia), awaiting your clinician’s validation.",
+        ),
+        "PMDD": ("Premenstrual dysphoric disorder", "Your assessment supports provisional premenstrual dysphoric disorder, awaiting clinician validation."),
         "Bipolar I": (
             "Bipolar I screening",
             "Based on what you shared, our provisional clinical impression is bipolar I disorder.",
@@ -957,6 +966,15 @@ def _patient_provisional(session: Session) -> dict[str, str]:
     }
     if key in mapping:
         short, sentence = mapping[key]
+        if key == "PDD":
+            pdd_course = (report.get("pdd_assessment") or {}).get("course_pattern") or {}
+            if pdd_course.get("status") == "supported":
+                sentence += " The longer-term course reported is: " + pdd_course["label"].lower() + "."
+            elif pdd_course.get("applicable"):
+                sentence += " The pattern of full depressive episodes over time still needs clarification."
+            if (report.get("criteria") or {}).get("major_depressive_episode", {}).get("symptom_met"):
+                timing = (report.get("episode_context") or {}).get("depression_timing")
+                sentence += " The assessment also supports a " + ("current" if timing == "current" else "historical" if timing == "historical" else "separately assessed") + " major depressive episode."
         if key == "Criteria not established" and report.get("depressive_period_explanation"):
             sentence = report["depressive_period_explanation"]
         if key == "Bipolar I":
@@ -981,14 +999,22 @@ def _patient_provisional(session: Session) -> dict[str, str]:
                 sentence += " You also described anxiety during that past period."
             if (report.get("mixed_features") or {}).get("status") == "supported":
                 sentence += " That past period also included unusually activated symptoms."
-        if historical_mdd and (report.get("psychotic_features") or {}).get("status") == "supported":
+        psychosis = report.get("psychosis_timing") or {}
+        depression_psychosis = (report.get("psychotic_features") or {}).get("status") == "supported" or (
+            session.mood_route_version == PRIMARY_DIAGNOSIS_ROUTE
+            and psychosis.get("during_depression_state") == "PRESENT"
+            and psychosis.get("competing_explanation_status") == "cleared"
+        )
+        if historical_mdd and depression_psychosis:
             sentence += " The past period assessed included unusual experiences that your clinician should review with you."
-        elif key == "MDD" and (report.get("psychotic_features") or {}).get("status") == "supported":
+        elif key == "MDD" and depression_psychosis:
             sentence = "Our provisional assessment suggests major depressive disorder, accompanied by unusual experiences during the low-mood period assessed. Your clinician will review these findings with you."
         if (report or {}).get("psychosis_timing", {}).get("outside_mood_state") == "present":
             sentence += " Experiences outside mood changes also need your clinician’s review."
         if (report or {}).get("assessment_status") == "PROVISIONAL_WITH_UNRESOLVED_EXCLUSIONS":
             sentence += " Some possible contributors or unusual-experience timing questions still need your clinician’s review."
+        if key == "MDD" and report.get("bipolar_exclusion_unresolved"):
+            sentence += " Your history of high-energy periods still needs clarification; the provisional diagnosis may change after review."
         if key == "MDD" and report.get("course_assessment"):
             course = report.get("course")
             sentence += {
@@ -1010,7 +1036,9 @@ def _patient_provisional(session: Session) -> dict[str, str]:
         if (report.get("adjustment_assessment") or {}).get("status") == "possible_adjustment_requires_clinician_review":
             sentence += " Your clinician will also review how these symptoms relate to the stressful circumstances you described."
         pmdd=report.get("pmdd_assessment") or {}
-        if pmdd.get("applicable"):
+        if key == "PMDD":
+            sentence = pmdd["patient_message"]
+        elif pmdd.get("applicable"):
             if key in {"None","Criteria not established","Incomplete assessment"} and pmdd.get("retrospective_pattern_supported"):
                 short="Premenstrual pattern review"
                 sentence=pmdd["patient_message"]
@@ -1066,10 +1094,10 @@ _PATIENT_JOURNAL_SCHEMA = 1
 def _narrative_fingerprint(session: Session) -> str:
     """Invalidate prose when its evidence, review, safety or addressee changes."""
     from karma.causality import evidence_hash
-    from karma.mood_rules import ASSESSMENT_VERSION
+    from karma.mood_rules import assessment_version_for_route
 
     snapshot = {
-        "assessment_version": ASSESSMENT_VERSION,
+        "assessment_version": assessment_version_for_route(session.mood_route_version),
         "evidence": evidence_hash(session.answers),
         "reviews": session.causality_reviews,
         "safety_flags": sorted(session.safety_flags),
@@ -1136,7 +1164,8 @@ def build_patient_journal_fallback(session: Session, *, opening: str | None = No
         required.append("Unusual experiences were reported in the selected high-energy period.")
         if _answer_token(session, "B23") != "CURRENT":
             required.append("This does not establish unusual experiences happening now.")
-    if _answer_token(session, "B25") in {"YES", "UNSURE"}:
+    if _answer_token(session, "B25") in {"YES", "UNSURE"} and (
+        ((report.get("mania_review") or {}).get("brief_other_period_history") or {}).get("status") != "negative_boundary_screen"):
         required.append("Other possible high-energy periods still need review.")
 
     bits: list[str] = []
@@ -1379,7 +1408,10 @@ Hard rules:
   period-specific findings remain unknown; do not combine different periods.
 - Preserve assessment_status and missing_information. Exposure is not likely causation.
 - PDD and adjustment_assessment are separate evidence/review blocks. A PDD
-  candidate is not a confirmed diagnosis; interview completion is not diagnostic
+  candidate is not a provisional diagnosis. provisional_diagnosis with primary PDD
+  names supported persistent depressive disorder awaiting clinician validation.
+  Preserve the separate episode_diagnosis and PDD course_pattern without treating
+  course alone as proof of PDD. Interview completion is not diagnostic
   validation. Point 7 fields remain not assessed. An adjustment consideration
   never overrides an established episode diagnosis or resolves competing
   explanations, grief or trauma without clinician review. Do not invent codes.
@@ -1401,10 +1433,17 @@ Hard rules:
   When episode_exclusions is provided, describe each period using its own findings.
   P06 records psychosis during the depressive period. The effective psychosis_timing
   view includes explicit clinician findings while original patient answers remain
-  available. A clinician-confirmed competing psychotic explanation holds the MDD
-  formulation; Bipolar II also requires the existing psychosis review to clear.
-  psychotic_features applies to the assessed depressive episode only. P04 is
-  clinician-rated mood congruence, distinct from PSYCHOSIS_COMPETING_EXPLANATION.
+  available. Respect psychosis_timing.blocks_mdd: on the live primary route,
+  psychosis reviews preserve provisional MDD while retaining the competing
+  explanation, clinician determination and need for diagnostic reconsideration.
+  Clinician validation can confirm, correct or reject that provisional result.
+  Older routes may hold MDD. Respect psychosis_timing.blocks_bipolar_ii: on the live primary
+  route, pending or inconclusive psychosis review preserves supported provisional
+  Bipolar II with the competing explanation visible. A clinician-confirmed better
+  psychotic explanation requires reconsideration. Older routes may require clearance.
+  psychotic_features applies to the assessed depressive episode only. Discuss P04
+  only when mood_congruence is available in psychosis_timing. P04 is clinician-rated
+  mood congruence, distinct from PSYCHOSIS_COMPETING_EXPLANATION.
   Unknown congruence is not an absent psychotic feature. Never infer current
   depressive psychosis from lifetime or activation-only experiences.
 - context_specifiers contains seasonal/peripartum screens and clinical reviews.
@@ -1414,6 +1453,11 @@ Hard rules:
 - specifiers is the consolidated MDD-only view of the existing assessments.
   Respect its episode_scope, temporal_status and supported/unresolved separation.
   Do not turn a routing hint or a held formulation into a supported MDD specifier.
+  For mood_primary_diagnosis_v1, limit the formulation to primary diagnoses,
+  episode timing, MDD single/recurrent course, safety findings and diagnostic
+  exclusions. Unknown bipolar or causal exclusions remain unresolved even when
+  MDD is provisionally retained. Report supported PDD course patterns separately.
+  Omit other specifier and remission recommendations.
 - severity_findings preserve present/absent/uncertain/not_assessed per question.
   Legacy boolean flags mean confirmed presence only. False never proves absence;
   uncertain or unassessed severity cannot establish hypomania or exclude mania.
@@ -1440,7 +1484,11 @@ Hard rules:
 - Do NOT repeat still_missing content inside sections (no "What is still missing" /
   "What still blocks" section). Gaps belong only in the still_missing array.
 - Deduplicate: one bullet per clinical gap (do not paraphrase the same F07 / MEDC01 / MDE gap twice).
-- For provisional MDD / Bipolar I / Bipolar II, keep every provided clinical gap.
+- For provisional MDD / PDD / PMDD / Bipolar I / Bipolar II, keep every provided clinical gap.
+  PMDD prospective_support separates patient reports from clinician-reviewed daily
+  records. Only prospectively_confirmed=true supports the prospective criterion;
+  final clinician validation is separate. A count or retrospective recall alone
+  never confirms the pattern. Preserve stale, insufficient and negative reviews.
   A provisional label or completed route does not mean exclusions or all periods
   were fully assessed. An empty missing list is appropriate only if none exist.
 
@@ -1586,7 +1634,7 @@ def _still_missing_items(ctx: dict[str, Any]) -> list[str]:
         "Bipolar I longitudinal",
     }:
         # Preserve explicit timing/history limitations with provisional labels.
-        if primary in {"MDD", "Bipolar I", "Bipolar II"}:
+        if primary in {"MDD", "PDD", "PMDD", "Bipolar I", "Bipolar II"}:
             return _dedupe_still_missing(list(ctx.get("unresolved") or []))
 
     out: list[str] = []
@@ -1718,6 +1766,7 @@ def _cds_rationale_context(session: Session) -> dict[str, Any]:
     cds = build_clinician_cds(
         session.answers,
         patient_age=session.patient_age,
+        safety_disposition=session.safety_disposition,
         mood_route_version=session.mood_route_version,
         causality_reviews=session.causality_reviews,
         safety_trigger={
@@ -1766,13 +1815,17 @@ def _cds_rationale_context(session: Session) -> dict[str, Any]:
             }
         )
 
+    primary_diagnosis_only = session.mood_route_version == PRIMARY_DIAGNOSIS_ROUTE
+    turns = ([t for t in session.turns if t.qid not in DEFERRED_MOOD_QUESTIONS]
+             if primary_diagnosis_only else session.turns)
     transcript_bits: list[str] = []
-    for t in session.turns[-12:]:
+    for t in turns[-12:]:
         text = (t.text or "").strip()
         if text:
             transcript_bits.append(f"{t.role}: {text[:160]}")
 
     return {
+        "mood_route_version": session.mood_route_version,
         "primary": cds.get("primary") or session.diagnosis,
         "direction": cds.get("direction"),
         "engine_result": cds.get("engine_result") or (report or {}).get("engine_result"),
@@ -1780,6 +1833,7 @@ def _cds_rationale_context(session: Session) -> dict[str, Any]:
         "current_state": cds.get("current_state"),
         "episode_context": cds.get("episode_context") or {},
         "episode_classification": cds.get("episode_classification"),
+        "episode_diagnosis": cds.get("episode_diagnosis"),
         "course": cds.get("course"),
         "course_assessment": cds.get("course_assessment"),
         "menstrual_exclusions": cds.get("menstrual_exclusions"),
@@ -2445,13 +2499,13 @@ def _incomplete_patient_card(coverage_pct: float | int | None) -> tuple[str, str
 
 def patient_journal_fields(session: Session | None = None, row: dict[str, Any] | None = None) -> tuple[str, str]:
     """Topic + body for the patient home / journal UI."""
-    from karma.mood_rules import ASSESSMENT_VERSION
+    from karma.mood_rules import assessment_version_for_route
 
     if session is not None:
         # Incomplete intakes: progress only — never a provisional diagnosis.
         if not session.complete:
             return _incomplete_patient_card(session.coverage_pct())
-        if session.answers and (session.diagnosis_report or {}).get("assessment_version") != ASSESSMENT_VERSION:
+        if session.answers and (session.diagnosis_report or {}).get("assessment_version") != assessment_version_for_route(session.mood_route_version):
             session.patient_summary = ""
             session.patient_topic = ""
             session.finalize_diagnosis()
@@ -3146,8 +3200,8 @@ def session_from_record(row: dict[str, Any]) -> Session:
     s.assigned_name = row.get("assigned_name")
     s.patient_user_id = row.get("patient_user_id")
     s.patient_name = row.get("patient_name")
-    s.current_qid = row.get("current_qid")
     meta = row.get("clinician_meta") if isinstance(row.get("clinician_meta"), dict) else {}
+    s.current_qid = row.get("current_qid", meta.get("current_qid"))
     s.mood_route_version = meta.get("mood_route_version") or LEGACY_MOOD_ROUTE
     raw_asked = row.get("asked_order") or meta.get("asked_order") or []
     if isinstance(raw_asked, list):
@@ -3208,10 +3262,10 @@ def session_from_record(row: dict[str, Any]) -> Session:
             s.update_clinical_state()
         except Exception:
             pass
-    from karma.mood_rules import ASSESSMENT_VERSION
+    from karma.mood_rules import assessment_version_for_route
     if s.complete and s.answers and (
         not s.diagnosis or s.diagnosis == "None"
-        or (s.diagnosis_report or {}).get("assessment_version") != ASSESSMENT_VERSION
+        or (s.diagnosis_report or {}).get("assessment_version") != assessment_version_for_route(s.mood_route_version)
     ):
         # A versioned rules upgrade also invalidates the narratives derived
         # from the previous result, including already-saved patient cards.

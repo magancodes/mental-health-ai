@@ -12,14 +12,14 @@ from karma.app import app, RECORD_CACHE
 from karma.causality import evidence_hash
 from karma.clinical import cds_from_session
 from karma.mood_rules import mde_gate_criteria, features_from_answers
-from karma.mood_mvp_questions import CURRENT_MOOD_ROUTE, MDD_CONTEXT_ROUTE, get_question_spec
+from karma.mood_mvp_questions import MDD_CONTEXT_ROUTE, PMDD_EXCLUSIONS_ROUTE, get_question_spec
 from karma.normalizer import normalize_answer, parse_normalize_payload
 from karma.notes import _patient_provisional, _record, session_from_record
 from karma.session import Session
 
 
 def mania_session(**overrides):
-    s=Session(mood_route_version=CURRENT_MOOD_ROUTE, assigned_to='doctor')
+    s=Session(mood_route_version=PMDD_EXCLUSIONS_ROUTE, assigned_to='doctor')
     values={**base_values(), 'B26':'YES','B03':14,'B20':'PRESENT','B23':'PAST','D01':'ABSENT','D02':'ABSENT',**overrides}
     for q,v in values.items():
         if not q.startswith(('__','SR')) and v is not None:

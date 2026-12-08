@@ -13,6 +13,10 @@ def add_menstrual_cases(add):
     def case(name,story,**overrides):
         add('PMDD · '+name,story,{**deepcopy(base),**overrides})
     case('provisional pattern','Five qualifying domains, including one core affective domain, exact timing and distress. No prospective evidence is supplied; the result must remain provisional.')
+    case('one tracked cycle','One recorded cycle is reported. The second tracking question is skipped and prospective confirmation remains pending.',PM08=1)
+    case('two tracked cycles pending record review','Two or more cycles and a cyclical pattern are reported by the patient. Those answers alone cannot establish prospective confirmation.',PM08=2,PM09='YES')
+    case('menstrual anxiety in focused review','Menstrual anxiety is entered in PM_REVIEW and supplies the only core domain. The broader PMDD result remains provisional.',
+         __menstrual={domain:'CYCLICAL' for domain in ('anxiety','energy','sleep','appetite','physical')})
     case('applicability uncertain','Uncertain applicability opens clarification; it does not become confirmed applicability.',PM00='UNSURE')
     case('not applicable','Negative initial applicability skips the menstrual branch.',PM00='NO')
     for qid,item in ITEMS.items():

@@ -183,6 +183,9 @@ class MenstrualExclusionTests(unittest.TestCase):
         for _ in range(40):
             q=s.next_question_id()
             if q is None:break
+            if q == 'PM08':
+                s.store_normalized_answer(q, normalized='UNSURE', raw='Not sure', evidence='Not sure')
+                continue
             self.assertTrue(q.endswith('_PM'),q)
             answer(s,q,'UNSURE')
         self.assertIsNone(s.next_question_id())

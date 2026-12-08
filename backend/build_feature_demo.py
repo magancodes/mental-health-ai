@@ -4,7 +4,7 @@ The CLI verifies the published artifact through isolated production HTTP handler
 The build() helper alone creates an unverified seed for that verification step.
 """
 from karma.mood_mvp_questions import (
-    CURRENT_MOOD_ROUTE, MIXED_SYMPTOMS, MVP_QUESTIONS,
+    CURRENT_MOOD_ROUTE, DEFERRED_MOOD_QUESTIONS, MIXED_SYMPTOMS, MVP_QUESTIONS,
     chip_options_for, patient_facing_text,
 )
 from karma.notes import module_spec_for_qid
@@ -24,6 +24,7 @@ def base_values():
                   PP02="POSTPARTUM", PP03="Six weeks after delivery",
                   P02="NO", P03="NO", P05=14, P06="ABSENT",
                   SR13="PRESENT", REM01="UNSURE", REM02="UNSURE")
+    values.update(B31="YES", SR14="ABSENT", B32="UNSURE", B33="UNSURE", PM08=0, PM09="UNSURE")
     for qid in ("SR02", "SR03", "SR04", "SR05", "SR06", "SR07", "SR08", "SR10", "SR11", "SR12"):
         values[qid] = "ABSENT"
     for qid in ("D01", "D02", "D03", "D04", "D10", "D12", "D14", "B05", "B07", "B02", "B06", "B08", "B09"):
@@ -45,6 +46,14 @@ def base_values():
 
 
 def explanation(qid):
+    if qid == "PM08":
+        return "Records cycles tracked using daily symptom ratings. Zero, one or an uncertain count skips the second patient tracking question. A cycle count alone does not confirm PMDD."
+    if qid == "PM09":
+        return "Records the patient's account of the daily-record pattern in at least two symptomatic cycles. Qualified review of the actual records and the other PMDD criteria are still required."
+    if qid == "B31":
+        return "Clarifies whether activation occurred outside depression when the core history is uncertain or conflicting."
+    if qid == "SR14":
+        return "Checks safety during the current activated period. A positive or uncertain response opens the existing safety ladder."
     if qid=="PM00":
         return "Initial applicability opens the menstrual branch after the existing safety/mania priority. YES and UNSURE collect further evidence; NO skips it."
     if qid in {"PM01","PM02","PM03","PM04"}:
@@ -120,7 +129,7 @@ def explanation(qid):
     if qid == "F08":
         return "Clinically significant distress OR functional impairment can establish this eligibility finding. Neither is a severity score."
     if qid.startswith("P"):
-        return "Separates lifetime psychotic experiences, activation/depression overlap and outside-mood timing. Outside-mood evidence opens Psychosis review. Unresolved or conflicting evidence holds Bipolar II pending assessment."
+        return "Separates lifetime psychotic experiences, activation/depression overlap and outside-mood timing. Pending review preserves supported provisional Bipolar II and flags the competing psychotic explanation. A clinician-confirmed better explanation still requires reconsideration."
     if qid in {"B05", "B16", "B07", "B06", "B02", "B12", "B08", "B09", "B11", "B13"}:
         return "Reuses activation questions for the selected period. Hypomania needs mood plus increased energy/activity and three associated features, or four when mood is irritable only. Features must belong to this same period."
     if qid == "D18" or qid.startswith("SR"):
@@ -137,13 +146,13 @@ SCENARIOS = [
     ("Lifetime mania", "The early boundary screen identifies a period with sufficient duration and marked impairment.", dict(B26="YES", B27="YES", B03=14, B20="PRESENT"), "Bipolar I", None),
     ("Psychosis during activation", "The early screen and selected-period assessment consistently report psychosis during activation. The period is evaluated for mania rather than accepted as hypomania.", dict(B26="YES", B27="YES", B22="PRESENT", P02="YES", P03="NO", P06="ABSENT", B28="A four-day high-energy period in June 2024, when I heard voices other people could not hear."), None, None),
     ("Short activated period", "The activated period lasted three consecutive days; remaining activation evidence is retained.", dict(B03=3), "MDD", None),
-    ("Missing functional change", "Others noticed a change, but functional change is uncertain. These are separate findings.", dict(B29="UNSURE"), "Complete bipolar assessment", None),
+    ("Missing functional change", "Others noticed a change, but functional change is uncertain. Hypomania is not established; provisional MDD retains the unresolved bipolar findings.", dict(B29="UNSURE"), "MDD", None),
     ("Irritable only: three features", "Irritable-only mood with three associated features does not reach the four-feature threshold.", dict(B05="ABSENT", B16="PRESENT", B09="ABSENT", B11="ABSENT", B12="ABSENT", B13="ABSENT"), "MDD", None),
     ("Irritable only: four features", "Adding racing thoughts supplies the fourth associated feature for this same period.", dict(B05="ABSENT", B16="PRESENT", B11="ABSENT", B12="ABSENT", B13="ABSENT"), "Bipolar II", None),
     ("Cause review and correction", "Alcohol use during depression opens that period's follow-ups. Symptoms predated use and remained after cessation; similar episodes occurred independently. A fictional clinician records UNLIKELY.", dict(SUB01_DEP="YES", SUB05_DEP="Alcohol: two drinks nightly during that low-mood period; I later stopped.", SUB02_DEP="BEFORE", SUB03_DEP="YES", SUB04_DEP="UNCHANGED", SUB06_DEP="YES"), "Causality hold", "cause"),
     ("Medication timeline", "A steroid dose increase preceded activation. One onset question captures AFTER. The medication has not been reduced or stopped, so no post-cessation persistence question is asked. Causation still requires clinician review.", dict(MED01_ACT="YES", MED05_ACT="A prescribed steroid dose was increased shortly before that high-energy period.", MED03_ACT="NOT_STOPPED", MED04_ACT="YES", MED07_ACT="AFTER"), "Causality hold", None),
     ("Medical illness timeline", "A thyroid illness began before depression. It was treated and improved, so treatment response and persistence after improvement are both applicable. Similar depression had occurred without that illness.", dict(MEDC01_DEP="YES", MEDC06_DEP="A thyroid illness was diagnosed before the low-mood period, treated, and improved.", MEDC02_DEP="YES", MEDC03_DEP="NO", MEDC10_DEP="YES", MEDC11_DEP="YES", MEDC04_DEP="NO", MEDC05_DEP="NO", MEDC07_DEP="AFTER", MEDC08_DEP="YES", MEDC09_DEP="YES"), "Causality hold", None),
-    ("Outside-mood psychosis review", "Psychotic experiences outside prominent mood episodes hold the conclusion. A fictional clinician adjudicates the competing explanation.", dict(P01="PRESENT", P02="NO", P03="YES", P05=14, P06="ABSENT"), "Psychosis review", "psychosis"),
+    ("Outside-mood psychosis review", "Supported provisional Bipolar II is retained while psychotic experiences outside prominent mood episodes flag a competing explanation for clinician review.", dict(P01="PRESENT", P02="NO", P03="YES", P05=14, P06="ABSENT"), "Bipolar II", "psychosis"),
     ("MDD with mixed features", "No separate activation period; three eligible activation symptoms occur within depression, with observable change.", dict(B01="NO", MX01_DEP="YES", MX02_DEP="NO", MX_B05_DEP="PRESENT", MX_B06_DEP="PRESENT", MX_B08_DEP="PRESENT"), "MDD", None),
 ]
 
@@ -153,11 +162,24 @@ SCENARIOS = [
 def add(title, story, overrides, expected=None, review=None):
     SCENARIOS.append((title, story, overrides, expected, review))
 
+from karma.brief_activation_history import FIELDS as HISTORY_FIELDS
+history_negative = {key: "YES" if key == "change" else "NO" for key, _ in HISTORY_FIELDS}
+for title, fields, expected, story in (
+    ("BP II · other similar period without mania boundary", history_negative, "Bipolar II",
+     "Current hypomania plus a separate historical period. The brief same-period history denies serious disruption, hospitalization and psychosis; the lifetime mania screen is negative."),
+    ("BP II · possible past mania on brief history", {**history_negative, "hospitalization": "YES"}, "Complete bipolar assessment",
+     "Current hypomania plus hospitalization in another similar period. The brief history raises possible past mania but does not borrow current symptoms or exclusions to diagnose Bipolar I."),
+    ("BP II · other similar period uncertain", {key: "UNSURE" for key, _ in HISTORY_FIELDS}, "Complete bipolar assessment",
+     "Another similar period is recalled, but its impact is uncertain. The patient completes a brief history without repeating the bipolar interview; clinician review remains necessary."),
+):
+    add(title, story, dict(B23="CURRENT", B25="YES", B32=14, __form_values={"B33": fields}), expected)
+
 mdd = dict(B01="NO")
 def dep(title, story, **overrides):
     add("MDD · " + title, story, {**mdd, **overrides})
 
-dep("current single episode", "Qualifying current depression, no activation history, no earlier qualifying depressive episodes.")
+dep("current depressive episode", "Qualifying current depression with a negative lifetime activation screen. Denial of earlier qualifying periods supports provisional single-episode course.")
+dep("unresolved contributors", "A full depressive episode is supported while medical contributors remain uncertain. Provisional MDD and single-episode history remain visible with unresolved causal findings.", MEDC01_DEP="UNSURE")
 dep("historical episode", "The qualifying depressive period has ended. No end date or remission is inferred.", D21="PAST")
 dep("timing uncertain", "D21 is uncertain; preserve depression eligibility while leaving episode timing unresolved.", D21="UNSURE")
 dep("recurrent", "Two qualifying episodes separated by at least two months of recovery.", E04="YES")
@@ -205,9 +227,11 @@ for qid, value, name in [("B04","NO","change not observed"),("B04","UNSURE","obs
 for marker in ("B20","B21","B22"):
     add("BP I · "+marker+" boundary", "One mania boundary with full mood/energy and associated symptoms. Short duration may qualify only under current exception rules.", {"B26":"YES","B03":2,marker:"PRESENT","P01":"PRESENT" if marker=="B22" else "ABSENT","P02":"YES" if marker=="B22" else "NO"})
 add("BP I · current mania", "Qualifying current mania with a past depressive episode.", dict(B26="YES",B03=14,B20="PRESENT",B23="CURRENT",D21="PAST"))
-add("BP I · past mania without MDE", "Qualifying past mania, but depressive core is negative. Check historical episode selection and specifier routing.", dict(B26="YES",B03=14,B20="PRESENT",D01="ABSENT",D02="ABSENT"))
-add("BP I · both periods current", "Both qualifying periods are reported current. Full current mania takes priority; depressive evidence is retained and activation-scoped specifiers require their own answers.", dict(B26="YES",B03=14,B20="PRESENT",B23="CURRENT"))
+add("BP I · past mania without MDE", "Qualifying past mania supports a Bipolar I formulation. The current episode remains unresolved.", dict(B26="YES",B03=14,B20="PRESENT",D01="ABSENT",D02="ABSENT"))
+add("BP I · both periods current", "Both qualifying periods are reported current. Full current mania takes priority and depressive evidence remains visible.", dict(B26="YES",B03=14,B20="PRESENT",B23="CURRENT"))
 add("BP II · hypomania without MDE", "Qualifying hypomania without a qualifying depressive episode should not automatically establish Bipolar II.", dict(D01="ABSENT",D02="ABSENT",B23="CURRENT"))
+add("BP II · both periods current", "Both qualifying mood periods are marked current and distinct activation is confirmed. Current hypomania takes episode-label priority; major depressive evidence remains visible.", dict(B23="CURRENT", D21="CURRENT", B31="YES"), "Bipolar II")
+add("BP II · depression psychosis pending review", "Qualifying hypomania is free of psychosis. Psychotic experiences belong to the depressive period; supported provisional Bipolar II remains visible with review findings.", dict(P01="PRESENT", P02="YES", P03="NO", P06="PRESENT"), "Bipolar II")
 add("BP II · activation mixed and anxious", "Current hypomania with three depressive features and two anxiety features, scoped to activation.", dict(D21="PAST",B23="CURRENT",MX01_ACT="YES",MX_D01_ACT="PRESENT",MX_D02_ACT="PRESENT",MX_D03_ACT="PRESENT",A01_ACT="PRESENT",A02_ACT="PRESENT"))
 for suffix in ("DEP","ACT"):
     for stopped in ("YES","NO","UNSURE"):
@@ -227,6 +251,14 @@ add("Safety · conditional plan and intent", "A positive plan/intent answer open
 for safe in ("PRESENT","ABSENT","UNCERTAIN"):
     add("Safety · ability to stay safe "+safe, "Replays the existing safety protocol unchanged; these fixtures validate its current routing, not a new safety policy.", dict(D18="PRESENT",SR13=safe))
 add("Safety · activation mixed trigger", "Current activation with a positive depressive self-harm symptom opens the existing safety branch.", dict(D21="PAST",B23="CURRENT",MX01_ACT="YES",MX_D18_ACT="PRESENT",SR13="ABSENT"))
+add("Safety · current activation escalation", "Historical depression and current activation are reported separately. Current safety concerns open the safety ladder and the interview reaches urgent stop.",
+    dict(D21="PAST", B23="CURRENT", SR14="PRESENT", SR13="ABSENT"), "Safety urgent")
+add("BP II · activation history unclear", "The timing of independent activation is unclear. The focused question leaves the bipolar formulation on hold.",
+    dict(B23="CURRENT", B31="UNSURE"), "Complete bipolar assessment")
+add("BP II · activation confined to depression", "The focused history question indicates activation occurred only during depression. The bipolar formulation remains on hold.",
+    dict(B23="CURRENT", B31="NO"), "Complete bipolar assessment")
+add("MDD · contradictory activation history", "The lifetime screen is negative, but unusually high energy and a distinct activated period are reported. No full bipolar episode is established; provisional MDD is retained with bipolar clarification required.",
+    dict(B01="NO", D03="ABSENT", B31="YES", __responses={"D03":{"raw":"Unusually high","value":"ABSENT"}}), "MDD")
 
 
 for residual,duration,name in (
@@ -268,7 +300,7 @@ def build(*, publish_seed=False):
             after={"review":legacy_review} if legacy_review else None))
     catalog=[]
     from karma.mood_mvp_questions import RULE_OUT_QUESTIONS
-    excluded={*RULE_OUT_QUESTIONS,"MED02_ACT","MED02_DEP","MED02_PM"}
+    excluded={*RULE_OUT_QUESTIONS, *DEFERRED_MOOD_QUESTIONS, "MED02_ACT","MED02_DEP","MED02_PM"}
     for qid,spec in MVP_QUESTIONS.items():
         module=module_spec_for_qid(qid)
         if module and qid not in excluded:

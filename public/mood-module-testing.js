@@ -18,12 +18,13 @@
   const data=unpackFixtures(storedData);
   const clientTitles=new Set(data.client_scenarios||data.scenarios.map(s=>s.title));
   const $=id=>document.getElementById(id);
-  let scenario=0,step=0,reviewStage=0,audience="clinician";
+  let scenario=0,step=0,reviewStage=0,showResults=false;
   const human=value=>String(value ?? "Not assessed").replaceAll("_"," ");
   const text=(id,value)=>{$(id).textContent=value ?? "";};
   function el(tag,content,cls){const node=document.createElement(tag);if(content!=null)node.textContent=content;if(cls)node.className=cls;return node;}
   function option(parent,label,value){const node=el("option",label);node.value=String(value);parent.append(node);}
   function family(s){
+    if(data.scenario_groups?.[s.title])return data.scenario_groups[s.title];
     if(s.title.startsWith("PMDD"))return "PMDD / premenstrual exacerbation";
     if(s.title.startsWith("Option"))return "Answer-option boundaries";
     if(s.title.startsWith("PDD"))return "Persistent depressive disorder";
@@ -43,28 +44,53 @@
     [...new Set(data.scenarios.filter(inLibrary).map(family))].forEach(x=>option($("family"),x,x));
     scenarioOptions(select);
   }
-  function current(){const s=data.scenarios[scenario];return {s,trail:s.after?.trail||[],r:reviewStage ? s.after.trail[reviewStage-1].report : s.report};}
+  function current(){const s=data.scenarios[scenario],stage=reviewStage?s.after.trail[reviewStage-1]:s;return {s,trail:s.after?.trail||[],r:stage.report,clinician:stage.clinician_view};}
   function status(value){const node=el("span",human(value),"status");if(["met","supported","clinician_supported","cleared","present"].includes(value))node.classList.add("positive");else if(["not_met","not_supported","absent"].includes(value))node.classList.add("negative");else node.classList.add("open");return node;}
   function row(parent,label,value,note){const node=el("div",null,"criterion");const top=el("div",null,"criterion-head");top.append(el("strong",label),status(value));node.append(top);if(note)node.append(el("p",note,"small"));parent.append(node);}
   function card(parent,title,description){const node=el("section",null,"clinical-card");node.append(el("h3",title));if(description)node.append(el("p",description,"small"));parent.append(node);return node;}
   function fact(label,value){const node=el("div",null,"fact");node.append(el("span",label,"small"),el("strong",value||"Not established"));$("facts").append(node);}
-  function shareState(){const s=data.scenarios[scenario];history.replaceState(null,"",`#case=${encodeURIComponent(s.title)}&step=${step+1}&review=${reviewStage}`);}
-  function openCase(index,at=0,stage=0){if(index<0||index>=data.scenarios.length)return;if(!inLibrary(data.scenarios[index])){$("library").value="qa";libraryChanged(false);}scenario=index;step=Math.max(0,Math.min(at,data.scenarios[index].steps.length-1));reviewStage=Math.max(0,Math.min(stage,data.scenarios[index].after?.trail?.length||0));$("caseContent").hidden=false;$("scenario").value=String(index);render();}
+  function shareState(){
+    const params=new URLSearchParams({case:current().s.title,step:step+1,review:reviewStage});
+    if(showResults)params.set("view","results");
+    history.replaceState(null,"","#"+params);
+  }
+  function revealWithin(list,item){
+    if(!item?.getBoundingClientRect)return;
+    const bounds=list.getBoundingClientRect(),entry=item.getBoundingClientRect();
+    if(entry.top<bounds.top)list.scrollTop+=entry.top-bounds.top;
+    else if(entry.bottom>bounds.bottom)list.scrollTop+=entry.bottom-bounds.bottom;
+    if(entry.left<bounds.left)list.scrollLeft+=entry.left-bounds.left;
+    else if(entry.right>bounds.right)list.scrollLeft+=entry.right-bounds.right;
+  }
+  function openCase(index,at=0,stage=0,results=false){
+    if(index<0||index>=data.scenarios.length)return;
+    if(!inLibrary(data.scenarios[index])){$("library").value="qa";libraryChanged(false);}
+    scenario=index;
+    const selected=data.scenarios[scenario];
+    step=Math.max(0,Math.min(at,selected.steps.length-1));
+    reviewStage=Math.max(0,Math.min(stage,selected.after?.trail?.length||0));
+    showResults=results||reviewStage>0;
+    $("caseContent").hidden=false;
+    render();
+    revealWithin($("scenarioList"),[...$("scenarioList").children].find(button=>Number(button.dataset.index)===scenario));
+  }
   function visit(title,at=0){$("family").value="";$("scenarioSearch").value="";scenarioOptions(false);openCase(data.scenarios.findIndex(s=>s.title===title),at);tab("walk");}
   function scenarioOptions(select=true){
-    const f=$("family").value,q=$("scenarioSearch").value.toLowerCase();$("scenario").replaceChildren();$("scenarioList").replaceChildren();
+    const f=$("family").value,q=$("scenarioSearch").value.trim().toLowerCase();$("scenarioList").replaceChildren();
     const matches=[];
     data.scenarios.forEach((s,i)=>{if(inLibrary(s)&&(!f||family(s)===f)&&(!q||`${s.title} ${s.story} ${s.steps.map(x=>x.id).join(" ")}`.toLowerCase().includes(q))){
-      matches.push(i);option($("scenario"),s.title,i);
+      matches.push(i);
       const button=el("button",s.title,"case");button.dataset.index=i;button.setAttribute("type","button");
       button.append(el("span",`${s.steps.length} questions · ${family(s)}`));button.onclick=()=>openCase(i);$("scenarioList").append(button);
     }});
     text("caseCount",`${matches.length} matching scenarios`);
     const libraryCount=data.scenarios.filter(inLibrary).length;
     text("scenarioMetric",libraryCount);
-    text("coverageSummary",`${$("library").value==="qa"?"Full QA library":"Client presentation"}: ${libraryCount} scenarios. Full verification: ${data.coverage.scenarios} scenarios · ${data.coverage.answers.toLocaleString()} answers · ${data.coverage.resumed_sessions} save/resume checks.`);
     if(!matches.length){$("scenarioList").append(el("p","No matching scenarios. Try a different search.","empty"));$("caseContent").hidden=true;}
-    else if(select)openCase(matches.includes(scenario)?scenario:matches[0]);
+    else if(select){
+      if(matches.includes(scenario)){$("caseContent").hidden=false;render();}
+      else openCase(matches[0]);
+    }
   }
   function renderAnswer(q){
     const holder=$("options");holder.replaceChildren();
@@ -102,15 +128,15 @@
     const related=$("compareCases");related.replaceChildren();
     const groups=[
       ["PDD · adult below duration","PDD · adolescent eighteen months","PDD · age unknown"],
-      ["PDD · pure dysthymic candidate","PDD · one chronic feature","PDD · chronic impact absent","PDD · longest gap over two months","PDD · course uncertain"],
-      ["PDD · persistent full MDE","PDD · intermittent MDE current","PDD · intermittent MDE without current","PDD · pure dysthymic candidate"],
+      ["PDD · core symptoms and impact","PDD · one chronic feature","PDD · chronic impact absent","PDD · longest gap over two months","PDD · chronic pattern with a current depressive episode"],
       ["Adjustment · screen negative","Adjustment · ongoing consequences","Adjustment · ended within six months","Adjustment · full MDE retained"],
       ["PDD review · whole-period exclusions cleared","PDD review · medication causal alternative","PDD review · competing psychotic explanation"],
       ["Adjustment review · SUPPORTED","Adjustment review · NOT_SUPPORTED","Adjustment review · DEFER","Adjustment review · changed cause invalidates determination"],
-      ["Clear Bipolar II","Lifetime mania","Short activated period","MDD · current single episode"],
+      ["Clear Bipolar II","Lifetime mania","Short activated period","MDD · current depressive episode"],
     ];
     const group=groups.find(g=>g.includes(s.title))||data.scenarios.filter(x=>inLibrary(x)&&family(x)===family(s)).slice(0,4).map(x=>x.title);
     group.filter(title=>title!==s.title).forEach(title=>{if(data.scenarios.some(x=>x.title===title&&inLibrary(x))){const button=el("button",title,"branch-button");button.onclick=()=>visit(title);related.append(button);}});
+    $("relatedBox").hidden=related.children.length===0;
   }
   function renderClinical(r){
     const holder=$("clinicalSections");holder.replaceChildren();
@@ -144,10 +170,11 @@
     if(pdd&&chronic?.frequency_met!==false){
       const p=card(holder,"Persistent depressive disorder",`Overall evidence: ${human(pdd.status)}. Completion of the interview is separate from final clinician confirmation.`);
       pdd.criteria.forEach(x=>row(p,x.label,x.state,x.review_note));
+      if(r.primary==="PDD"&&r.episode_diagnosis)row(p,"Separate episode assessment",r.episode_diagnosis.assessment_status,r.episode_diagnosis.diagnosis_label);
       if(chronic.duration?.reported_timeline)p.append(el("p",`Reported timeline: “${chronic.duration.reported_timeline}”`,"evidence-note"));
       if(chronic.associated_features?.applicable){const d=card(p,`${chronic.associated_features.confirmed_count} of six chronic features confirmed`);chronic.associated_features.domains.forEach(x=>row(d,x.label,x.state,x.evidence));}
       if(chronic.course_assessment?.applicable)row(p,"Full-MDE course",chronic.course_assessment.status,chronic.course_assessment.label);
-      p.append(el("p","PDD onset, severity, remission and additional specifiers remain deferred. Final PDD confirmation is not demonstrated.","scope-note"));
+      p.append(el("p","PDD course is recorded separately. Onset, severity, remission and additional specifiers remain deferred. Provisional PDD still requires final clinician validation.","scope-note"));
     }
     const ex=r.chronic_exclusions;
     if(ex?.applicable){const box=card(holder,"Whole chronic period · exclusion review","Existing episode and chronic evidence are retained separately. Exposure does not establish causation.");ex.findings.forEach(x=>row(box,human(x.id),x.state,x.timeline||(x.review?.rationale?`Clinician: ${x.review.rationale}`:"Whole-period determination required.")));}
@@ -171,7 +198,9 @@
       const domains=card(box,"Symptom evidence by domain");
       pmdd.symptom_domains.forEach(x=>row(domains,x.label,x.state,(x.evidence||[]).map(e=>e.evidence||e.quote||"").filter(Boolean).join(" / ")));
       row(box,"Retrospective pattern",pmdd.retrospective_support.state);
-      row(box,"Prospective confirmation",pmdd.prospective_support.state,"Daily-rating confirmation remains deferred. Retrospective answers never become confirmed cycles.");
+      const tracking=pmdd.prospective_support;
+      row(box,"Prospective confirmation",tracking.state,tracking.prospectively_confirmed?`Clinician-reviewed daily ratings support ${tracking.confirmed_symptomatic_cycles} symptomatic cycles. Final clinician validation remains pending.`:"Patient reports alone do not confirm the pattern; reviewed daily records across at least two symptomatic cycles are required.");
+      if(tracking.review)row(box,"Daily-rating review",tracking.review.decision,`${tracking.review.ratings_record_reference||""}. ${tracking.review.rationale||""}${tracking.review.stale?" Evidence changed; re-review required.":""}`);
       pmdd.alternative_routes.forEach(x=>row(box,human(x.pathway),x.status||"review_required",x.reason));
       const ex=r.menstrual_exclusions;
       if(ex?.applicable){const causes=card(box,"Menstrual-context exclusions");Object.entries(ex.details||{}).forEach(([source,x])=>row(causes,human(source),x.state,x.review?.rationale));}
@@ -179,19 +208,22 @@
       box.append(el("p",pmdd.patient_message,"scope-note"));
     }
     if(r.consolidated_formulation){const box=card(holder,"Consolidated formulation",r.consolidated_formulation.summary);r.consolidated_formulation.assessments.forEach(x=>row(box,x.label,x.status));}
-    const alternatives=(r.differential||[]).filter(x=>x.status!=="less_likely");
-    if(alternatives.length){const box=card(holder,"Alternative explanations / routes");alternatives.forEach(x=>row(box,x.diagnosis,x.status,x.reason));}
+    const alternatives=current().clinician?.record?.differential||r.differential||[];
+    if(alternatives.length){const box=card(holder,"Alternative explanations / routes");alternatives.forEach(x=>{
+      row(box,x.diagnosis,x.status,x.reason);
+      if(x.next_discriminators?.length){const list=el("ul");x.next_discriminators.forEach(item=>list.append(el("li",item)));box.append(list);}
+    });}
   }
   const fieldLabels={decision:"Determination",finding:"Clinical finding",source:"Clinical domain",episode_scope:"Period reviewed",rationale:"Clinical rationale",onset:"Onset within three months",continuation:"Continuation / post-stressor findings",stressor_description:"Identifiable stressor",reaction_duration:"Duration of this reaction",chronic_reaction:"Chronic reaction",no_better_explanation:"No better disorder explanation",not_exacerbation:"Not merely worsening of a pre-existing disorder",grief_trauma_reviewed:"Grief and trauma explanations reviewed",clinically_significant_reaction:"Clinical significance assessed in context",current_full_episode_absent:"No current full episode clinically established",residual_symptoms_absent:"No significant residual symptoms",final_diagnosis:"Clinician's final formulation",comment:"Clinician note",checklist:"Review checklist",specifier:"Specifier",onset_phase:"Onset phase",onset_interval:"Onset interval",onset_unit:"Interval unit",timing_findings:"Explicit timing corrections"};
   function displayed(r){
-    const rows={"Episode formulation":r.diagnosis_label,"PDD evidence":human(r.pdd_assessment?.status),"Adjustment evidence":human(r.adjustment_assessment?.status),"Adjustment route ready":String(!!r.adjustment_assessment?.route_ready),"Remission":r.remission_assessment?.remission||"Not established","PMDD evidence":human(r.pmdd_assessment?.status),"Menstrual exclusions":human(r.pmdd_assessment?.exclusions_state),"Consolidated formulation":r.consolidated_formulation?.summary};
+    const rows={"Episode formulation":r.diagnosis_label,"PDD evidence":human(r.pdd_assessment?.status),"Adjustment evidence":human(r.adjustment_assessment?.status),"Adjustment route ready":String(!!r.adjustment_assessment?.route_ready),"PMDD evidence":human(r.pmdd_assessment?.status),"Menstrual exclusions":human(r.pmdd_assessment?.exclusions_state),"Consolidated formulation":r.consolidated_formulation?.summary};
     r.pdd_assessment?.criteria.forEach(x=>rows[x.label]=human(x.state));return rows;
   }
   function renderReview(){
     const {s,trail,r}=current();const holder=$("reviewWorkbench");holder.replaceChildren();
     $("reviewToolbar").hidden=!trail.length;
     $("reviewNext").disabled=reviewStage>=trail.length;$("reviewReset").disabled=!reviewStage;
-    if(!trail.length){holder.append(el("p","Choose a clinician-review scenario to replay an actual saved determination and inspect the changed criterion states.","scope-note"));return;}
+    if(!trail.length)return;
     const action=trail[Math.min(reviewStage,trail.length-1)],submitted=action.submitted||action.review;
     const box=card(holder,reviewStage<trail.length?"Next clinician action · recorded form":"Last saved clinician action",`Read-only reproduction of ${human(action.endpoint)}. The replay button selects the verified result of this submission.`);
     Object.entries(submitted).forEach(([key,value])=>{if(["evidence_hash","context_hash"].includes(key))return;const item=el("div",null,"review-field");item.append(el("span",fieldLabels[key]||human(key),"small"));if(typeof value==="boolean"){const mark=el("input");mark.type="checkbox";mark.disabled=true;mark.checked=value;mark.setAttribute("aria-label",fieldLabels[key]||key);item.append(mark,el("strong",value?"Clinician confirmed":"No"));}else item.append(el("p",typeof value==="object"?JSON.stringify(value):human(value),"read-field"));box.append(item);});
@@ -202,28 +234,95 @@
     }
   }
   function renderResult(){
-    const {s,trail,r}=current(),ep=r.episode_classification,act=r.assessed_activation_episode,mde=r.criteria?.major_depressive_episode;
-    const title=s.title.startsWith("PMDD")?r.pmdd_assessment?.label||r.diagnosis_label:s.title.startsWith("PDD")?`PDD · ${human(r.pdd_assessment.status)}`:s.title.startsWith("Adjustment")?`Stressor reaction · ${human(r.adjustment_assessment.status)}`:r.diagnosis_label||r.primary;
-    text("result",title);text("resultDetail",`Formulation: ${r.consolidated_formulation?.summary||r.diagnosis_label||r.primary}. ${r.assessment_status_label||"Clinical review required"}.`);
-    text("report",JSON.stringify(r,null,2));$("facts").replaceChildren();fact("Selected episode",ep?`${human(ep.type)} · ${ep.temporal_status}`:"Not established");fact("MDE evidence",mde?`${mde.domain_count}/9 domains · ${mde.symptom_met?"criteria supported":"criteria not established"}`:"Not established");fact("Interview completion",r.route_complete?"Complete · clinical certainty remains separate":"In progress / interrupted");
-    if(act?.qualifies)fact("Assessed activation",`${act.type} · ${act.temporal_status}`);
-    if(r.pmdd_assessment?.applicable)fact("Menstrual assessment",human(r.pmdd_assessment.status));
-    if(r.remission_assessment?.applicable)fact("Remission",r.remission_assessment.remission?`${human(r.remission_assessment.remission)} · clinician determined`:"Requires clinical determination");
-    const explanation=r.depressive_period_explanation;$("explanation").hidden=!explanation;text("explanation",explanation);
-    $("specifierTags").replaceChildren();const labels=[];if(r.diagnosis_label?.includes("with anxious distress"))labels.push("with anxious distress");if(r.diagnosis_label?.includes("with mixed features"))labels.push("with mixed features");(r.specifiers?.supported||[]).forEach(x=>labels.push(x.label||x.id));[...new Set(labels)].forEach(label=>$("specifierTags").append(el("span",label,"pill")));
-    const missing=[...new Set(r.missing_information||[])];$("missing").replaceChildren();$("missing").hidden=!missing.length;if(missing.length){$("missing").append(el("strong",`Unresolved evidence / clinical tasks (${missing.length})`));const list=el("ul");missing.forEach(value=>list.append(el("li",value)));$("missing").append(list);}
-    const patient=reviewStage?trail[reviewStage-1].patient_view:s.patient_view;text("patientSummary",patient?.impression_sentence||"Your answers have been recorded for your clinician to review.");
-    text("patientState",patient?.short_label||"Clinical review");
-    renderClinical(r);renderReview();$("clinicianResult").hidden=audience!=="clinician";$("patientResult").hidden=audience!=="patient";for(const v of ["clinician","patient"])$(v+"Tab").setAttribute("aria-pressed",String(audience===v));shareState();
+    const {s,trail,r,clinician}=current(),ep=r.episode_classification,act=r.assessed_activation_episode;
+    const urgent=r.primary==="Safety urgent";
+    const menstrual=s.title.startsWith("PMDD"),pmdd=r.pmdd_assessment;
+    const cds=clinician?.record||{};
+    const title=cds.direction||r.diagnosis_label||r.primary;
+    $("outcomeCard").className=urgent?"outcome panel urgent":"outcome panel";
+    $("resultStatus").className=urgent?"status negative":"status open";
+    text("resultStatus",urgent?"Urgent follow-up":cds.assessment_status_label||r.assessment_status_label||"Provisional assessment");
+    text("result",title);
+    const formulation=r.consolidated_formulation?.summary||r.diagnosis_label||r.primary;
+    const detail=menstrual&&!urgent
+      ?[formulation!==title&&formulation!==pmdd?.label?formulation:null,pmdd?.label===title?null:!r.consolidated_formulation?.includes_menstrual_finding?pmdd?.label:null]
+      :[formulation===title?null:formulation,r.assessment_status_label||"Clinical review required"];
+    text("resultDetail",[...new Set(detail.filter(Boolean))].join(" · "));
+    $("resultDetail").hidden=!detail.some(Boolean);
+    text("report",JSON.stringify(r,null,2));
+    text("clinicianRecord",JSON.stringify(clinician?.record||{},null,2));
+    text("clinicianPacket",JSON.stringify(clinician?.packet||{},null,2));
+    $("facts").replaceChildren();
+    fact("Intake status",urgent?"Stopped for safety":s.final_response?.complete?"Completed":"Recorded replay");
+    fact("Primary engine result",cds.primary||r.primary);
+    if(cds.current_state)fact("Current state",cds.current_state);
+    if(!urgent&&ep&&ep.temporal_status!=="unresolved")fact("Selected episode",`${human(ep.type)} · ${human(ep.temporal_status)}`);
+    if(!urgent&&act?.qualifies)fact("Assessed activation",`${act.type} · ${act.temporal_status}`);
+    if(!urgent&&s.title.startsWith("PDD"))fact("PDD finding",human(r.pdd_assessment?.status));
+    if(!urgent&&s.title.startsWith("Adjustment"))fact("Adjustment finding",human(r.adjustment_assessment?.status));
+    if(!urgent&&r.pmdd_assessment?.applicable)fact("Prospective confirmation",human(r.pmdd_assessment.prospective_support?.state));
+    const explanation=r.depressive_period_explanation;
+    $("explanation").hidden=urgent||menstrual||!explanation;
+    text("explanation",explanation);
+    const missing=[...new Set(r.missing_information||[])];
+    $("missing").replaceChildren();
+    $("missing").hidden=urgent||!missing.length;
+    if(!urgent&&missing.length){
+      const list=values=>{const node=el("ul");values.forEach(value=>node.append(el("li",value)));return node;};
+      $("missing").append(el("h3","What needs review"),list(missing.slice(0,4)));
+      if(missing.length>4){
+        const details=el("details");
+        details.append(el("summary",`Show ${missing.length-4} more findings`),list(missing.slice(4)));
+        $("missing").append(details);
+      }
+    }
+    $("reviewState").replaceChildren();
+    option($("reviewState"),"At interview completion",0);
+    trail.forEach((action,i)=>option($("reviewState"),`${i+1}. ${human(action.review.decision||action.review.finding)} · ${human(action.submitted?.source||action.endpoint)}`,i+1));
+    $("reviewState").value=String(reviewStage);
+    renderClinical(r);
+    renderReview();
   }
   function render(){
-    const {s,trail}=current(),q=s.steps[step];text("caseTitle",s.title);text("story",s.story);text("scenarioStatus",s.verified_via?"HTTP verified":"Verification pending");
+    const {s}=current(),q=s.steps[step];
+    text("caseTitle",s.title);text("caseFamily",family(s));text("story",s.story);
     for(const button of $("scenarioList").children)button.setAttribute("aria-pressed",String(Number(button.dataset.index)===scenario));
-    $("steps").replaceChildren();s.steps.forEach((item,i)=>{const button=el("button",`${i+1}. ${item.id}`,"step");button.setAttribute("aria-pressed",String(i===step));button.append(el("small",item.category));button.onclick=()=>{step=i;render();};$("steps").append(button);});
-    text("stepMeta",`${q.category} · ${q.id}`);text("question",q.text);text("prompt",q.prompt||q.text);text("counter",`${step+1} / ${s.steps.length}`);text("processing",q.processing);text("stored",`${q.id} = ${JSON.stringify(q.stored?.value??q.value)}`);text("feature",q.feature);text("scope",q.scope?`Assessed scope: ${human(q.scope)}`:"");
-    $("prev").disabled=step===0;$("next").disabled=step===s.steps.length-1;
-    $("reviewState").replaceChildren();option($("reviewState"),"At interview completion",0);trail.forEach((action,i)=>option($("reviewState"),`${i+1}. ${human(action.review.decision||action.review.finding)} · ${human(action.submitted?.source||action.endpoint)}`,i+1));$("reviewState").value=String(reviewStage);
-    renderAnswer(q);renderBranches();renderResult();
+    $("walkthrough").hidden=showResults;$("resultPanel").hidden=!showResults;$("viewResults").hidden=showResults;
+    if(showResults){
+      renderResult();
+    }else{
+      $("steps").replaceChildren();
+      s.steps.forEach((item,i)=>{
+        const button=el("button",null,"step");
+        button.setAttribute("aria-current",i===step?"step":"false");
+        button.append(el("span",String(i+1),"step-number"),el("span",item.category,"step-category"),el("code",item.id));
+        button.onclick=()=>{step=i;render();};
+        $("steps").append(button);
+      });
+      revealWithin($("steps"),$("steps").children[step]);
+      text("stepMeta",`${q.category} · ${q.id}`);
+      text("question",q.text);text("prompt",q.prompt||q.text);
+      text("counter",`Question ${step+1} of ${s.steps.length}`);text("processing",q.processing);
+      text("stored",`${q.id} = ${JSON.stringify(q.stored?.value??q.value)}`);
+      text("feature",q.feature);text("scope",q.scope?`Assessed scope: ${human(q.scope)}`:"");
+      $("questionProgress").max=s.steps.length;$("questionProgress").value=step+1;
+      $("prev").disabled=step===0;
+      text("next",step===s.steps.length-1?"View clinician results →":"Next question →");
+      renderAnswer(q);renderBranches();
+    }
+    shareState();
+  }
+  function setResults(value){
+    showResults=value;
+    render();
+    const focus=$(value?"result":"viewResults");
+    focus.focus?.({preventScroll:true});
+    focus.scrollIntoView?.({block:"start"});
+  }
+  function download(filename,payload){
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob),link=el("a");
+    link.href=url;link.download=filename;link.click();URL.revokeObjectURL(url);
   }
   function renderBank(){
     const category=$("category").value,q=$("search").value.toLowerCase();const rows=data.catalog.filter(x=>(!category||x.category===category)&&`${x.id} ${x.text} ${x.feature}`.toLowerCase().includes(q));text("bankCount",`${rows.length} registered questions. Contextual forms are shown from verified scenarios.`);$("catalog").replaceChildren();
@@ -234,16 +333,37 @@
   }
   function tab(name){for(const n of ["walk","bank","qa"]){$(n).hidden=n!==name;$(n+"Tab").setAttribute("aria-pressed",String(n===name));}if(name==="bank")renderBank();}
   function initialize(){
-    option($("library"),`Client presentation (${clientTitles.size})`,"client");option($("library"),`Full QA library (${data.scenarios.length})`,"qa");$("library").value="client";libraryChanged(false);option($("category"),"All categories","");[...new Set(data.catalog.map(x=>x.category))].forEach(x=>option($("category"),x,x));
-    const c=data.coverage; text("version",data.version);text("scenarioMetric",c.scenarios);text("questionMetric",`${c.demonstrated}/${c.registered}`);text("answerMetric",(c.answers||0).toLocaleString());text("actionMetric",c.clinician_actions||0);text("verificationBadge",c.http_verified?"Verified production-handler replays":"Verification pending");
+    option($("library"),`Scenario collection (${clientTitles.size})`,"client");option($("library"),`All verified cases (${data.scenarios.length})`,"qa");$("library").value="client";libraryChanged(false);option($("category"),"All categories","");[...new Set(data.catalog.map(x=>x.category))].forEach(x=>option($("category"),x,x));
+    const c=data.coverage; text("version",data.version);text("scenarioMetric",c.scenarios);text("questionMetric",`${c.demonstrated}/${c.registered}`);text("answerMetric",(c.answers||0).toLocaleString());text("actionMetric",c.clinician_actions||0);text("verificationBadge",c.http_verified?"Verified API replays":"Verification pending");
     text("coverageSummary",`${c.scenarios} fictional scenarios · ${c.demonstrated}/${c.registered} registered questions reached · ${c.resumed_sessions||0} save/resume checks`);
     text("coverageDetails",`${c.answers||0} responses and ${c.clinician_actions||0} clinician actions replayed through actual interview/review handlers. Unvisited registry IDs: ${c.unvisited?.length?c.unvisited.join(", "):"none"}. ${c.fallback_only?.length?"These compatibility screens are replaced by the shared exposure controls in fresh intakes.":""}`+(c.unittest_total?` Regression: ${c.unittest_total} tests; ${c.known_expected_failures||0} expected failures.`:""));if(c.categorical_controls){const controls=c.categorical_controls;$("coverageDetails").append(el("p",`${controls.exercised}/${controls.options} observed categorical choices exercised across ${controls.controls} controls. Cases vary one control at a time; combinations, dates and free text are not exhaustive.`,"small"));if(controls.unexercised.length){const details=el("details");details.append(el("summary","Remaining categorical choices"),el("pre",JSON.stringify(controls.unexercised,null,2)));$("coverageDetails").append(details);}}text("generatedAt",data.generated_at?`Generated ${new Date(data.generated_at).toLocaleString()}`:"");
     (data.issues||[]).forEach(issue=>{const node=el("div",null,"finding");node.append(status(issue.status),el("h3",issue.title),el("p",issue.observed),el("p",issue.impact));if(data.scenarios.some(s=>s.title===issue.scenario)){const button=el("button","Inspect reproducing scenario ↗");button.onclick=()=>visit(issue.scenario);node.append(button);}$("issues").append(node);});
-    $("library").onchange=()=>libraryChanged();$("family").onchange=()=>scenarioOptions();$("scenarioSearch").oninput=()=>scenarioOptions();$("scenario").onchange=e=>openCase(Number(e.target.value));$("prev").onclick=()=>{step--;render();};$("next").onclick=()=>{step++;render();};$("reviewState").onchange=e=>{reviewStage=Number(e.target.value);renderResult();};$("reviewNext").onclick=()=>{reviewStage++;$("reviewState").value=String(reviewStage);renderResult();};$("reviewReset").onclick=()=>{reviewStage=0;$("reviewState").value="0";renderResult();};
-    $("category").onchange=renderBank;$("search").oninput=renderBank;for(const v of ["clinician","patient"])$(v+"Tab").onclick=()=>{audience=v;renderResult();};for(const n of ["walk","bank","qa"])$(n+"Tab").onclick=()=>tab(n);
-    $("downloadEvidence").onclick=()=>{const {s,r}=current();const blob=new Blob([JSON.stringify({synthetic:true,scenario:s.title,review_stage:reviewStage,report:r},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=el("a");a.href=url;a.download="mood-demo-evidence.json";a.click();URL.revokeObjectURL(url);};
-    const hash=new URLSearchParams(location.hash.slice(1)),title=hash.get("case")||data.default_scenario;const index=data.scenarios.findIndex(s=>s.title===title);scenarioOptions(false);openCase(index<0?0:index,Number(hash.get("step")||1)-1,Number(hash.get("review")||0));
+    $("library").onchange=()=>libraryChanged();
+    $("family").onchange=()=>scenarioOptions();
+    $("scenarioSearch").oninput=()=>scenarioOptions();
+    $("prev").onclick=()=>{if(step>0){step--;render();}};
+    $("next").onclick=()=>{if(step===current().s.steps.length-1)setResults(true);else{step++;render();}};
+    $("viewResults").onclick=()=>setResults(true);
+    $("backToWalk").onclick=()=>setResults(false);
+    $("reviewState").onchange=e=>{reviewStage=Number(e.target.value);render();};
+    $("reviewNext").onclick=()=>{if(reviewStage<current().trail.length){reviewStage++;render();}};
+    $("reviewReset").onclick=()=>{reviewStage=0;render();};
+    $("category").onchange=renderBank;
+    $("search").oninput=renderBank;
+    for(const name of ["walk","bank","qa"])$(name+"Tab").onclick=()=>tab(name);
+    $("downloadEvidence").onclick=()=>{const {s,r,clinician}=current();download("mood-demo-evidence.json",{synthetic:true,scenario:s.title,route:data.version,assessment_date:data.assessment_date,review_stage:reviewStage,report:r,clinician_view:clinician});};
+    $("downloadReplay").onclick=()=>{
+      const {s}=current();
+      download("mood-intake-walkthrough.json",{
+        synthetic:true,scenario:s.title,route:data.version,assessment_date:data.assessment_date,
+        start:{force_new:true,age:s.intake?.age??null},
+        steps:s.steps.map((q,index)=>({step:index+1,question_id:q.id,prompt:q.prompt,input_mode:q.input_mode,reply:q.selected,selections:q.selections,
+          options:q.options,answer_form:q.answer_form,next_question_id:q.next_question_id})),
+      });
+    };
+    const hash=new URLSearchParams(location.hash.slice(1)),title=hash.get("case")||data.default_scenario;const index=data.scenarios.findIndex(s=>s.title===title);scenarioOptions(false);openCase(index<0?0:index,Number(hash.get("step")||1)-1,Number(hash.get("review")||0),hash.get("view")==="results");
+    if(showResults)$("result").scrollIntoView?.({block:"start"});
   }
   initialize();
-  window.moodDemo={data,openCase,visit,tab,renderBank,getState:()=>({scenario,step,reviewStage,audience})};
+  window.moodDemo={data,openCase,visit,tab,renderBank,getState:()=>({scenario,step,reviewStage,showResults})};
 })();

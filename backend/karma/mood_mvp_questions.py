@@ -43,6 +43,7 @@ class AnswerKind(str, Enum):
     CAUSAL_SEQUENCE = "causal_sequence"
     EXPOSURE_RESPONSE = "exposure_response"
     EPISODE_COUNT = "episode_count"
+    CYCLE_COUNT = "cycle_count"
     RECOVERY_INTERVAL = "recovery_interval"
     PDD_COURSE = "pdd_course"
 
@@ -508,7 +509,8 @@ PMDD_SYMPTOM_ROUTE = "pmdd_shared_symptoms_v1"
 PMDD_IMPACT_ROUTE = "pmdd_shared_impact_v1"
 PMDD_DIFFERENTIATION_ROUTE = "pmdd_differentiation_v1"
 PMDD_EXCLUSIONS_ROUTE = "pmdd_menstrual_exclusions_v1"
-PMDD_EXCLUSIONS_ROUTES = {PMDD_EXCLUSIONS_ROUTE}
+PRIMARY_DIAGNOSIS_ROUTE = "mood_primary_diagnosis_v1"
+PMDD_EXCLUSIONS_ROUTES = {PMDD_EXCLUSIONS_ROUTE, PRIMARY_DIAGNOSIS_ROUTE}
 PMDD_DIFFERENTIATION_ROUTES = {PMDD_DIFFERENTIATION_ROUTE,*PMDD_EXCLUSIONS_ROUTES}
 PMDD_IMPACT_ROUTES = {PMDD_IMPACT_ROUTE, *PMDD_DIFFERENTIATION_ROUTES}
 PMDD_SYMPTOM_ROUTES = {PMDD_SYMPTOM_ROUTE, *PMDD_IMPACT_ROUTES}
@@ -523,7 +525,7 @@ PDD_FEATURES_ROUTES = {PDD_FEATURES_ROUTE, *PDD_GAPS_ROUTES}
 PDD_DURATION_ROUTES = {PDD_DURATION_ROUTE, *PDD_FEATURES_ROUTES}
 PDD_FREQUENCY_ROUTES = {PDD_FREQUENCY_ROUTE, *PDD_DURATION_ROUTES}
 MOOD_EPISODE_ROUTES = {MOOD_EPISODE_ROUTE, *PDD_FREQUENCY_ROUTES}
-CURRENT_MOOD_ROUTE = PMDD_EXCLUSIONS_ROUTE
+CURRENT_MOOD_ROUTE = PRIMARY_DIAGNOSIS_ROUTE
 MDD_CONTEXT_ROUTES = {MDD_CONTEXT_ROUTE, *MOOD_EPISODE_ROUTES}
 MDD_DETAILS_ROUTES = {MDD_DETAILS_ROUTE, *MDD_CONTEXT_ROUTES}
 MDD_DISTRESS_ROUTES = {MDD_DISTRESS_ROUTE, *MDD_DETAILS_ROUTES}
@@ -566,6 +568,10 @@ BIPOLAR_GATE_QUESTIONS: dict[str, QuestionSpec] = {
             ),
         },
     ),
+    "B31": _make_spec(
+        "B31", block=QuestionBlock.BIPOLAR_GATE, answer_kind=AnswerKind.TRI_STATE,
+        feature="distinct_activation_outside_depression", allowed_values=TRI_STATE_VALUES,
+    ),
 }
 
 
@@ -575,6 +581,14 @@ BIPOLAR_GATE_QUESTIONS: dict[str, QuestionSpec] = {
 
 
 BIPOLAR_QUESTIONS: dict[str, QuestionSpec] = {
+    "B32": _make_spec(
+        "B32", block=QuestionBlock.BIPOLAR, answer_kind=AnswerKind.DURATION_DAYS,
+        feature="other_activation_duration_days",
+    ),
+    "B33": _make_spec(
+        "B33", block=QuestionBlock.BIPOLAR, answer_kind=AnswerKind.FREE_TEXT,
+        feature="other_activation_impact",
+    ),
     "B29": _make_spec(
         "B29", block=QuestionBlock.BIPOLAR, answer_kind=AnswerKind.TRI_STATE,
         allowed_values=TRI_STATE_VALUES, feature="activation_functional_change",
@@ -1059,6 +1073,16 @@ MENSTRUAL_COMPARISON_QUESTIONS = {
 }
 
 MVP_QUESTIONS: dict[str, QuestionSpec] = {
+    "PM08": _make_spec("PM08", block=QuestionBlock.RULE_OUT, answer_kind=AnswerKind.CYCLE_COUNT,
+        feature="prospective_menstrual_cycles_tracked"),
+    "PM09": _make_spec("PM09", block=QuestionBlock.RULE_OUT, answer_kind=AnswerKind.TRI_STATE,
+        feature="prospective_menstrual_pattern_reported", allowed_values=TRI_STATE_VALUES),
+    "SR14": _make_spec(
+        "SR14", block=QuestionBlock.SAFETY, answer_kind=AnswerKind.SYMPTOM,
+        feature="current_activation_safety", allowed_values=SYMPTOM_VALUES,
+        gate=True, safety_relevant=True,
+        metadata={"episode_scope": "assessed_activation", "base_question_id": "D18"},
+    ),
     **MENSTRUAL_COMPARISON_QUESTIONS,
     **MENSTRUAL_SYMPTOM_QUESTIONS,
     **PREMENSTRUAL_QUESTIONS,
@@ -1116,6 +1140,11 @@ RETIRED_QUESTIONS: dict[str, QuestionSpec] = {
     ),
 }
 KNOWN_QUESTIONS = {**MVP_QUESTIONS, **RETIRED_QUESTIONS}
+
+DEFERRED_MOOD_QUESTIONS = frozenset({
+    *ANXIOUS_QUESTIONS, *MIXED_QUESTIONS, *CONTEXT_SPECIFIER_QUESTIONS,
+    *REMISSION_QUESTIONS,
+})
 
 # Each of these questions binds exactly one finding to the period selected at
 # B03. B01 is lifetime screening; B23 is timing; B25 explicitly asks other history.
@@ -1292,6 +1321,8 @@ SOFT_PATIENT_ASK: dict[str, str] = {
 
 def patient_facing_text(qid: str, *, lifetime_mania_period: bool = False, patient_age: int | None = None, answers=None, mood_route_version=None) -> str:
     """What the patient hears for an MVP question id."""
+    if qid == "B25" and mood_route_version == PRIMARY_DIAGNOSIS_ROUTE:
+        return "Apart from the period we discussed, have you ever had any other similar periods of unusually high or irritable mood with extra energy or activity?"
     if qid=="P03" and mood_route_version in PDD_REVIEW_ROUTES and answers is not None:
         from .chronic_features import chronic_established
         if chronic_established(answers,patient_age):
@@ -1374,6 +1405,13 @@ _KIND_DEFAULT_CHIPS: dict[AnswerKind, tuple[ChipOption, ...]] = {
 
 # Question-specific chips (clinical wording). Values match answer_kind allowed set.
 _QUESTION_CHIPS: dict[str, tuple[ChipOption, ...]] = {
+    "PM08": (("None", 0), ("One cycle", 1), ("Two or more cycles", 2), ("Not sure", "UNSURE")),
+    "B32": (
+        ("1 day", 1), ("2 consecutive days", 2), ("3 consecutive days", 3),
+        ("4 consecutive days", 4), ("5 consecutive days", 5), ("6 consecutive days", 6),
+        ("7 consecutive days", 7), ("About 2 weeks", 14), ("A few months", 90),
+        ("Not sure", "UNSURE"),
+    ),
     "MED07": (("Mood symptoms started before the medication change", "BEFORE"),
               ("Mood symptoms started after the medication change", "AFTER"), ("Not sure", "UNSURE")),
     "MEDC07": (("Mood symptoms started first", "BEFORE"),
@@ -1677,7 +1715,7 @@ def assert_chip_maps_valid() -> None:
         kind = spec.answer_kind
         allowed = set(spec.allowed_values or ())
         for label, value in options:
-            if kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT}:
+            if kind in {AnswerKind.DURATION_DAYS, AnswerKind.EPISODE_COUNT, AnswerKind.CYCLE_COUNT}:
                 if value == "UNSURE":
                     continue
                 if type(value) is int and value >= (1 if kind == AnswerKind.EPISODE_COUNT else 0):
@@ -1864,8 +1902,20 @@ def mvp_route(
         return mvp_safety_route(answers, force=True)
 
     activation_order = list(BIPOLAR_ORDER)
+    if mood_route_version == PRIMARY_DIAGNOSIS_ROUTE and _answer_value(answers, "B25") in {"YES", "UNSURE"}:
+        from .mood_rules import _episode_bundle, features_from_answers
+        history_bundle = _episode_bundle(features_from_answers(answers), mood_route_version=mood_route_version)
+        if history_bundle["hypomania"]["status"] == "met" and history_bundle["mania"]["status"] != "met":
+            activation_order.extend(("B32", "B33"))
     if mood_route_version in HYPOMANIA_ROUTES:
         activation_order.insert(activation_order.index("B04") + 1, "B29")
+    if mood_route_version == PRIMARY_DIAGNOSIS_ROUTE and _answer_value(answers, "B23") == "CURRENT":
+        previous_activation_check_completed = (
+            _answer_value(answers, "MX_D18_ACT") in {"PRESENT", "UNCERTAIN"}
+            and _answer_value(answers, "SR13") == "PRESENT"
+        )
+        if not previous_activation_check_completed:
+            activation_order.insert(activation_order.index("B23") + 1, "SR14")
     mania_screen = mood_route_version in MANIA_SCREEN_ROUTES
     mania_followup = mania_screen and opens_bipolar_block(_answer_value(answers, "B26"))
     early_activation = mania_followup and _answer_value(answers, "B27") == "YES"
@@ -1935,36 +1985,52 @@ def mvp_route(
         route.extend(rule_out_route(answers))
     if mood_route_version in EPISODE_TIMING_ROUTES and needs_episode_end_dates(answers, mood_route_version=mood_route_version):
         route.extend(EPISODE_END_QUESTIONS)
-    if mood_route_version in MIXED_FEATURES_ROUTES:
-        from .mixed_features import mixed_question_route
-        scope = anxious_episode_scope(answers, mood_route_version=mood_route_version)
-        if scope:
-            route.extend(mixed_question_route(answers, scope))
-    if mood_route_version in ANXIOUS_DISTRESS_ROUTES:
-        scope = anxious_episode_scope(answers, mood_route_version=mood_route_version)
-        if scope:
-            route.extend(qid for qid, spec in ANXIOUS_QUESTIONS.items() if spec.metadata["episode_scope"] == scope)
-    if mood_route_version in MDD_COURSE_ROUTES:
+    if mood_route_version == PRIMARY_DIAGNOSIS_ROUTE:
+        from .mood_rules import _episode_bundle, activation_history_check, features_from_answers
+        bundle = _episode_bundle(features_from_answers(answers), mood_route_version=mood_route_version)
+        ask, _ = activation_history_check(answers, bundle)
+        if ask:
+            route.append("B31")
+    include_specifier_and_course_questions = mood_route_version != PRIMARY_DIAGNOSIS_ROUTE
+    if include_specifier_and_course_questions:
+        if mood_route_version in MIXED_FEATURES_ROUTES:
+            from .mixed_features import mixed_question_route
+            scope = anxious_episode_scope(answers, mood_route_version=mood_route_version)
+            if scope:
+                route.extend(mixed_question_route(answers, scope))
+        if mood_route_version in ANXIOUS_DISTRESS_ROUTES:
+            scope = anxious_episode_scope(answers, mood_route_version=mood_route_version)
+            if scope:
+                route.extend(qid for qid, spec in ANXIOUS_QUESTIONS.items() if spec.metadata["episode_scope"] == scope)
+        if mood_route_version in MDD_COURSE_ROUTES:
+            from .mdd_course import course_question_route
+            route.extend(course_question_route(answers, mood_route_version=mood_route_version))
+        if mood_route_version in PDD_COURSE_ROUTES:
+            from .chronic_course import pdd_course_question_route
+            route.extend(pdd_course_question_route(answers))
+    if mood_route_version == PRIMARY_DIAGNOSIS_ROUTE:
         from .mdd_course import course_question_route
         route.extend(course_question_route(answers, mood_route_version=mood_route_version))
-    if mood_route_version in PDD_COURSE_ROUTES:
         from .chronic_course import pdd_course_question_route
         route.extend(pdd_course_question_route(answers))
     if mood_route_version in PDD_RESULT_ROUTES:
         from .adjustment import question_route
         route.extend(question_route(answers))
-    if mood_route_version in MDD_CONTEXT_ROUTES:
-        from .mdd_context_specifiers import question_route
-        route.extend(question_route(answers, mood_route_version=mood_route_version))
-    if mood_route_version in MOOD_EPISODE_ROUTES:
-        from .bipolar_remission import remission_question_route
-        route.extend(remission_question_route(answers))
+    if include_specifier_and_course_questions:
+        if mood_route_version in MDD_CONTEXT_ROUTES:
+            from .mdd_context_specifiers import question_route
+            route.extend(question_route(answers, mood_route_version=mood_route_version))
+        if mood_route_version in MOOD_EPISODE_ROUTES:
+            from .bipolar_remission import remission_question_route
+            route.extend(remission_question_route(answers))
     from .menstrual_symptoms import supplemental_route
     route.extend(supplemental_route(answers, mood_route_version))
     from .menstrual_differentiation import question_route as comparison_route
     route.extend(comparison_route(answers,mood_route_version))
     from .menstrual_exclusions import question_route as exclusion_route
     route.extend(exclusion_route(answers,mood_route_version))
+    from .menstrual_tracking import question_route as tracking_route
+    route.extend(tracking_route(answers, mood_route_version))
     return tuple(route)
 
 
@@ -1974,6 +2040,7 @@ def anxious_episode_scope(answers: dict[str, Any], *, mood_route_version: str = 
     features = features_from_answers(answers)
     episode = derive_episode_classification(
         features, _episode_bundle(features, mood_route_version=mood_route_version),
+        prioritize_current_hypomania=mood_route_version == PRIMARY_DIAGNOSIS_ROUTE,
     )
     if episode["temporal_status"] == "unresolved":
         return None
@@ -2115,7 +2182,13 @@ def _validate_registry() -> None:
         *BIPOLAR_ORDER,
         *LIFETIME_MANIA_QUESTIONS,
         "B29",
+        "B31",
+        "B32",
+        "B33",
+        "PM08",
+        "PM09",
         *SAFETY_ALL_IDS,
+        "SR14",
         *RULE_OUT_ORDER,
         *PSYCHOSIS_QUESTIONS,
         *SCOPED_RULE_OUT_QUESTIONS,

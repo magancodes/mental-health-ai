@@ -223,7 +223,9 @@ export default function SignOff() {
       <aside className="flex flex-col gap-3">
         <p className="eyebrow">What gets written</p>
         {[
-          ["To their clinical record", "Your confirmed diagnosis, severity, specifiers, risk status, plan and review date."],
+          ["To their clinical record", record.mvp_cds?.mood_route_version === "mood_primary_diagnosis_v1"
+            ? "Your confirmed diagnosis, risk status, plan and review date."
+            : "Your confirmed diagnosis, severity, specifiers, risk status, plan and review date."],
           [
             "To the validation set",
             "Karma's frozen output, your decision, whether they agreed, and the reason you gave. This is the comparison that the 500 case study counts.",

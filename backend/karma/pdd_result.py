@@ -1,7 +1,7 @@
 """Consolidated PDD evidence, independent of interview completion and MDD label."""
 
 
-def assess_pdd(chronic,*,enabled,bundle,episode_exclusions,psychosis,primary,route_complete,chronic_exclusions=None):
+def assess_pdd(chronic,*,enabled,bundle,episode_exclusions,psychosis,primary,route_complete,chronic_exclusions=None,primary_diagnosis_only=False,bipolar_history_unresolved=False):
     core = [
         {"id":"chronic_mood","label":"Chronic mood frequency","state":{"supported":"met","absent":"not_met","uncertain":"unresolved"}.get(chronic["status"],"not_assessed"),"evidence_question_ids":["PDD01"]},
         {"id":"duration","label":"Age-adjusted chronic duration","state":chronic["duration"]["status"],"evidence_question_ids":["PDD01","PDD02"]},
@@ -17,6 +17,8 @@ def assess_pdd(chronic,*,enabled,bundle,episode_exclusions,psychosis,primary,rou
     core_met = all(row["state"] == "met" for row in core)
     bipolar_positive = bundle["lifetime_mania"] == "met" or bundle["hypomania"].get("met")
     bipolar_clear = bundle["lifetime_mania"] == "not_met" and bundle["hypomania"].get("status") == "not_met"
+    if primary_diagnosis_only and (bipolar_history_unresolved or primary in {"Complete bipolar assessment", "Evaluate mania", "Longitudinal review"}):
+        bipolar_clear = False
     exclusions = [
         {"id":"bipolar_gate","label":"Lifetime mania/hypomania gate","state":"not_met" if bipolar_positive else "met" if bipolar_clear else "unresolved",
          "basis":"existing_lifetime_and_selected_activation_assessment","evidence_question_ids":["B01","B26","B27","B03","B04","B29"]},
@@ -48,7 +50,9 @@ def assess_pdd(chronic,*,enabled,bundle,episode_exclusions,psychosis,primary,rou
         alternative_routes.append({"pathway":"psychosis","reason":"Clinician judged a competing psychotic explanation of the chronic pattern supported.","automatic_diagnosis":False})
     core_failed = any(row["state"] == "not_met" for row in core)
     course = chronic["course_assessment"]
-    status = "not_assessed" if not enabled else "alternative_pathway_review" if blocked else "criteria_not_supported_for_assessed_period" if core_failed else "candidate_requires_clinician_review" if core_met and course["status"] == "supported" else "insufficient_information"
+    core_supported = core_met and (primary_diagnosis_only or course["status"] == "supported")
+    provisional = bool(enabled and primary_diagnosis_only and core_met and not blocked and all(row["state"] == "met" for row in exclusions))
+    status = "not_assessed" if not enabled else "alternative_pathway_review" if blocked else "criteria_not_supported_for_assessed_period" if core_failed else "provisional_diagnosis" if provisional else "candidate_requires_clinician_review" if core_supported else "insufficient_information"
     missing = list(chronic["missing_information"])
     if core_failed:
         for row in exclusions:
@@ -62,12 +66,14 @@ def assess_pdd(chronic,*,enabled,bundle,episode_exclusions,psychosis,primary,rou
         if not bipolar_clear and not bipolar_positive:
             missing.append("Lifetime mania/hypomania gate remains unresolved; complete existing bipolar review before a PDD conclusion.")
     return {"status":status,"core_criteria_met":core_met,"criteria":core+exclusions,
+        **({"provisional_diagnosis_supported":provisional,
+            "label":"Persistent depressive disorder (dysthymia) — provisional" if provisional else "Persistent depressive disorder assessment"} if primary_diagnosis_only else {}),
         "course_pattern":course,"timeline":{"frequency":chronic["evidence"],"duration":chronic["duration"],"symptom_free_intervals":chronic["persistence"]},
-        "interview_complete":bool(route_complete),"diagnostically_complete":False,
+        "interview_complete":bool(route_complete),"diagnostically_complete":provisional,
         "clinician_review_status":"pending" if enabled else "not_requested","requires_clinician_validation":True,
         "missing_information":list(dict.fromkeys(missing)),"alternative_routes":alternative_routes,
         "alternative_reviews":[],
-        "deferred_assessments":[{"id":key,"state":"not_assessed","reason":"Point 7 deferred by request"}
+        "deferred_assessments":[] if primary_diagnosis_only else [{"id":key,"state":"not_assessed","reason":"Point 7 deferred by request"}
             for key in ("onset","severity","remission","PDD_specific_specifiers")],
         "diagnosis_confirmed":False,"code":None,
-        "patient_message":"Your answers have been recorded. Your clinician will review the longer-term mood pattern and any remaining uncertainties."}
+        "patient_message":"Your answers support provisional persistent depressive disorder (dysthymia), awaiting clinician validation." if provisional else "Your answers have been recorded. Your clinician will review the longer-term mood pattern and any remaining uncertainties."}
